@@ -318,6 +318,9 @@ func gameMD(t time.Time) int {
 	return int(gd.Month())*100 + gd.Day()
 }
 
+// GameMonthDay is gameMD for other packages: the game day (06:00 JST boundary) holding t as MMDD.
+func GameMonthDay(t time.Time) int { return gameMD(t) }
+
 // limitedSale is a code's limited state at now: limited (it is in some season's list), open (listed
 // and buyable now) and end (its window's end, 06:00 JST after the last game day; zero when closed).
 // A window is open on its own game dates, whichever calendar is in force, or while its season is

@@ -141,7 +141,7 @@ func TestCircleCreateFlowOverHTTP(t *testing.T) {
 		var env struct {
 			Result []map[string]any `json:"result"` // the parser indexes an array (CircleImageInfoParser)
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || len(env.Result) != map[string]int{"sb": 24, "bg": 19}[list] {
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || len(env.Result) != map[string]int{"sb": 46, "bg": 30}[list] {
 			t.Fatalf("%s list: %v %s", list, err, rec.Body.String())
 		}
 		if row := env.Result[0]; row["logoId"] != wantID[list] || row["logoImagePath"] != "cherry/circle/"+map[string]string{"sb": "circle_logo_sd_dp.png", "bg": "circle_logo_bg_dp.png"}[list] {

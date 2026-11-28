@@ -319,6 +319,20 @@ func (s *Store) fetchPacks() (*PackManifest, error) {
 	return &pm, nil
 }
 
+// HasPack reports whether the bucket's pack index lists dir/name. ok is false when there is nothing to ask (no
+// store, an index that cannot be read, or a bucket without packs): the caller cannot tell then.
+func (s *Store) HasPack(dir, name string) (has, ok bool) {
+	if s == nil || s.client == nil { // no store, or a local one (NewLocal: tests, the upload tool) without the bucket's indexes
+		return false, false
+	}
+	st, err := s.load()
+	if err != nil || len(st.packs) == 0 {
+		return false, false
+	}
+	_, has = st.packs[dir+"/"+name]
+	return has, true
+}
+
 // servePack answers a map pack request for rel ("<dir>/<name>") when the pack index lists it, from the key the
 // entry names (static/ for an original, cherry/ for a generated pack). Any other name is not handled, so the
 // caller's 404 applies.
@@ -457,7 +471,11 @@ var diarySkinFiles = map[string]string{
 	"00002/UIImage_hd/skin_info.json":       "static/DiarySkin/00002/UIImage_hd/skin_info.json",
 	"00003/UIImage_hd/skin_info.json":       "static/DiarySkin/00003/UIImage_hd/skin_info.json",
 	"00005/UIImage_hd/skin_info.json":       "static/DiarySkin/00005/UIImage_hd/skin_info.json",
+	"00007/UIImage_hd/skin_info.json":       "static/DiarySkin/00007/UIImage_hd/skin_info.json",
 	"00009/UIImage_hd/skin_info.json":       "static/DiarySkin/00009/UIImage_hd/skin_info.json",
+	"00010/UIImage_hd/skin_info.json":       "static/DiarySkin/00010/UIImage_hd/skin_info.json",
+	"00012/UIImage_hd/skin_info.json":       "static/DiarySkin/00012/UIImage_hd/skin_info.json",
+	"00013/UIImage_hd/skin_info.json":       "static/DiarySkin/00013/UIImage_hd/skin_info.json",
 	"00014/UIImage_hd/skin_info.json":       "static/DiarySkin/00014/UIImage_hd/skin_info.json",
 	"00015/UIImage_hd/skin_info.json":       "static/DiarySkin/00015/UIImage_hd/skin_info.json",
 	"00016/UIImage_hd/skin_info.json":       "static/DiarySkin/00016/UIImage_hd/skin_info.json",

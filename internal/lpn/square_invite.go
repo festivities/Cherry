@@ -200,7 +200,10 @@ func (s *squareSession) squareAccept(frame []byte, owner uint64) []byte {
 	if s.player != nil && (s.square.Theme != targetTheme || s.roomSecret != targetSecret || s.roomNo != targetNumber) {
 		s.close()
 	}
-	sq := squaresFile.Get().entry(targetTheme)
+	sq, ok := s.rooms.roomSquare(targetTheme, targetNumber, targetSecret) // the friend's room, on its own map
+	if !ok {
+		sq = squaresFile.Get().current(targetTheme)
+	}
 	s.roomNo, s.roomSecret, s.square, s.entered = targetNumber, targetSecret, sq, true
 	MarkQuest(s.aid, "square")
 	s.logger.Printf("SQUARE invite accept aid=%d owner=%d theme=%d room=%d secret=%v map=%s", s.aid, owner, sq.Theme, targetNumber, targetSecret, sq.Map)

@@ -1037,11 +1037,11 @@ func TestDiarySkinList(t *testing.T) {
 		if err := json.Unmarshal(out.Result[0], &entries); err != nil {
 			t.Fatalf("GET %s result[0]: %v", path, err)
 		}
-		if len(entries) != 8 {
-			t.Fatalf("GET %s entries = %d, want 8", path, len(entries))
+		if len(entries) != 12 {
+			t.Fatalf("GET %s entries = %d, want 12", path, len(entries))
 		}
-		wantResources := []int{1, 2, 3, 5, 9, 15, 16, 14}
-		wantIDs := []string{"default", "00002", "00003", "00005", "00009", "00015", "00016", "00014"}
+		wantResources := []int{1, 2, 3, 5, 9, 15, 16, 14, 7, 10, 12, 13}
+		wantIDs := []string{"default", "00002", "00003", "00005", "00009", "00015", "00016", "00014", "00007", "00010", "00012", "00013"}
 		for i, e := range entries {
 			if e.SkinSn != i+1 || e.SkinID != wantIDs[i] || e.SkinCategoryID != "default" ||
 				e.ResourceNumber != wantResources[i] || e.Flag != 0 || e.Sort != i+1 ||

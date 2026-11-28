@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"cherry/data"
+	"cherry/internal/assets"
+	"cherry/internal/economy"
 	"cherry/internal/opdata"
 )
 
@@ -33,6 +36,55 @@ type Square struct {
 	// when that file is on the device, so it names an animation-list file (animation/world_icon/...); "" keeps the
 	// client's default picture.
 	Icon string `json:"icon,omitempty"`
+	// Seasons are other revisions of the Square's map for game-day windows (MM-DD, JST, inclusive; a window may wrap
+	// the year end). A room keeps the map it opened with (squareRoom.square), so a window that starts or ends while
+	// players are in a room only reaches new rooms.
+	Seasons []SquareSeason `json:"seasons,omitempty"`
+}
+
+// SquareSeason is one seasonal map of a Square: Map, MapSize and Spawn replace the Square's own in its window.
+type SquareSeason struct {
+	Name    string `json:"name"`
+	Start   string `json:"start"`
+	End     string `json:"end"`
+	Map     string `json:"map"`
+	MapSize uint64 `json:"map_size"`
+	Spawn   Tile   `json:"spawn"`
+}
+
+// monthDay parses "MM-DD" as MMDD (any day 1-31 of a month; 02-29 is accepted).
+func monthDay(s string) (int, bool) {
+	t, err := time.Parse("01-02", s)
+	if err != nil || len(s) != 5 {
+		return 0, false
+	}
+	return int(t.Month())*100 + t.Day(), true
+}
+
+// contains reports whether game day md (MMDD) is in the window, which may wrap the year end.
+func (ss SquareSeason) contains(md int) bool {
+	start, _ := monthDay(ss.Start)
+	end, _ := monthDay(ss.End)
+	if start <= end {
+		return md >= start && md <= end
+	}
+	return md >= start || md <= end
+}
+
+// at is the Square as it is on game day md: its season's map, size and spawn while one holds, else its own.
+func (sq Square) at(md int) Square {
+	for _, ss := range sq.Seasons {
+		if ss.contains(md) {
+			sq.Map, sq.MapSize, sq.Spawn = ss.Map, ss.MapSize, ss.Spawn
+			break
+		}
+	}
+	return sq
+}
+
+// current is the visible Square with that theme as it is today (entry, then at the game day of economy.NowFunc).
+func (s *Squares) current(theme uint64) Square {
+	return s.entry(theme).at(economy.GameMonthDay(economy.NowFunc()))
 }
 
 // Tile is a map tile (wx, wy).
@@ -41,7 +93,24 @@ type Tile struct {
 	Y uint64 `json:"y"`
 }
 
-var squaresFile = opdata.New("squares.json", data.SquaresJSON, checkSquares, nil)
+var squaresFile = opdata.New("squares.json", data.SquaresJSON, checkSquares, verifySquares)
+
+// verifySquares refuses a Square or season map the bucket's pack index does not list: the client would wait for a map
+// it never receives. Without an index to ask (no store, streaming data unreadable) nothing is checked.
+func verifySquares(s *Squares) error {
+	for _, sq := range s.Squares {
+		maps := []string{sq.Map}
+		for _, ss := range sq.Seasons {
+			maps = append(maps, ss.Map)
+		}
+		for _, m := range maps {
+			if has, ok := assets.Archive.HasPack("world", m+".mworldpack"); ok && !has {
+				return fmt.Errorf("theme %d: map %s is not in the bucket's pack index (world/%s.mworldpack)", sq.Theme, m, m)
+			}
+		}
+	}
+	return nil
+}
 
 // LoadOperatorData loads the game-connection operator data (squares.json) at startup.
 func LoadOperatorData() error { return squaresFile.Load() }
@@ -73,6 +142,11 @@ func checkSquares(s *Squares) error {
 			return fmt.Errorf("theme %d is the boss or race/pet world: it is entered from the Square, not listed", sq.Theme)
 		case sq.Icon != "" && (!strings.HasPrefix(sq.Icon, "animation/world_icon/") || strings.Contains(sq.Icon, "..")):
 			return fmt.Errorf("theme %d: icon %q must be an animation/world_icon/ file", sq.Theme, sq.Icon)
+		case len(sq.Seasons) > 0 && (sq.Theme == squareThemeID || sq.Theme == squareCityThemeID):
+			return fmt.Errorf("theme %d: no seasons: its NPCs (fishing spots, shops, the race) stand on tiles of map %s", sq.Theme, sq.Map)
+		}
+		if err := checkSeasons(sq); err != nil {
+			return err
 		}
 		seen[sq.Theme] = true
 		switch sq.Theme {
@@ -93,6 +167,39 @@ func checkSquares(s *Squares) error {
 	}
 	if !city {
 		return fmt.Errorf("theme %d (LINE City) must be listed", squareCityThemeID)
+	}
+	return nil
+}
+
+// checkSeasons: each window has a name, valid MM-DD ends, a map folder name and a spawn inside its map; no day is in two
+// windows of one Square.
+func checkSeasons(sq Square) error {
+	var day [1232]string // MMDD -> season name
+	for _, ss := range sq.Seasons {
+		_, ok1 := monthDay(ss.Start)
+		_, ok2 := monthDay(ss.End)
+		switch {
+		case ss.Name == "":
+			return fmt.Errorf("theme %d: a season needs a name", sq.Theme)
+		case !ok1 || !ok2:
+			return fmt.Errorf("theme %d season %s: start and end must be MM-DD", sq.Theme, ss.Name)
+		case ss.Map == "" || strings.ContainsAny(ss.Map, `/\.`):
+			return fmt.Errorf("theme %d season %s: map must be a map folder name", sq.Theme, ss.Name)
+		case ss.MapSize == 0 || ss.Spawn.X >= ss.MapSize || ss.Spawn.Y >= ss.MapSize:
+			return fmt.Errorf("theme %d season %s: spawn %d,%d is outside the %d-tile map", sq.Theme, ss.Name, ss.Spawn.X, ss.Spawn.Y, ss.MapSize)
+		}
+		for m := 1; m <= 12; m++ {
+			for d := 1; d <= 31; d++ {
+				md := m*100 + d
+				if !ss.contains(md) {
+					continue
+				}
+				if day[md] != "" {
+					return fmt.Errorf("theme %d: seasons %s and %s overlap on %02d-%02d", sq.Theme, day[md], ss.Name, m, d)
+				}
+				day[md] = ss.Name
+			}
+		}
 	}
 	return nil
 }

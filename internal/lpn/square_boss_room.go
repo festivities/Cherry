@@ -546,11 +546,11 @@ func (s *squareSession) bossAccept(frame []byte, owner uint64) []byte {
 		if _, full := s.rooms.roomStateFor(squareThemeID, s.aid, sq.number, squareRoomCap(), true); !full {
 			number, targetSecret = sq.number, true
 		} else {
-			number = s.rooms.pick(squareThemeID, 0, 0, squareRoomCap())
+			number, _ = s.rooms.pick(squareThemeID, 0, 0, squareRoomCap(), Square{})
 			s.logger.Printf("SQUARE fishing boss accept aid=%d secret room %d full, placed in room %d", s.aid, sq.number, number)
 		}
 	} else {
-		number = s.rooms.pick(squareThemeID, 0, sq.number, squareRoomCap())
+		number, _ = s.rooms.pick(squareThemeID, 0, sq.number, squareRoomCap(), Square{})
 		if number != sq.number {
 			s.logger.Printf("SQUARE fishing boss accept aid=%d room %d full, placed in room %d", s.aid, sq.number, number)
 		}

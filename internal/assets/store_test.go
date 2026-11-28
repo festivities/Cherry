@@ -453,7 +453,7 @@ func TestFlagDefaultIsOff(t *testing.T) {
 }
 
 func TestDiarySkinKey(t *testing.T) {
-	skins := []string{"00001", "00002", "00003", "00005", "00009", "00014", "00015", "00016"}
+	skins := []string{"00001", "00002", "00003", "00005", "00007", "00009", "00010", "00012", "00013", "00014", "00015", "00016"}
 	for _, lang := range []string{"en", "jp", "tw", "th", "ko"} {
 		p := "/arts_diaryskin_" + lang + "_00007/common/UIImage_hd/avatar_photo_bg.png"
 		if got, ok := diarySkinKey(p); !ok || got != "static/DiarySkin/common/UIImage_hd/avatar_photo_bg.png" {

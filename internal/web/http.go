@@ -52,7 +52,7 @@ const tx543UpdateIniBody = `[start=1,end=1,size=454656,/arts_strings.ast:version
 const skinFileIniBody = `[empty]`
 
 // diarySkinListBody returns the skin_file.ini body for a known diary skin directory under any 2-letter
-// lowercase ASCII language at version 00007: common lists avatar_photo_bg.png and the seven original
+// lowercase ASCII language at version 00007: common lists avatar_photo_bg.png and the original
 // skins list skin_info.json. Every other diary skin list falls back to skinFileIniBody.
 func diarySkinListBody(path string) (string, bool) {
 	rest, ok := strings.CutPrefix(path, "/arts_diaryskin_")
@@ -70,7 +70,7 @@ func diarySkinListBody(path string) (string, bool) {
 	switch dir {
 	case "common":
 		return "[avatar_photo_bg.png]", true
-	case "00001", "00002", "00003", "00005", "00009", "00014", "00015", "00016":
+	case "00001", "00002", "00003", "00005", "00007", "00009", "00010", "00012", "00013", "00014", "00015", "00016":
 		return "[skin_info.json]", true
 	default:
 		return "", false

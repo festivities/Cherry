@@ -173,6 +173,9 @@ type squareRoom struct {
 	chatSerial uint64
 	bosses     []*squareBossRoom          // boss lobbies and battles opened in this room, oldest first (square_boss_room.go); guarded by mu
 	invites    map[uint64]map[uint64]bool // inviter AID -> invited AIDs for regular Square invites (square_invite.go); guarded by mu
+	// square is the Square as the room's first player entered it, with the map of that day (Square.at): everyone in the
+	// room is on that map even when a season starts or ends meanwhile. Set on the first join; guarded by squareRooms.mu.
+	square Square
 }
 
 // squareRooms holds the public and private secret/code rooms of each Square (world type), each sorted by number,
@@ -245,8 +248,9 @@ func firstAvailableLocked(rooms []*squareRoom, counts []uint64, limit uint64) ui
 //   - want != 0: want when aid is already in room want, room want does not exist yet, or room want has space; if room
 //     want exists and is full, fall back to firstAvailableLocked (relaystart race / bossAccept).
 //
-// aid 0 never matches a room. The caller holds rs.mu.
-func (rs *squareRooms) chooseLocked(theme, aid, want, limit uint64) uint64 {
+// A room on another map than mapStem (a season started or ended since it opened) counts as full for newcomers, so they
+// go to a room on today's map; "" matches every room. aid 0 never matches a room. The caller holds rs.mu.
+func (rs *squareRooms) chooseLocked(theme, aid, want, limit uint64, mapStem string) uint64 {
 	rooms := rs.rooms[theme]
 	counts := make([]uint64, len(rooms))
 	for i, r := range rooms {
@@ -256,6 +260,9 @@ func (rs *squareRooms) chooseLocked(theme, aid, want, limit uint64) uint64 {
 		r.mu.Unlock()
 		if holds && (want == 0 || r.number == want) {
 			return r.number
+		}
+		if mapStem != "" && r.square.Map != "" && r.square.Map != mapStem {
+			counts[i] = limit
 		}
 	}
 	if want == 0 {
@@ -290,29 +297,66 @@ func (rs *squareRooms) roomStateFor(theme, aid, number, limit uint64, secret boo
 	return true, aid == 0 || !slices.ContainsFunc(r.players, func(p *squarePlayer) bool { return p.aid == aid })
 }
 
-// pick is the room number aid enters theme in (chooseLocked under the registry lock). The reply names it; the relaystart
-// joins it, or the next room with space when it has filled meanwhile.
-func (rs *squareRooms) pick(theme, aid, want, limit uint64) uint64 {
+// pick is the room number aid enters theme in (chooseLocked under the registry lock) and the Square that room is on: the
+// room's own when it exists, else sq. The reply names both; the relaystart joins the room, or the next room on the same
+// map with space when it has filled meanwhile.
+func (rs *squareRooms) pick(theme, aid, want, limit uint64, sq Square) (uint64, Square) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	return rs.chooseLocked(theme, aid, want, limit)
+	n := rs.chooseLocked(theme, aid, want, limit, sq.Map)
+	if r := findRoomLocked(rs.rooms[theme], n); r != nil && r.square.Map != "" {
+		sq = r.square
+	}
+	return n, sq
 }
 
-// join places p in the public room chooseLocked picks and returns that room with the roster and the rejoined and wasSeated
-// flags of squareRoom.join.
-func (rs *squareRooms) join(theme uint64, p *squarePlayer, want, limit, spawnX, spawnY uint64) (*squareRoom, []byte, bool, bool) {
+// roomSquare is the Square an existing room of theme is on (public or secret pool); ok is false when the room does not
+// exist or no one has joined it yet.
+func (rs *squareRooms) roomSquare(theme, number uint64, secret bool) (Square, bool) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	r := rs.roomLocked(theme, rs.chooseLocked(theme, p.aid, want, limit))
+	list := rs.rooms[theme]
+	if secret {
+		list = rs.secretRooms[theme]
+	}
+	if r := findRoomLocked(list, number); r != nil && r.square.Map != "" {
+		return r.square, true
+	}
+	return Square{}, false
+}
+
+// findRoomLocked is the room with that number in a sorted list, nil when absent.
+func findRoomLocked(list []*squareRoom, number uint64) *squareRoom {
+	i, found := slices.BinarySearchFunc(list, number, func(r *squareRoom, n uint64) int { return cmp.Compare(r.number, n) })
+	if !found {
+		return nil
+	}
+	return list[i]
+}
+
+// join places p in the public room chooseLocked picks for sq's map and returns that room with the roster and the
+// rejoined and wasSeated flags of squareRoom.join. A room made here takes sq.
+func (rs *squareRooms) join(theme uint64, p *squarePlayer, want, limit, spawnX, spawnY uint64, sq Square) (*squareRoom, []byte, bool, bool) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	r := rs.roomLocked(theme, rs.chooseLocked(theme, p.aid, want, limit, sq.Map))
+	if r.square.Map == "" {
+		r.square = sq
+	}
 	roster, rejoined, wasSeated := r.join(p, spawnX, spawnY)
 	return r, roster, rejoined, wasSeated
 }
 
 // joinSecret places p in the private secret/code room number of theme and returns that room with the roster and flags.
-func (rs *squareRooms) joinSecret(theme uint64, p *squarePlayer, number, spawnX, spawnY uint64) (*squareRoom, []byte, bool, bool) {
+// A room made here takes sq. ponytail: a code room someone opened on another map between this player's enter and
+// relaystart (only at a season's first or last minute) is joined anyway; send the room's map at enter if that matters.
+func (rs *squareRooms) joinSecret(theme uint64, p *squarePlayer, number, spawnX, spawnY uint64, sq Square) (*squareRoom, []byte, bool, bool) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	r := rs.secretRoomLocked(theme, number)
+	if r.square.Map == "" {
+		r.square = sq
+	}
 	roster, rejoined, wasSeated := r.join(p, spawnX, spawnY)
 	return r, roster, rejoined, wasSeated
 }
@@ -726,7 +770,7 @@ func (s *squareSession) handleData(frame []byte) error {
 	case 2: // cr_room_enter_req -> rc_room_enter_res (idx6): explicit SquareCode enters secretRooms; normal GO enters public rooms
 		theme, _ := protobufUintField(data, 1)
 		want, wantFound := protobufUintField(data, 2)
-		sq := squaresFile.Get().entry(theme)
+		sq := squaresFile.Get().current(theme)
 		if wantFound {
 			if want == 0 || want > 9999 {
 				s.logger.Printf("SQUARE enter code refused aid=%d theme=%d code=%d invalid", s.aid, sq.Theme, want)
@@ -741,6 +785,9 @@ func (s *squareSession) handleData(frame []byte) error {
 			if s.player != nil && (s.square.Theme != sq.Theme || !s.roomSecret || s.roomNo != want) {
 				s.close()
 			}
+			if roomSq, ok := s.rooms.roomSquare(sq.Theme, want, true); ok { // an open code room keeps its map
+				sq = roomSq
+			}
 			s.roomNo, s.roomSecret, s.square, s.entered = want, true, sq, true
 			s.logger.Printf("SQUARE enter aid=%d theme=%d room=%d secret=true map=%s", s.aid, sq.Theme, s.roomNo, sq.Map)
 			MarkQuest(s.aid, "square")
@@ -751,7 +798,7 @@ func (s *squareSession) handleData(frame []byte) error {
 		if s.player != nil && (s.square.Theme != sq.Theme || s.roomSecret) {
 			s.close()
 		}
-		s.roomNo = s.rooms.pick(sq.Theme, s.aid, 0, squareRoomCap())
+		s.roomNo, sq = s.rooms.pick(sq.Theme, s.aid, 0, squareRoomCap(), sq)
 		s.roomSecret, s.square, s.entered = false, sq, true
 		s.logger.Printf("SQUARE enter aid=%d theme=%d room=%d map=%s", s.aid, sq.Theme, s.roomNo, sq.Map)
 		MarkQuest(s.aid, "square")
@@ -770,9 +817,9 @@ func (s *squareSession) handleData(frame []byte) error {
 			rejoined, wasSeated bool
 		)
 		if s.roomSecret {
-			room, roster, rejoined, wasSeated = s.rooms.joinSecret(s.square.Theme, p, s.roomNo, spawnX, spawnY)
+			room, roster, rejoined, wasSeated = s.rooms.joinSecret(s.square.Theme, p, s.roomNo, spawnX, spawnY, s.square)
 		} else {
-			room, roster, rejoined, wasSeated = s.rooms.join(s.square.Theme, p, s.roomNo, squareRoomCap(), spawnX, spawnY)
+			room, roster, rejoined, wasSeated = s.rooms.join(s.square.Theme, p, s.roomNo, squareRoomCap(), spawnX, spawnY, s.square)
 			if s.roomNo != 0 && s.roomNo != room.number { // the room the enter named filled since: the next one with space
 				s.logger.Printf("SQUARE room %d full aid=%d placed in room %d", s.roomNo, s.aid, room.number)
 			}

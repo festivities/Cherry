@@ -2033,6 +2033,11 @@ var diarySkins = []diarySkinEntry{
 	{SkinSn: 6, SkinID: "00015", SkinCategoryID: "default", ResourceNumber: 15, Flag: 0, Sort: 6, HasSkin: true, SkinNm: "00015", Version: 7},
 	{SkinSn: 7, SkinID: "00016", SkinCategoryID: "default", ResourceNumber: 16, Flag: 0, Sort: 7, HasSkin: true, SkinNm: "00016", Version: 7},
 	{SkinSn: 8, SkinID: "00014", SkinCategoryID: "default", ResourceNumber: 14, Flag: 0, Sort: 8, HasSkin: true, SkinNm: "00014", Version: 7},
+	// From quacky-backup-20261128 (2026-11-28).
+	{SkinSn: 9, SkinID: "00007", SkinCategoryID: "default", ResourceNumber: 7, Flag: 0, Sort: 9, HasSkin: true, SkinNm: "00007", Version: 7},
+	{SkinSn: 10, SkinID: "00010", SkinCategoryID: "default", ResourceNumber: 10, Flag: 0, Sort: 10, HasSkin: true, SkinNm: "00010", Version: 7},
+	{SkinSn: 11, SkinID: "00012", SkinCategoryID: "default", ResourceNumber: 12, Flag: 0, Sort: 11, HasSkin: true, SkinNm: "00012", Version: 7},
+	{SkinSn: 12, SkinID: "00013", SkinCategoryID: "default", ResourceNumber: 13, Flag: 0, Sort: 12, HasSkin: true, SkinNm: "00013", Version: 7},
 }
 
 func handleDiarySkinList(w http.ResponseWriter, r *http.Request) {

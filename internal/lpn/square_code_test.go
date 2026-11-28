@@ -119,7 +119,7 @@ func TestSquareEnterByCodeJoinsFriendRoom(t *testing.T) {
 	if id != 6 {
 		t.Fatalf("player B cr2 reply = rc%d, want rc6", id)
 	}
-	b.checkEnter(enter, 3, squareTestMaps[3])
+	b.checkEnter(enter, 3, todayMap(3))
 	if code := enterRoom(enter); code != 5032 {
 		t.Fatalf("player B rc6 SquareCode = %d, want 5032", code)
 	}
@@ -182,7 +182,7 @@ func TestSquareEnterByCodeSwitchesRoomInSameSquare(t *testing.T) {
 	if id != 6 {
 		t.Fatalf("public->secret cr2 reply = rc%d, want rc6", id)
 	}
-	a.checkEnter(enter, 3, squareTestMaps[3])
+	a.checkEnter(enter, 3, todayMap(3))
 	if code := enterRoom(enter); code != 1 {
 		t.Fatalf("public->secret rc6 SquareCode = %d, want 1", code)
 	}
@@ -207,7 +207,7 @@ func TestSquareEnterByCodeSwitchesRoomInSameSquare(t *testing.T) {
 	if id != 6 {
 		t.Fatalf("secret->secret cr2 reply = rc%d, want rc6", id)
 	}
-	a.checkEnter(enter, 3, squareTestMaps[3])
+	a.checkEnter(enter, 3, todayMap(3))
 	if code := enterRoom(enter); code != 5032 {
 		t.Fatalf("secret->secret rc6 SquareCode = %d, want 5032", code)
 	}
@@ -225,7 +225,7 @@ func TestSquareEnterByCodeSwitchesRoomInSameSquare(t *testing.T) {
 	if id != 6 {
 		t.Fatalf("secret->public cr2 reply = rc%d, want rc6", id)
 	}
-	a.checkEnter(enter, 3, squareTestMaps[3])
+	a.checkEnter(enter, 3, todayMap(3))
 	if code := enterRoom(enter); code != 0 {
 		t.Fatalf("secret->public rc6 SquareCode = %d, want 0 (omitted)", code)
 	}
@@ -309,7 +309,7 @@ func TestSquareEnterByCodeRefusals(t *testing.T) {
 	if id != 6 {
 		t.Fatalf("member re-enter cr2 reply = rc%d, want rc6", id)
 	}
-	r2a.checkEnter(enter, squareThemeID, squareTestMaps[squareThemeID])
+	r2a.checkEnter(enter, squareThemeID, todayMap(squareThemeID))
 	if code := enterRoom(enter); code != 2 {
 		t.Fatalf("member re-enter SquareCode = %d, want 2", code)
 	}

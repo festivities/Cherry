@@ -45,7 +45,7 @@ func (c *sqClient) enterAt(aid, theme, want uint64) uint64 {
 	if id != 6 {
 		c.t.Fatalf("room enter msgid = %d", id)
 	}
-	c.checkEnter(enter, theme, squareTestMaps[theme])
+	c.checkEnter(enter, theme, todayMap(theme))
 	if gotCode := enterRoom(enter); gotCode != want {
 		c.t.Fatalf("rc6 SquareCode = %d, want %d", gotCode, want)
 	}
@@ -187,7 +187,7 @@ func TestSquareRequestedRoomHonoured(t *testing.T) {
 		t.Fatalf("asked for full secret room 2 = rc%d/%x, want rc6 Result=%d", id, body, squareEnterFull)
 	}
 	// Public pick fallback for full public room 1 returns public room 2 (1/2 players).
-	if n := rooms.pick(squareThemeID, 77, 1, 2); n != 2 {
+	if n, _ := rooms.pick(squareThemeID, 77, 1, 2, Square{}); n != 2 {
 		t.Fatalf("pick fallback while public room 2 has space = %d, want 2", n)
 	}
 }

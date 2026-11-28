@@ -110,9 +110,12 @@ func loginBody(aid uint64) []byte { return loginFor(aid) } // presents the key t
 // squareTestMaps is the map each listed Square loads (data/squares.json).
 var squareTestMaps = map[uint64]string{
 	6: "2108176000", 3: "2202250100", 4: "2310272600", 5: "2201202900",
-	16: "2202253000", squareCityThemeID: "2401039000", 8: "2202254000", 10: "2212231000",
-	27: "2208162700", 17: "2210312600", 15: "2304052600",
+	16: "2202253000", squareCityThemeID: "2401039000", 8: "2202254000", 10: "2208251100",
+	27: "2208162700", 17: "2210312600", 15: "2304052600", 18: "1511241826", 19: "1704051900", 20: "1704052000",
 }
+
+// todayMap is the map a Square enter names today: the Square's own, or its season's (squares.json seasons).
+func todayMap(theme uint64) string { return squaresFile.Get().current(theme).Map }
 
 func (c *sqClient) join(aid uint64) []byte { return c.joinTheme(aid, squareThemeID) }
 
@@ -127,7 +130,7 @@ func (c *sqClient) joinTheme(aid, theme uint64) []byte {
 	if id != 6 {
 		c.t.Fatalf("room enter msgid = %d", id)
 	}
-	if npc := c.checkEnter(enter, theme, squareTestMaps[theme]); npc != (theme == squareThemeID || theme == squareCityThemeID) {
+	if npc := c.checkEnter(enter, theme, todayMap(theme)); npc != (theme == squareThemeID || theme == squareCityThemeID) {
 		c.t.Fatalf("theme %d NpcList present = %v", theme, npc)
 	}
 	c.send(5, nil)
@@ -257,7 +260,7 @@ func TestSquareThemeList(t *testing.T) {
 	a.send(1, pbVar(nil, 1, 0))
 	id, body := a.read()
 	infos, result := themeList(t, body)
-	if id != 1 || result != 0 || len(infos) != 11 {
+	if id != 1 || result != 0 || len(infos) != 14 {
 		t.Fatalf("themelist msgid=%d result=%d entries=%d", id, result, len(infos))
 	}
 	want := []themeInfo{
@@ -272,6 +275,9 @@ func TestSquareThemeList(t *testing.T) {
 		{id: 27, index: 8, group: 27, count: 0, visible: 1, enabled: 1, name: "Disney Disco", listName: "Disney Disco"},
 		{id: 17, index: 9, group: 17, count: 0, visible: 1, enabled: 1, name: "Hatsune Miku Square", listName: "Hatsune Miku Square"},
 		{id: 15, index: 10, group: 15, count: 0, visible: 1, enabled: 1, name: "SANRIO CHARACTERS Square", listName: "SANRIO CHARACTERS Square"},
+		{id: 18, index: 11, group: 18, count: 0, visible: 1, enabled: 1, name: "LINE Stadium", listName: "LINE Stadium"},
+		{id: 19, index: 12, group: 19, count: 0, visible: 1, enabled: 1, name: "Dance Hall Square", listName: "Dance Hall Square"},
+		{id: 20, index: 13, group: 20, count: 0, visible: 1, enabled: 1, name: "Secret Square", listName: "Secret Square"},
 	}
 	for i := range want {
 		if infos[i] != want[i] {

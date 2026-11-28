@@ -56,14 +56,14 @@ func TestSquaresListedEntries(t *testing.T) {
 	}
 }
 
-// The embedded default lists the eleven Squares in order, each on its own map. Treasure Island (theme 6) and LINE City
+// The embedded default lists the fourteen Squares in order, each on its own map. Treasure Island (theme 6) and LINE City
 // (theme 1) keep their list positions (5 and 0).
 func TestSquaresDefaultList(t *testing.T) {
 	list := squaresFile.Get().listed()
-	if len(list) != 11 {
-		t.Fatalf("listed = %d, want 11", len(list))
+	if len(list) != 14 {
+		t.Fatalf("listed = %d, want 14", len(list))
 	}
-	for i, theme := range []uint64{squareCityThemeID, 3, 4, 5, 16, squareThemeID, 8, 10, 27, 17, 15} {
+	for i, theme := range []uint64{squareCityThemeID, 3, 4, 5, 16, squareThemeID, 8, 10, 27, 17, 15, 18, 19, 20} {
 		if list[i].Theme != theme || list[i].Map != squareTestMaps[theme] {
 			t.Fatalf("entry %d = theme %d map %s", i, list[i].Theme, list[i].Map)
 		}
@@ -108,6 +108,16 @@ func TestSquaresCheckRejectsBadData(t *testing.T) {
 		"theme 0 listed":  doc(city, island, strings.Replace(cafe, `"theme":3,`, `"theme":0,`, 1)),
 		"theme 32 listed": doc(city, island, strings.Replace(cafe, `"theme":3,`, `"theme":32,`, 1)),
 		"theme 2 listed":  doc(city, island, strings.Replace(cafe, `"theme":3,`, `"theme":2,`, 1)),
+		// Seasons: Treasure Island and LINE City keep their maps (NPC tiles); windows are MM-DD, never overlap, and their
+		// maps follow the same rules as the Square's own.
+		"Island season":       doc(city, withSeason(island, season("w", "12-01", "01-31", "2202250100")), cafe),
+		"City season":         doc(withSeason(city, season("w", "12-01", "01-31", "2202250100")), island, cafe),
+		"season overlap":      doc(city, island, withSeason(cafe, season("a", "12-01", "01-31", "1612191001"), season("b", "01-31", "02-10", "1701241001"))),
+		"season wrap overlap": doc(city, island, withSeason(cafe, season("a", "12-20", "01-05", "1612191001"), season("b", "12-01", "12-20", "1701241001"))),
+		"season bad date":     doc(city, island, withSeason(cafe, season("a", "13-01", "01-31", "1612191001"))),
+		"season no name":      doc(city, island, withSeason(cafe, season("", "12-01", "01-31", "1612191001"))),
+		"season map path":     doc(city, island, withSeason(cafe, season("a", "12-01", "01-31", "../x"))),
+		"season spawn off":    doc(city, island, withSeason(cafe, strings.Replace(season("a", "12-01", "01-31", "1612191001"), `"x":87`, `"x":200`, 1))),
 	} {
 		if _, err := opdata.Decode([]byte(bad), checkSquares); err == nil {
 			t.Fatalf("%s accepted: %s", name, bad)
@@ -118,5 +128,84 @@ func TestSquaresCheckRejectsBadData(t *testing.T) {
 	}
 	if _, err := opdata.Decode(data.SquaresJSON, checkSquares); err != nil {
 		t.Fatalf("shipped squares.json refused: %v", err)
+	}
+	if _, err := opdata.Decode([]byte(doc(city, island, withSeason(cafe, season("a", "12-26", "01-14", "1612191001"), season("b", "01-15", "02-29", "1701241001")))), checkSquares); err != nil {
+		t.Fatalf("valid seasons refused: %v", err)
+	}
+}
+
+// season is one squares.json season entry on a 160-tile map; withSeason adds entries to a Square entry.
+func season(name, start, end, m string) string {
+	return `{"name":"` + name + `","start":"` + start + `","end":"` + end + `","map":"` + m + `","map_size":160,"spawn":{"x":87,"y":85}}`
+}
+
+func withSeason(entry string, seasons ...string) string {
+	return strings.TrimSuffix(entry, "}") + `,"seasons":[` + strings.Join(seasons, ",") + `]}`
+}
+
+// The shipped seasons: each Square's map on sample game days, including a window that wraps the year end.
+func TestSquareSeasonsByDate(t *testing.T) {
+	s := squaresFile.Get()
+	for _, tc := range []struct {
+		theme uint64
+		md    int
+		want  string
+	}{
+		{10, 701, "2208251100"}, {10, 401, "1704061001"}, {10, 1031, "2209231100"}, {10, 1108, "2208251100"},
+		{10, 1225, "2211241000"}, {10, 1226, "2212231000"}, {10, 114, "2212231000"}, {10, 115, "1701061003"},
+		{10, 228, "1701061003"}, {10, 301, "2208251100"},
+		{16, 1201, "1612213000"}, {16, 228, "1612213000"}, {16, 301, "2202253000"},
+		{3, 1130, "2202250100"}, {3, 1201, "1612191001"},
+		{8, 131, "1612234001"}, {8, 201, "1806194000"}, {8, 214, "1806194000"}, {8, 215, "2202254000"},
+		{squareThemeID, 1225, "2108176000"}, {squareCityThemeID, 1225, "2401039000"}, {18, 1225, "1511241826"},
+	} {
+		if got := s.entry(tc.theme).at(tc.md); got.Map != tc.want {
+			t.Fatalf("theme %d on %04d: map %s, want %s", tc.theme, tc.md, got.Map, tc.want)
+		}
+	}
+	// A season brings its own size and spawn.
+	if got := s.entry(16).at(1215); got.MapSize != 180 || got.Spawn != (Tile{X: 93, Y: 70}) {
+		t.Fatalf("LINE Park winter = size %d spawn %v", got.MapSize, got.Spawn)
+	}
+}
+
+// A room keeps the map it opened with: after a season change newcomers go to a room on today's map, while a code room,
+// a re-entering player and a friend's room keep theirs.
+func TestSquareRoomKeepsItsMap(t *testing.T) {
+	rs := &squareRooms{}
+	summer := Square{Theme: 3, Map: "2202250100", MapSize: 160, Spawn: Tile{X: 87, Y: 85}}
+	winter := summer
+	winter.Map = "1612191001"
+	r1, _, _, _ := rs.join(3, &squarePlayer{aid: 1}, 0, 20, 0, 0, summer)
+	if r1.number != 1 || r1.square.Map != summer.Map {
+		t.Fatalf("first room = %d on %s", r1.number, r1.square.Map)
+	}
+	// The season changes: a newcomer gets room 2 on the winter map, not room 1.
+	n, sq := rs.pick(3, 2, 0, 20, winter)
+	if n != 2 || sq.Map != winter.Map {
+		t.Fatalf("newcomer after the change = room %d on %s, want 2 on %s", n, sq.Map, winter.Map)
+	}
+	r2, _, _, _ := rs.join(3, &squarePlayer{aid: 2}, n, 20, 0, 0, sq)
+	if r2.number != 2 || r2.square.Map != winter.Map {
+		t.Fatalf("winter room = %d on %s", r2.number, r2.square.Map)
+	}
+	// Player 1 re-enters: it keeps room 1 and its summer map.
+	if n, sq := rs.pick(3, 1, 0, 20, winter); n != 1 || sq.Map != summer.Map {
+		t.Fatalf("re-enter = room %d on %s, want 1 on %s", n, sq.Map, summer.Map)
+	}
+	// A friend's room and a code room are found with their own maps.
+	if sq, ok := rs.roomSquare(3, 1, false); !ok || sq.Map != summer.Map {
+		t.Fatalf("room 1 square = %v %v", sq.Map, ok)
+	}
+	rs.joinSecret(3, &squarePlayer{aid: 3}, 42, 0, 0, summer)
+	if sq, ok := rs.roomSquare(3, 42, true); !ok || sq.Map != summer.Map {
+		t.Fatalf("code room square = %v %v", sq.Map, ok)
+	}
+	if _, ok := rs.roomSquare(3, 7, false); ok {
+		t.Fatal("a room no one joined has a square")
+	}
+	// "" (the boss lobby's pick) matches every room.
+	if n, _ := rs.pick(3, 4, 1, 20, Square{}); n != 1 {
+		t.Fatalf("unfiltered pick of room 1 = %d", n)
 	}
 }

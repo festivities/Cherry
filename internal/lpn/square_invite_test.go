@@ -226,7 +226,7 @@ func TestSquareInviteAcceptFromGardenAndShard(t *testing.T) {
 	if id != 6 {
 		t.Fatalf("cr36 reply = rc%d, want rc6", id)
 	}
-	if hasNpc := invitee.checkEnter(enter, 3, squareTestMaps[3]); hasNpc {
+	if hasNpc := invitee.checkEnter(enter, 3, todayMap(3)); hasNpc {
 		t.Fatalf("LINE Café enter unexpectedly carried NpcList")
 	}
 	if code := enterRoom(enter); code != 0 {
@@ -272,7 +272,7 @@ func TestSquareInviteAcceptFromGardenAndShard(t *testing.T) {
 	if id != 6 {
 		t.Fatalf("secret cr36 reply = rc%d, want rc6", id)
 	}
-	secretInvitee.checkEnter(enter, 3, squareTestMaps[3])
+	secretInvitee.checkEnter(enter, 3, todayMap(3))
 	if code := enterRoom(enter); code != 5032 {
 		t.Fatalf("secret cr36 SquareCode = %d, want 5032", code)
 	}
@@ -307,7 +307,7 @@ func TestSquareInviteAcceptFromGardenAndShard(t *testing.T) {
 	if id != 6 {
 		t.Fatalf("city cr36 reply = rc%d, want rc6", id)
 	}
-	if hasNpc := cityInvitee.checkEnter(enter, squareCityThemeID, squareTestMaps[squareCityThemeID]); !hasNpc {
+	if hasNpc := cityInvitee.checkEnter(enter, squareCityThemeID, todayMap(squareCityThemeID)); !hasNpc {
 		t.Fatalf("LINE City cr36 enter missing NpcList")
 	}
 }
@@ -345,7 +345,7 @@ func TestSquareInviteAcceptSwitchesSquare(t *testing.T) {
 	if id != 6 {
 		t.Fatalf("cr36 reply = rc%d, want rc6", id)
 	}
-	invitee.checkEnter(enter, 3, squareTestMaps[3])
+	invitee.checkEnter(enter, 3, todayMap(3))
 	if enterRoom(enter) != 0 {
 		t.Fatalf("public cr36 SquareCode = %d, want 0 (omitted)", enterRoom(enter))
 	}

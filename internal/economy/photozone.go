@@ -15,8 +15,9 @@ import (
 // @0x1da43b4). The client renders the comic itself (SaveComicLayerToPNG), uploads
 // it through OBS (existing /lineplay/d/upload.nhn) and posts via the normal diary
 // write route (UploadToDiary @0x1e96a08, type 0), so nothing else is served.
-// Frames are the 80 original dirs under files/cache/photozone/frame/<dir>/
-// (50 from santi + 30 frames 001..030 from robo-2015backup-20261127;
+// Frames are the 99 original dirs under files/cache/photozone/frame/<dir>/
+// (50 from santi + 30 frames 001..030 from robo-2015backup-20261127 + 19 from
+// quacky-backup-20261128, the complete ones of its 41 new dirs; every listed dir has
 // animation.aniproj bg.png myavatar.png otheravatar.png thumbnail.png); the
 // client loads them from disk and only downloads files that are missing.
 // Action thumbs are UIResource/UIImage_hd/action_comic_{a,f,m}<id>.png; the ids
@@ -32,6 +33,8 @@ var PhotoZoneFrames = []string{
 	"050", "051", "052", "053", "054", "055", "056", "057", "058", "059",
 	"060", "061", "062", "063", "064", "065", "066", "067-1", "068", "069-1", "070-2",
 	"1", "2", "3", "4", "5", "6", "7", "8", "9",
+	"001-1", "024-1", "025-1", "026-1", "027-1", "028-1", "029-1", "030-1", "34-2",
+	"301", "302", "303", "304", "401", "402", "403", "404", "VIP-10", "VIP-11",
 }
 
 var photoZoneActions = []int{

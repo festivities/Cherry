@@ -85,7 +85,7 @@ func TestSquareSwitchLeavesOldRoom(t *testing.T) {
 	if id != 6 {
 		t.Fatalf("switch enter msgid = %d", id)
 	}
-	a.checkEnter(enter, 3, squareTestMaps[3])
+	a.checkEnter(enter, 3, todayMap(3))
 	b.expect(3, []byte{0x08, 11, 0x10, 0}) // deluser from City
 
 	a.send(5, nil)
@@ -109,7 +109,7 @@ func TestSquareUnlistedThemeFallsBack(t *testing.T) {
 		c.read()
 		c.send(2, pbVar(nil, 1, tc.theme))
 		id, enter := c.read()
-		if id != 6 || !c.checkEnter(enter, tc.want, squareTestMaps[tc.want]) {
+		if id != 6 || !c.checkEnter(enter, tc.want, todayMap(tc.want)) {
 			t.Fatalf("theme %d: enter msgid=%d (want theme %d with NpcList)", tc.theme, id, tc.want)
 		}
 	}
@@ -141,7 +141,7 @@ func TestSquareOperatorFileHidesSquare(t *testing.T) {
 	}
 	c.send(2, pbVar(nil, 1, 4))
 	id, enter := c.read()
-	if id != 6 || !c.checkEnter(enter, squareThemeID, squareTestMaps[squareThemeID]) {
+	if id != 6 || !c.checkEnter(enter, squareThemeID, todayMap(squareThemeID)) {
 		t.Fatalf("hidden theme enter msgid=%d", id)
 	}
 }
