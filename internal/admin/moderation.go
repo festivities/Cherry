@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"cherry/internal/lpn"
 	"cherry/internal/store"
 )
 
@@ -43,6 +44,7 @@ type chatRow struct {
 	Time        string `json:"time"`
 	Kind        string `json:"kind"`
 	Channel     string `json:"channel"`
+	Place       string `json:"place"` // the channel in words for a Square room ("LINE Park room 4"); "" for other kinds
 	Name        string `json:"name"`
 	Aid         string `json:"aid"`
 	TargetName  string `json:"target_name"`
@@ -102,8 +104,8 @@ func chatFilterOf(q url.Values) (store.ChatFilter, string) {
 	if f.Kind != "" && !slices.Contains(store.ChatKinds, f.Kind) {
 		return f, "The channel kind is one the chat log lists."
 	}
-	if f.Channel != "" && (len(f.Channel) > 20 || !allDigits(f.Channel)) {
-		return f, "The channel id is a number of at most 20 digits."
+	if f.Channel != "" && !store.ValidChatChannel(f.Channel) {
+		return f, "The channel id is a number of at most 20 digits, or a Square room such as 16/4 (16/s42 for a private room)."
 	}
 	if utf8.RuneCountInString(f.Player) > playerQueryMax || utf8.RuneCountInString(f.Text) > chatTextMax {
 		return f, "The player and text filters are at most 100 characters."
@@ -152,12 +154,37 @@ func chatHref(f store.ChatFilter, before int64) string {
 	return "/chat?" + q.Encode()
 }
 
+// chatPlace names a Square or whisper channel the way the Online page names the room: "LINE Park room 4", "LINE Park
+// private room [0042]"; a bare theme id (rows written before 2026-11-29) is the Square with "room not recorded". Other kinds
+// and unreadable channels are "".
+func chatPlace(kind, channel string) string {
+	if kind != store.ChatSquare && kind != store.ChatWhisper {
+		return ""
+	}
+	theme, room, secret, ok := store.ParseSquareChatChannel(channel)
+	if !ok {
+		return ""
+	}
+	if room == 0 && !strings.Contains(channel, "/") {
+		name := lpn.SquareName(theme)
+		if name == "" {
+			name = "Square theme " + strconv.FormatUint(theme, 10)
+		}
+		return name + ", room not recorded"
+	}
+	r := strconv.FormatUint(room, 10)
+	if secret {
+		r = fmt.Sprintf("[%04d]", room) // as lpn.Online labels a code room
+	}
+	return placeText(lpn.Place{Kind: "square", ID: strconv.FormatUint(theme, 10), Room: r, Secret: secret})
+}
+
 // chatRows turns the messages into the page's rows.
 func chatRows(msgs []store.ChatLogRow) []chatRow {
 	rows := []chatRow{}
 	for _, m := range msgs {
 		row := chatRow{
-			ID: m.ID, Time: unixMsDate(m.Time), Kind: m.Kind, Channel: m.Channel,
+			ID: m.ID, Time: unixMsDate(m.Time), Kind: m.Kind, Channel: m.Channel, Place: chatPlace(m.Kind, m.Channel),
 			Name: m.SenderName, Aid: m.Sender, TargetName: m.TargetName, TargetAid: m.Target, Text: m.Text,
 			ContextHref: chatHref(store.ChatFilter{Kind: m.Kind, Channel: m.Channel, Around: m.Time}, 0),
 		}
@@ -231,7 +258,11 @@ func (s *Server) handleChatLog(w http.ResponseWriter, r *http.Request, sess sess
 	v.ChatLiveHref = chatHref(liveFilter, 0)
 	v.ChatQuery = chatFilterQuery(f)
 	if f.Around > 0 {
-		v.ChatContext = fmt.Sprintf("Messages in %s %s within %d minutes of %s (UTC).", f.Kind, f.Channel, int(store.ChatContextWindow.Minutes()), unixMsDate(f.Around))
+		where := f.Kind + " " + f.Channel
+		if place := chatPlace(f.Kind, f.Channel); place != "" {
+			where += " (" + place + ")"
+		}
+		v.ChatContext = fmt.Sprintf("Messages in %s within %d minutes of %s (UTC).", where, int(store.ChatContextWindow.Minutes()), unixMsDate(f.Around))
 	}
 	s.render(w, http.StatusOK, "chat", v)
 }

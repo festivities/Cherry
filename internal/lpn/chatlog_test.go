@@ -124,7 +124,7 @@ func TestChatLogKeepsSquareText(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("%d rows, want 1 (the refused message is not kept)", len(rows))
 	}
-	if got := rows[0]; got.Kind != store.ChatSquare || got.Channel != fmt.Sprint(squareThemeID) || got.Sender != "22" || got.Text != "hi square" {
+	if got := rows[0]; got.Kind != store.ChatSquare || got.Channel != fmt.Sprint(squareThemeID)+"/1" || got.Sender != "22" || got.Text != "hi square" {
 		t.Fatalf("square row = %s %s %s %q", got.Kind, got.Channel, got.Sender, got.Text)
 	}
 }

@@ -48,12 +48,12 @@ func (s *circleSession) report(data []byte) {
 	reportGateway(s.logger, store.ReportCircle, s.aid, data, channel)
 }
 
-// report stores a Square chat report (cr_report_chat, msgid 12). The channel is the Square's theme id, when the session has
-// entered a Square.
+// report stores a Square chat report (cr_report_chat, msgid 12). The channel is the session's room (store.SquareChatChannel),
+// when the session has entered a Square.
 func (s *squareSession) report(data []byte) {
 	channel := ""
 	if s.entered {
-		channel = strconv.FormatUint(s.square.Theme, 10)
+		channel = s.chatChannel()
 	}
 	reportGateway(s.logger, store.ReportSquare, s.aid, data, channel)
 }

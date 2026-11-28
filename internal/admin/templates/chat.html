@@ -4,7 +4,7 @@
 <label><span class="label">Kind</span>
 <select name="kind"><option value="">Any</option>{{range .ChatKinds}}<option value="{{.}}"{{if eq . $.ChatFilter.Kind}} selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label><span class="label">Channel id</span>
-<input type="text" name="channel" value="{{.ChatFilter.Channel}}" maxlength="20" inputmode="numeric" placeholder="e.g. 1960000000"></label>
+<input type="text" name="channel" value="{{.ChatFilter.Channel}}" maxlength="22" placeholder="e.g. 1960000000 or 16/4"></label>
 <label><span class="label">Player</span>
 <input type="text" name="player" value="{{.ChatFilter.Player}}" maxlength="100" placeholder="avatar id or part of the name"></label>
 <label><span class="label">Text</span>
@@ -26,7 +26,7 @@
 <div class="scroll"><table class="chat">
 <thead><tr><th>Time (UTC)</th><th>Channel</th><th>Sender</th><th>Text</th></tr></thead>
 <tbody>
-{{range .ChatRows}}<tr data-id="{{.ID}}"{{if eq .Kind "whisper"}} class="chat-whisper"{{end}}><td>{{.Time}}</td><td><a href="{{.ContextHref}}" title="Show this channel around this time"><span class="chat-kind chat-kind-{{.Kind}}">{{.Kind}}</span> {{.Channel}}</a></td><td>{{if .PlayerHref}}<a href="{{.PlayerHref}}">{{.Name}}</a>{{else}}{{.Name}}{{end}} <span class="muted small">{{.Aid}}</span>{{if .TargetAid}} <span class="chat-arrow" aria-label="to">&rarr;</span> {{if .TargetHref}}<a href="{{.TargetHref}}">{{.TargetName}}</a>{{else}}{{.TargetName}}{{end}} <span class="muted small">{{.TargetAid}}</span>{{end}}</td><td class="wrap">{{.Text}}</td></tr>
+{{range .ChatRows}}<tr data-id="{{.ID}}"{{if eq .Kind "whisper"}} class="chat-whisper"{{end}}><td>{{.Time}}</td><td><a href="{{.ContextHref}}" title="Show this channel around this time"><span class="chat-kind chat-kind-{{.Kind}}">{{.Kind}}</span> {{.Channel}}</a>{{if .Place}} <span class="muted small">{{.Place}}</span>{{end}}</td><td>{{if .PlayerHref}}<a href="{{.PlayerHref}}">{{.Name}}</a>{{else}}{{.Name}}{{end}} <span class="muted small">{{.Aid}}</span>{{if .TargetAid}} <span class="chat-arrow" aria-label="to">&rarr;</span> {{if .TargetHref}}<a href="{{.TargetHref}}">{{.TargetName}}</a>{{else}}{{.TargetName}}{{end}} <span class="muted small">{{.TargetAid}}</span>{{end}}</td><td class="wrap">{{.Text}}</td></tr>
 {{else}}<tr class="empty"><td colspan="4">No messages match.</td></tr>{{end}}
 </tbody>
 </table></div>

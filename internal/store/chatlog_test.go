@@ -565,3 +565,29 @@ func equalIDs(a, b []int64) bool {
 	}
 	return true
 }
+
+// TestSquareChatChannel: the room channel round-trips; a bare theme id is the older form; anything else is refused.
+func TestSquareChatChannel(t *testing.T) {
+	if ch := SquareChatChannel(16, 4, false); ch != "16/4" {
+		t.Fatalf("public channel = %q", ch)
+	}
+	if ch := SquareChatChannel(16, 42, true); ch != "16/s42" {
+		t.Fatalf("private channel = %q", ch)
+	}
+	for ch, want := range map[string][3]uint64{"16/4": {16, 4, 0}, "16/s42": {16, 42, 1}, "16": {16, 0, 0}} {
+		theme, room, secret, ok := ParseSquareChatChannel(ch)
+		if !ok || theme != want[0] || room != want[1] || secret != (want[2] == 1) {
+			t.Errorf("parse %q = %d %d %v %v", ch, theme, room, secret, ok)
+		}
+	}
+	for _, ch := range []string{"16/4", "16/s42", "1960000000", "6"} {
+		if !ValidChatChannel(ch) {
+			t.Errorf("%q refused", ch)
+		}
+	}
+	for _, ch := range []string{"", "16/", "/4", "16/4/1", "16/x", "s16/4", "16/s", "abc", "123456789012345678901"} {
+		if ValidChatChannel(ch) {
+			t.Errorf("%q accepted", ch)
+		}
+	}
+}

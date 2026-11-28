@@ -169,7 +169,7 @@ func (s *squareSession) handleWhisper(frame, data []byte) error {
 		s.logger.Printf("SQUARE whisper-chat aid=%d target=%d serial=%d bytes=%d", s.aid, targetAid, serial, len(msg))
 		store.RecordChat(store.ChatEntry{
 			Kind:       store.ChatWhisper,
-			Channel:    strconv.FormatUint(s.square.Theme, 10),
+			Channel:    s.chatChannel(),
 			Sender:     strconv.FormatUint(s.aid, 10),
 			SenderName: squareAccountName(s.aid),
 			Target:     strconv.FormatUint(targetAid, 10),

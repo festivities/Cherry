@@ -107,6 +107,13 @@
     ctxLink.appendChild(badge);
     ctxLink.appendChild(document.createTextNode(' ' + (row.channel || '')));
     tdChan.appendChild(ctxLink);
+    if (row.place) {
+      var place = document.createElement('span');
+      place.className = 'muted small';
+      place.textContent = row.place;
+      tdChan.appendChild(document.createTextNode(' '));
+      tdChan.appendChild(place);
+    }
     tr.appendChild(tdChan);
 
     var tdSender = document.createElement('td');

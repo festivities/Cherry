@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -33,6 +34,45 @@ const (
 
 // ChatKinds are the kinds the table holds, in the order the staff page lists them.
 var ChatKinds = []string{ChatPrivate, ChatLounge, ChatCircle, ChatSquare, ChatWhisper, ChatParty}
+
+// SquareChatChannel is the channel of a Square room's chat and whispers (and of a Square chat report): "<theme>/<room>"
+// for a public room, "<theme>/s<code>" for a private code room. Rows written before 2026-11-29 hold the bare theme id:
+// their room was not recorded.
+func SquareChatChannel(theme, room uint64, secret bool) string {
+	s := ""
+	if secret {
+		s = "s"
+	}
+	return strconv.FormatUint(theme, 10) + "/" + s + strconv.FormatUint(room, 10)
+}
+
+// ParseSquareChatChannel splits a Square channel into its theme and room; ok is false for any other form. A bare theme id
+// (the older rows) is theme with room 0.
+func ParseSquareChatChannel(ch string) (theme, room uint64, secret, ok bool) {
+	t, r, hasRoom := strings.Cut(ch, "/")
+	if len(t) == 0 || len(t) > 10 || !isDigits(t) {
+		return 0, 0, false, false
+	}
+	theme, _ = strconv.ParseUint(t, 10, 64)
+	if !hasRoom {
+		return theme, 0, false, true
+	}
+	if r, secret = strings.CutPrefix(r, "s"); len(r) == 0 || len(r) > 10 || !isDigits(r) {
+		return 0, 0, false, false
+	}
+	room, _ = strconv.ParseUint(r, 10, 64)
+	return theme, room, secret, true
+}
+
+// ValidChatChannel reports whether ch is a channel id the chat log can hold: a number of at most 20 digits, or a Square
+// room channel (SquareChatChannel).
+func ValidChatChannel(ch string) bool {
+	if len(ch) > 0 && len(ch) <= 20 && isDigits(ch) {
+		return true
+	}
+	_, _, _, ok := ParseSquareChatChannel(ch)
+	return ok && strings.Contains(ch, "/")
+}
 
 // ponytail: 1024 queued messages is a few seconds of a busy server's chat; a longer burst drops the newest and is counted.
 const chatLogQueue = 1024

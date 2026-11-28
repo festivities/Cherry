@@ -284,8 +284,37 @@ func TestOnlineDeduplicationRemoteFallbackAndOrder(t *testing.T) {
 	if wantSince := t0.Add(time.Minute).UTC().Format(onlineTimeFormat); r2.Since != wantSince {
 		t.Errorf("Since = %q, want earliest %q", r2.Since, wantSince)
 	}
-	if wantRooms := "Own Garden, Treasure Island room 1, Lounge room 7"; r2.Rooms != wantRooms {
+	if wantRooms := "Treasure Island room 1, Lounge room 7"; r2.Rooms != wantRooms { // the Garden login underneath a Square is not shown
 		t.Errorf("Rooms = %q, want %q", r2.Rooms, wantRooms)
+	}
+	// Nor is it counted: 2052 is in a public Square, not in its own Garden.
+	for _, p := range page.Places {
+		if (p.Label == "In own Garden" && p.Count != 0) || (p.Label == "In a public Square" && p.Count != 1) {
+			t.Errorf("%s = %d", p.Label, p.Count)
+		}
+	}
+}
+
+// TestChatPlace: Square and whisper channels name their room as the Online page does; the older bare theme ids say the room
+// was not recorded; other kinds have no place.
+func TestChatPlace(t *testing.T) {
+	for _, tc := range []struct{ kind, channel, want string }{
+		{"square", "16/4", "LINE Park room 4"},
+		{"whisper", "16/2", "LINE Park room 2"},
+		{"square", "16/s42", "LINE Park private room [0042]"},
+		{"square", "16", "LINE Park, room not recorded"},
+		{"circle", "16/4", ""},
+		{"square", "x/4", ""},
+	} {
+		if got := chatPlace(tc.kind, tc.channel); got != tc.want {
+			t.Errorf("chatPlace(%s, %s) = %q, want %q", tc.kind, tc.channel, got, tc.want)
+		}
+	}
+	if _, msg := chatFilterOf(url.Values{"channel": {"16/4"}}); msg != "" {
+		t.Errorf("room channel refused: %s", msg)
+	}
+	if _, msg := chatFilterOf(url.Values{"channel": {"16/4/1"}}); msg == "" {
+		t.Error("16/4/1 accepted as a channel")
 	}
 }
 

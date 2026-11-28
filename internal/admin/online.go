@@ -196,7 +196,7 @@ func (s *Server) onlineAt(now time.Time) onlinePage {
 			row.CountryCode, row.CountryName, row.CountryByIP = code, name, p.CountryByIP
 		}
 		var names []string
-		for _, pl := range agg.places {
+		for _, pl := range foreground(agg.places) {
 			names = append(names, placeTextFor(pl, row.Aid))
 			roomed[agg.aid] = true
 			key := placeKey(pl, row.Aid)
@@ -213,6 +213,19 @@ func (s *Server) onlineAt(now time.Time) onlinePage {
 	}
 	page.Places = append(page.Places, placeCount{Label: "In none of those rooms", Count: page.Players - len(roomed)})
 	return page
+}
+
+// foreground drops the Garden places when the player is also in a Square, a circle room or a Room Party: the client keeps
+// its Garden login open underneath (it returns there on exit), so the Garden is not where the player is. A Lounge room is a
+// chat beside any of them and stays.
+func foreground(places []lpn.Place) []lpn.Place {
+	away := slices.ContainsFunc(places, func(p lpn.Place) bool {
+		return p.Kind == "square" || p.Kind == "circle" || p.Kind == "party"
+	})
+	if !away {
+		return places
+	}
+	return slices.DeleteFunc(slices.Clone(places), func(p lpn.Place) bool { return p.Kind == "garden" })
 }
 
 // joinOrDash joins the names with ", "; no name is "—".

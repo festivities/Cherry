@@ -66,7 +66,7 @@ var (
 // reporter's own text. RefID and RefDetail are the route's reference ids as the client sent them (RefDetail is the number
 // the route names: refDtl for a diary comment, parentHistNo for a guestbook reply, the chat serial for a gateway report).
 // Host is the guestbook's owner ("" when the route has none). Channel is the chat channel of a gateway report: the Circle
-// id, the Square theme id or the Room Party host; "" for the HTTP routes, which look their channel up themselves.
+// id, the Square room (SquareChatChannel) or the Room Party host; "" for the HTTP routes, which look their channel up themselves.
 type ReportIn struct {
 	Source, Reporter, Target, Reason, Message string
 	RefID, RefDetail, Host, Channel           string
@@ -142,8 +142,8 @@ func (in *ReportIn) check() error {
 		return bad("reference detail is a number")
 	case in.Host != "" && !ValidAvatarID(in.Host):
 		return bad("host is not an avatar id")
-	case in.Channel != "" && !ValidAvatarID(in.Channel):
-		return bad("channel is not a number")
+	case in.Channel != "" && !ValidChatChannel(in.Channel):
+		return bad("channel is not a chat channel id")
 	}
 	in.Message = cutRunes(strings.ToValidUTF8(in.Message, ""), reportMessageMax)
 	return nil
