@@ -130,7 +130,7 @@ func (c *sqClient) joinTheme(aid, theme uint64) []byte {
 	if id != 6 {
 		c.t.Fatalf("room enter msgid = %d", id)
 	}
-	if npc := c.checkEnter(enter, theme, todayMap(theme)); npc != (theme == squareThemeID || theme == squareCityThemeID) {
+	if npc := c.checkEnter(enter, theme, todayMap(theme)); npc != (theme == squareThemeID || theme == squareCityThemeID || theme == squareStadiumThemeID) {
 		c.t.Fatalf("theme %d NpcList present = %v", theme, npc)
 	}
 	c.send(5, nil)

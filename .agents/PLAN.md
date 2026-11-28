@@ -37,6 +37,8 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest covers 2026-11-28 ~
 - Host uploads: `sftp-upload` with text content (file streaming does not work from Windows); delete uploads from `/home/ubuntu` after use. Documents: `POST 127.0.0.1:8099/admin/docs/<name>` (draft) → `/<v>/validate` → `/<v>/publish`.
 - Verify `.opencode/line-play-artifacts` stays intact (**ten entries**) and git-ignored.
 
+**HANDOFF ACCEPTED — 2026-11-29 ~01:53 (Antigravity, main agent, Windows).** Context loaded (`.agents/` AGENTS, PLAN, REFERENCE Square/limits, CONTRACT + Raspberry CONTRACT, DATASET, TESTING; `%TEMP%\opencode\cherry\soccer-20261129\soccer-spec.md`; host `/home/cherry/AGENTS.md` read). Committed and pushed the outgoing handoff docs (`b7c9511`). Host read-only check: `cherry.commit` = `e1eaf6a`, `healthz ok`, `cherry` + `cherry-backup.timer` active, 0 `status=5xx`/panics since 01:23:00; `.opencode/line-play-artifacts` intact (10 entries, git-ignored). Proceeding with the Stadium handoff (1: LINE Stadium soccer ball, 2: goalkeeper NPC research).
+
 ## Status (2026-11-27)
 
 | Milestone | Scope | Status |

@@ -15,6 +15,8 @@ func squareGatedTheme(msgid uint16) (uint64, bool) {
 		return squareThemeID, true
 	case 61, 62, 63, 64, 65, 66, 68, 71, 72, 76, 79, 82, 86, 94: // Ride Point shop and the Riding Pet race
 		return squareCityThemeID, true
+	case squareSoccerKickReq: // LINE Stadium soccer ball kick
+		return squareStadiumThemeID, true
 	}
 	return 0, false
 }

@@ -46,15 +46,42 @@ const (
 // Each Square's spawn tile (AVATAR_START, data/squares.json) is converted by Square.spawnPx; every Square and
 // Circle joiner starts there (squareRoom.join, circleRoom.join).
 
-// squareNpcList returns the minigame NPC list for Squares that host NPCs (Treasure Island and LINE City), or nil for other Squares.
+// squareNpcList returns the static minigame NPC list for Squares that host NPCs (Treasure Island, LINE City, and
+// LINE Stadium at its default centre ball position), or nil for other Squares. Room-aware entry uses squareRooms.npcList
+// so late joiners in LINE Stadium see the ball at its live position.
 func squareNpcList(theme uint64) []byte {
 	switch theme {
 	case squareThemeID:
 		return squareTreasureIslandNpcList()
 	case squareCityThemeID:
 		return squareLineCityNpcList()
+	case squareStadiumThemeID:
+		return squareStadiumNpcList(squareSoccerCenterPX, squareSoccerCenterPY)
 	}
 	return nil
+}
+
+// npcList returns rc_room_enter_res.NpcList for entering (theme, roomNo, secret), using the room's live soccer ball
+// position in LINE Stadium when that room already exists.
+func (rs *squareRooms) npcList(theme, roomNo uint64, secret bool) []byte {
+	if theme != squareStadiumThemeID || rs == nil {
+		return squareNpcList(theme)
+	}
+	px, py := uint64(squareSoccerCenterPX), uint64(squareSoccerCenterPY)
+	rs.mu.Lock()
+	list := rs.rooms[theme]
+	if secret {
+		list = rs.secretRooms[theme]
+	}
+	if r := findRoomLocked(list, roomNo); r != nil {
+		r.mu.Lock()
+		if r.soccer != nil {
+			px, py = r.soccer.px, r.soccer.py
+		}
+		r.mu.Unlock()
+	}
+	rs.mu.Unlock()
+	return squareStadiumNpcList(px, py)
 }
 
 // squareRoomEnter is rc_room_enter_res (idx 6): npcs is the NpcList field (nil = no NPCs), number the room the banner shows
@@ -173,6 +200,7 @@ type squareRoom struct {
 	chatSerial uint64
 	bosses     []*squareBossRoom          // boss lobbies and battles opened in this room, oldest first (square_boss_room.go); guarded by mu
 	invites    map[uint64]map[uint64]bool // inviter AID -> invited AIDs for regular Square invites (square_invite.go); guarded by mu
+	soccer     *squareSoccerBall          // LINE Stadium soccer ball state (square_soccer.go); guarded by mu
 	// square is the Square as the room's first player entered it, with the map of that day (Square.at): everyone in the
 	// room is on that map even when a season starts or ends meanwhile. Set on the first join; guarded by squareRooms.mu.
 	square Square
@@ -397,6 +425,9 @@ func (rs *squareRooms) prune(r *squareRoom) {
 func (rs *squareRooms) pruneLocked(r *squareRoom) {
 	r.mu.Lock()
 	empty := len(r.players) == 0 && len(r.bosses) == 0
+	if empty {
+		r.stopSoccerLocked()
+	}
 	r.mu.Unlock()
 	if !empty {
 		return
@@ -800,7 +831,7 @@ func (s *squareSession) handleData(frame []byte) error {
 			s.roomNo, s.roomSecret, s.square, s.entered = want, true, sq, true
 			s.logger.Printf("SQUARE enter aid=%d theme=%d room=%d secret=true map=%s", s.aid, sq.Theme, s.roomNo, sq.Map)
 			MarkQuest(s.aid, "square")
-			return s.reply(frame, 6, squareRoomEnter(squareNpcList(sq.Theme), want, sq.Theme, sq.Map))
+			return s.reply(frame, 6, squareRoomEnter(s.rooms.npcList(sq.Theme, want, true), want, sq.Theme, sq.Map))
 		}
 		s.bossLeave() // back from a boss lobby or battle: the Square is entered again
 		s.stopRacing()
@@ -811,7 +842,7 @@ func (s *squareSession) handleData(frame []byte) error {
 		s.roomSecret, s.square, s.entered = false, sq, true
 		s.logger.Printf("SQUARE enter aid=%d theme=%d room=%d map=%s", s.aid, sq.Theme, s.roomNo, sq.Map)
 		MarkQuest(s.aid, "square")
-		return s.reply(frame, 6, squareRoomEnter(squareNpcList(sq.Theme), 0, sq.Theme, sq.Map))
+		return s.reply(frame, 6, squareRoomEnter(s.rooms.npcList(sq.Theme, s.roomNo, false), 0, sq.Theme, sq.Map))
 	case 5: // cr_room_relaystart_req -> rc_room_relaystart_res + adduser_all
 		if !s.entered {
 			s.logger.Printf("SQUARE relaystart before enter ignored")
@@ -986,6 +1017,8 @@ func (s *squareSession) handleData(frame []byte) error {
 		return s.reply(frame, 24, body)
 	case 25, 26, 27, 28, 29, 30, 59, 87, 88, 89, 90, 91: // fishing: cast, book, shop, bag, gear (square_fishing.go)
 		return s.handleFishing(frame, msgid, data)
+	case squareSoccerKickReq: // cr_soccer_kickball -> rc_soccer_notify_kickball (34) (square_soccer.go)
+		return s.handleSoccerKick(data)
 	case 38, 39, 40, 92: // follow/ride pets in Square: action, interaction, move, ride (square_pets.go)
 		return s.handleSquarePet(frame, msgid, data)
 	case 45, 54, 56, 57: // boss try, banner and book (square_boss.go); the lobby and battle requests are handled above the relay gate
