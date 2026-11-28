@@ -15,9 +15,11 @@ func soccerKickBody(serial, px, py uint64, dir uint64) []byte {
 }
 
 type decodedKickNotify struct {
-	aid, serial, goalTarget, speed, kickType, animTime, movingTime uint64
-	pts                                                            [][2]uint64
-	moveMs                                                         []uint64
+	aid, serial, goalTarget, speed, kickType, animTime uint64
+	ballX, ballY                                       uint64
+	ballPosCount                                       int
+	pts                                                [][2]uint64
+	moveMs                                             []uint64
 }
 
 func decodeKickNotify(t *testing.T, body []byte) decodedKickNotify {
@@ -30,6 +32,21 @@ func decodeKickNotify(t *testing.T, body []byte) decodedKickNotify {
 		case 2:
 			out.serial = v
 		case 3:
+			if d == nil {
+				t.Fatalf("field 3 BallPos must be length-delimited SQPos")
+			}
+			out.ballPosCount++
+			pbScan(d, func(pf, pv uint64, _ []byte) {
+				if pf == 1 {
+					out.ballX = pv
+				} else if pf == 2 {
+					out.ballY = pv
+				}
+			})
+		case 4:
+			if d == nil {
+				t.Fatalf("field 4 MoveInfo must be length-delimited SQPos")
+			}
 			var x, y uint64
 			pbScan(d, func(pf, pv uint64, _ []byte) {
 				if pf == 1 {
@@ -39,8 +56,6 @@ func decodeKickNotify(t *testing.T, body []byte) decodedKickNotify {
 				}
 			})
 			out.pts = append(out.pts, [2]uint64{x, y})
-		case 4:
-			out.moveMs = append(out.moveMs, v)
 		case 5:
 			out.goalTarget = v
 		case 6:
@@ -50,7 +65,7 @@ func decodeKickNotify(t *testing.T, body []byte) decodedKickNotify {
 		case 8:
 			out.animTime = v
 		case 9:
-			out.movingTime = v
+			out.moveMs = append(out.moveMs, v)
 		}
 	})
 	if !ok {
@@ -204,6 +219,9 @@ func TestSquareSoccerMultiplayerKickLateJoinAndRespawn(t *testing.T) {
 	kick := decodeKickNotify(t, bodyA)
 	if kick.aid != 11 || kick.serial != squareSoccerBallSerial || kick.kickType != squareSoccerKickNormal || kick.goalTarget != 0 {
 		t.Fatalf("kick = %+v", kick)
+	}
+	if kick.ballPosCount != 1 || kick.ballX != squareSoccerCenterPX || kick.ballY != squareSoccerCenterPY {
+		t.Fatalf("kick BallPos = count %d (%d,%d), want 1 (%d,%d)", kick.ballPosCount, kick.ballX, kick.ballY, squareSoccerCenterPX, squareSoccerCenterPY)
 	}
 	if len(kick.pts) == 0 || len(kick.pts) != len(kick.moveMs) || string(bodyA) != string(bodyB) {
 		t.Fatalf("kick pts/move mismatch: %+v", kick)

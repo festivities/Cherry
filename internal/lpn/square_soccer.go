@@ -294,20 +294,27 @@ func soccerSegMs(distPx float64) uint32 {
 }
 
 // squareSoccerKickNotifyBody encodes rc_soccer_notify_kickball (inbound idx 34).
-func squareSoccerKickNotifyBody(aid uint64, shot soccerShot) []byte {
+// Wire schema ([S] SQUARE::rc_soccer_notify_kickball::MergePartialFromCodedStream 0x2412ff0):
+//
+//	1 Aid (varint64), 2 BallSerial (varint64), 3 BallPos (single SQPos),
+//	4 MoveInfo (repeated SQPos, path waypoints), 5 GoalTarget (varint32),
+//	6 Speed (varint32), 7 KickType (varint32), 8 AnimationTime (varint32),
+//	9 BallMovingTime (repeated uint32, one duration in ms per MoveInfo point).
+func squareSoccerKickNotifyBody(aid, startX, startY uint64, shot soccerShot) []byte {
 	body := pbVar(nil, 1, aid)
 	body = pbVar(body, 2, squareSoccerBallSerial)
+	body = pbLen(body, 3, pbVar(pbVar(nil, 1, startX), 2, startY))
 	for _, pt := range shot.points {
-		body = pbLen(body, 3, pbVar(pbVar(nil, 1, pt.x), 2, pt.y))
-	}
-	for _, pt := range shot.points {
-		body = pbVar(body, 4, uint64(pt.ms))
+		body = pbLen(body, 4, pbVar(pbVar(nil, 1, pt.x), 2, pt.y))
 	}
 	body = pbVar(body, 5, shot.goalTarget)
 	body = pbVar(body, 6, uint64(squareSoccerSpeedPxPerSec))
 	body = pbVar(body, 7, shot.kickType)
 	body = pbVar(body, 8, squareSoccerAnimTimeMs)
-	return pbVar(body, 9, shot.ballMovingTime)
+	for _, pt := range shot.points {
+		body = pbVar(body, 9, uint64(pt.ms))
+	}
+	return body
 }
 
 // squareSoccerTeleportBody encodes rc_notify_teleport (inbound idx 22) for a ball respawn.
@@ -365,7 +372,8 @@ func (s *squareSession) handleSoccerKick(data []byte) error {
 		return nil
 	}
 
-	shot := computeSoccerShot(ball.px, ball.py, int64(int32(dirRaw)), soccerKickDist())
+	startX, startY := ball.px, ball.py
+	shot := computeSoccerShot(startX, startY, int64(int32(dirRaw)), soccerKickDist())
 	flightDur := time.Duration(squareSoccerAnimTimeMs+shot.ballMovingTime) * time.Millisecond
 	ball.px, ball.py = shot.endX, shot.endY
 	ball.gen++
@@ -385,7 +393,7 @@ func (s *squareSession) handleSoccerKick(data []byte) error {
 
 	s.logger.Printf("SQUARE soccer kick aid=%d room=%d dir=%d type=%d goal=%d pts=%d to=(%d,%d)",
 		s.aid, room.number, int32(dirRaw), shot.kickType, shot.goalTarget, len(shot.points), shot.endX, shot.endY)
-	room.broadcast(s.logger, nil, squareSoccerKickNotify, squareSoccerKickNotifyBody(s.aid, shot))
+	room.broadcast(s.logger, nil, squareSoccerKickNotify, squareSoccerKickNotifyBody(s.aid, startX, startY, shot))
 
 	// Schedule post-goal respawn AFTER broadcasting the kick so rc_notify_teleport can never race ahead of rc_soccer_notify_kickball.
 	if shot.goalTarget != 0 {
