@@ -22,16 +22,13 @@ func TestCreditGardenVisitNeedsAnAvatar(t *testing.T) {
 	if !creditGardenVisit(21, 22) {
 		t.Fatal("a visit to an existing avatar did not count")
 	}
-	// Repeat visit on same game day is deduplicated; self-visit does not add footprints.
+	// A visit alone never leaves a footprint: the visitor taps the pad for that (garden_footprint.go).
 	if !creditGardenVisit(21, 22) {
 		t.Fatal("repeat visit returned false")
 	}
-	if !creditGardenVisit(22, 22) {
-		t.Fatal("self visit returned false")
-	}
 	snap, ok := store.AccountByAvatarID("22")
-	if !ok || snap.GardenStats.Footprints != 1 || snap.GardenStats.TodayVisits != 1 {
-		t.Fatalf("owner stats after creditGardenVisit = %+v (ok=%v), want footprints=1 todayVisits=1", snap.GardenStats, ok)
+	if !ok || snap.GardenStats.Footprints != 0 || snap.GardenStats.TodayVisits != 0 {
+		t.Fatalf("owner stats after creditGardenVisit = %+v (ok=%v), want no footprints", snap.GardenStats, ok)
 	}
 }
 

@@ -998,20 +998,7 @@ func (s *squareSession) handleData(frame []byte) error {
 		members := s.room.members(nil)
 		body = pbVar(pbVar(nil, 1, uint64(len(members))), 2, squareRoomCap())
 		for _, p := range members {
-			name, picture, bg := "cherry", "", ""
-			if acc, ok := store.AccountByAvatarID(strconv.FormatUint(p.aid, 10)); ok {
-				name, picture, bg = acc.Name, acc.ProfileImage.Image, acc.ProfileImage.Bg
-			}
-			entry := pbLen(pbVar(nil, 1, p.aid), 2, []byte(name))
-			if picture != "" { // profile (4) and obs (6) go together: a profile alone takes the client's direct-URL branch
-				if bg == "" {
-					bg = "profilebg/12.jpg" // the profile reply's fallback (internal/web/social.go)
-				}
-				entry = pbLen(entry, 4, []byte(picture))
-				entry = pbLen(entry, 5, []byte(bg))
-				entry = pbLen(entry, 6, []byte(picture))
-			}
-			body = pbLen(body, 3, entry)
+			body = pbLen(body, 3, playerProfileInfo(p.aid))
 		}
 		s.logger.Printf("SQUARE playerlist aid=%d count=%d", s.aid, len(members))
 		return s.reply(frame, 24, body)
@@ -1035,4 +1022,24 @@ func (s *squareSession) handleData(frame []byte) error {
 		s.logger.Printf("SQUARE unknown msgid=%d bytes=%d fields=%s", msgid, len(data), pbSummary(data))
 	}
 	return nil
+}
+
+// playerProfileInfo is one player's GAMEBASE::PlayerProfileInfo, which has the fields of SQUARE::_SQPlayerProfileInfo:
+// aid#1, avatar_name#2, profile#4, profile_background#5, obs_profile_image_path#6 (badge_icon#3 stays empty). The Square
+// player list and the Garden footprint list send it.
+func playerProfileInfo(aid uint64) []byte {
+	name, picture, bg := "cherry", "", ""
+	if acc, ok := store.AccountByAvatarID(strconv.FormatUint(aid, 10)); ok {
+		name, picture, bg = acc.Name, acc.ProfileImage.Image, acc.ProfileImage.Bg
+	}
+	entry := pbLen(pbVar(nil, 1, aid), 2, []byte(name))
+	if picture != "" { // profile (4) and obs (6) go together: a profile alone takes the client's direct-URL branch
+		if bg == "" {
+			bg = "profilebg/12.jpg" // the profile reply's fallback (internal/web/social.go)
+		}
+		entry = pbLen(entry, 4, []byte(picture))
+		entry = pbLen(entry, 5, []byte(bg))
+		entry = pbLen(entry, 6, []byte(picture))
+	}
+	return entry
 }

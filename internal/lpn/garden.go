@@ -397,9 +397,11 @@ func gardenRelayStart(owner, viewer uint64, conn *lockedConn, b1 byte, sid []byt
 	}
 	gardensMu.Unlock()
 	for i, o := range sends {
-		// Relay start also refreshes the client's NPC list, so the spots ride along (built outside
-		// gardensMu: the gathering state reads the account store).
-		gardenSend(o, logger, 3, append(bodies[i], gardenGatherRelay(o.aid, owner, economy.NowFunc())...))
+		// Relay start also refreshes the client's NPC list, so the spots ride along, and resets the footprint pad's
+		// bubble (an absent f5 reads as zeros), so it rides along too (built outside gardensMu: both read the account store).
+		now := economy.NowFunc()
+		body := append(bodies[i], gardenGatherRelay(o.aid, owner, now)...)
+		gardenSend(o, logger, 3, append(body, gardenFootprintRelay(o.aid, owner, now)...))
 	}
 	gardenStartWander()
 	if logger != nil {

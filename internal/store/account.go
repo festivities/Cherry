@@ -187,14 +187,28 @@ func (h HighFiveDay) isZero() bool {
 	return h.Day == 0 && len(h.Targets) == 0 && h.Count == 0 && !h.Claimed
 }
 
-// GardenStats holds an account's persistent Garden level, visit counters, and planet element.
+// GardenStats holds an account's persistent Garden level, footprint counters, and planet element. Footprints,
+// TodayVisits and TodaySeen count the footprints visitors left on the Garden's footprint pad (one per visitor per
+// game day), not plain visits; Visits is the pad's visitor list, oldest first. Until 2026-11-29 every visit counted
+// (JSON keys todayDay, todayVisits, todaySeen): the day fields took new keys so that day's visitors could still leave
+// a footprint, and the old keys are ignored; footprints kept its key (those counts stay).
 type GardenStats struct {
-	Exp         int64    `json:"exp,omitempty"`
-	Footprints  int64    `json:"footprints,omitempty"`
-	TodayDay    int64    `json:"todayDay,omitempty"`
-	TodayVisits int64    `json:"todayVisits,omitempty"`
-	TodaySeen   []string `json:"todaySeen,omitempty"`
-	UserPlanet  int      `json:"userPlanet,omitempty"`
+	Exp         int64             `json:"exp,omitempty"`
+	Footprints  int64             `json:"footprints,omitempty"`
+	TodayDay    int64             `json:"footprintDay,omitempty"`
+	TodayVisits int64             `json:"footprintsToday,omitempty"`
+	TodaySeen   []string          `json:"footprintSeen,omitempty"`
+	UserPlanet  int               `json:"userPlanet,omitempty"`
+	Visits      []GardenFootprint `json:"visits,omitempty"`
+}
+
+// GardenFootprint is one footprint on the pad: the visitor, when (Unix seconds), the visitor's greeting
+// (FootprintInfo.message_id: a string table index + 1) and whether the owner has not opened the list since.
+type GardenFootprint struct {
+	Aid  string `json:"aid"`
+	Time int64  `json:"time"`
+	Msg  int    `json:"msg,omitempty"`
+	New  bool   `json:"new,omitempty"`
 }
 
 // Level returns the Garden level from Exp: 1 + int(Exp/100), clamped to [1, 99].
@@ -211,11 +225,12 @@ func (g GardenStats) Level() int {
 
 func (g GardenStats) clone() GardenStats {
 	g.TodaySeen = slices.Clone(g.TodaySeen)
+	g.Visits = slices.Clone(g.Visits)
 	return g
 }
 
 func (g GardenStats) isZero() bool {
-	return g.Exp == 0 && g.Footprints == 0 && g.TodayDay == 0 && g.TodayVisits == 0 && len(g.TodaySeen) == 0 && g.UserPlanet == 0
+	return g.Exp == 0 && g.Footprints == 0 && g.TodayDay == 0 && g.TodayVisits == 0 && len(g.TodaySeen) == 0 && g.UserPlanet == 0 && len(g.Visits) == 0
 }
 
 // Room remodeling defaults: 1F and 2F are free at 12x12 (legacy default); 3F and larger sizes unlock via Remodeling Shop.

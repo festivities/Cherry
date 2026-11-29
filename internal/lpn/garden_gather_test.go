@@ -15,7 +15,7 @@ import (
 // fishMap has a fish spot in gardens.json; noFishMap is listed and has none.
 const (
 	fishMap   = "1908231803"
-	noFishMap = "1908231804"
+	noFishMap = "2303271138"
 )
 
 // gatherTouch builds one touch request body: key#1 {type, serial} and, when action is nonzero,
@@ -82,14 +82,20 @@ func TestGardenSpotNpcWireBytes(t *testing.T) {
 		}
 	}
 
-	// Room enter (f2) and relay start (f3) both carry this list: one NPCEnum per spot.
+	// Room enter (f2) and relay start (f3) both carry this list: one NPCEnum per spot, then the house, mailbox,
+	// footprint pad and Warp Stone.
+	all := append(spots, gardenDecor...)
 	list := pbFieldsOf(t, gardenSpotList(fishMap))
-	if len(list.msgs[1]) != len(spots) {
-		t.Fatalf("npc list entries = %d, want %d", len(list.msgs[1]), len(spots))
+	if len(list.msgs[1]) != len(all) {
+		t.Fatalf("npc list entries = %d, want %d", len(list.msgs[1]), len(all))
 	}
 	for i, enum := range list.msgs[1] {
-		if got := pbFieldsOf(t, enum).msgs[3]; len(got) != 1 || pbFieldsOf(t, got[0]).vars[1] != spots[i].serial {
-			t.Fatalf("entry %d is not spot %d", i, spots[i].serial)
+		got := pbFieldsOf(t, enum).msgs[3]
+		if len(got) != 1 || pbFieldsOf(t, got[0]).vars[1] != all[i].serial {
+			t.Fatalf("entry %d is not npc %d", i, all[i].serial)
+		}
+		if _, fish := pbFieldsOf(t, got[0]).msgs[101]; fish != (all[i].kind == economy.GatherFish) {
+			t.Fatalf("npc %d field 101 present=%v", all[i].serial, fish)
 		}
 	}
 }
@@ -114,8 +120,8 @@ func TestGardenSpotsPerMap(t *testing.T) {
 	if _, ok := gardenSpotBySerial(fishMap, 103); !ok {
 		t.Fatal("spot 103 missing on the fish map")
 	}
-	if got := pbFieldsOf(t, gardenSpotList(noFishMap)); len(got.msgs[1]) != 2 {
-		t.Fatalf("no-fish map npc list = %d entries, want 2", len(got.msgs[1]))
+	if got := pbFieldsOf(t, gardenSpotList(noFishMap)); len(got.msgs[1]) != 2+len(gardenDecor) {
+		t.Fatalf("no-fish map npc list = %d entries, want %d", len(got.msgs[1]), 2+len(gardenDecor))
 	}
 
 	// The owner's Garden shows noFishMap, so a fish begin there is refused (result 1, no reward).
@@ -133,7 +139,7 @@ func TestGardenSpotTableShape(t *testing.T) {
 	seen := map[uint64]bool{}
 	tiles := map[[2]int]bool{{30, 39}: true, {34, 36}: true}
 	wantAction := map[economy.GatherKind]uint64{economy.GatherFish: 40, economy.GatherEssence: 41, economy.GatherOre: 42}
-	for _, s := range gardenSpotsFor(fishMap) {
+	for _, s := range append(gardenSpotsFor(fishMap), gardenDecor...) {
 		if s.serial == 0 || seen[s.serial] || s.action != wantAction[s.kind] || s.host == "" {
 			t.Fatalf("spot %+v breaks the table rules", s)
 		}
@@ -400,7 +406,7 @@ func TestGardenRelayGatherFields(t *testing.T) {
 	gatherAccount(t, "9926", &store.GatherDay{Day: economy.AttendDayKey(time.Date(2026, time.October, 11, 12, 0, 0, 0, time.UTC)), Own: 3})
 	now := time.Date(2026, time.October, 11, 12, 0, 0, 0, time.UTC)
 	fields := pbFieldsOf(t, gardenGatherRelay(9926, 9926, now))
-	if len(fields.msgs[3]) != 1 || len(pbFieldsOf(t, fields.msgs[3][0]).msgs[1]) != len(gardenSpotsFor(economy.DefaultGardenMap())) {
+	if len(fields.msgs[3]) != 1 || len(pbFieldsOf(t, fields.msgs[3][0]).msgs[1]) != len(gardenSpotsFor(economy.DefaultGardenMap()))+len(gardenDecor) {
 		t.Fatalf("npc_info = %v", fields.msgs)
 	}
 	if len(fields.msgs[4]) != 3 {

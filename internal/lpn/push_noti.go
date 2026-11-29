@@ -50,6 +50,17 @@ func PushHeartNoti(targetAid, senderAid, senderName string) bool {
 	return sendPushNoti("heart", targetAid, senderAid, fmt.Sprintf("%s sent you a Heart!", name), "HTR", 1, PushBadgeInfo{})
 }
 
+// PushFootprintNoti sends an LO op 0x1B footprint notification (catg "footprint", params.pType "GFR": push type 55, the
+// client's footstep notification, push-noti spec section 2) to the Garden owner targetAid. The text is the client's own
+// string 12041 "%s has left Footprints!". No-op when targetAid is empty, self-targeted, invalid, or offline.
+func PushFootprintNoti(targetAid, senderAid, senderName string) bool {
+	name := senderName
+	if name == "" {
+		name = "Someone"
+	}
+	return sendPushNoti("footprint", targetAid, senderAid, fmt.Sprintf("%s has left Footprints!", name), "GFR", 1, PushBadgeInfo{})
+}
+
 // PushFriendNoti sends an LO op 0x1B friend notification (catg "friend", params.pType "FRR" or "FRA")
 // to targetAid's live :10123 session. No-op when targetAid is empty, self-targeted, invalid, or offline.
 func PushFriendNoti(targetAid, senderAid, senderName, pType string, ifrd, nfrd int) bool {

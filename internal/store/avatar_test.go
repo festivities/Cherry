@@ -173,3 +173,15 @@ func TestHighFiveDayCloneAndRoundTrip(t *testing.T) {
 		t.Fatal("accountForToken aliased HighFive.Targets")
 	}
 }
+
+// TestGardenStatsLegacyDayKeys: the day counters of the visit era (todayDay, todayVisits, todaySeen) are ignored, so
+// that day's visitors can still leave a footprint; the lifetime footprint count keeps its key.
+func TestGardenStatsLegacyDayKeys(t *testing.T) {
+	var g GardenStats
+	if err := json.Unmarshal([]byte(`{"footprints":7,"todayDay":20500,"todayVisits":3,"todaySeen":["1"]}`), &g); err != nil {
+		t.Fatal(err)
+	}
+	if g.Footprints != 7 || g.TodayDay != 0 || g.TodayVisits != 0 || g.TodaySeen != nil {
+		t.Fatalf("legacy stats = %+v", g)
+	}
+}

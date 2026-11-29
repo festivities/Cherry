@@ -42,8 +42,11 @@ func TestGardenFishSpot(t *testing.T) {
 	if f, ok := GardenFishSpot("1908231803"); !ok || f != (GardenFish{Host: "RUPL0018L", Idx: 21, X: 33, Y: 54}) {
 		t.Fatalf("1908231803 fish = %+v, %v", f, ok)
 	}
-	if _, ok := GardenFishSpot("1908231804"); ok {
-		t.Fatal("listed map without a fish spot reports one")
+	if f, ok := GardenFishSpot("1908231804"); !ok || f != (GardenFish{Host: "RUPL0018L", Idx: 21, X: 33, Y: 54}) {
+		t.Fatalf("1908231804 (the night meadow, same lake) fish = %+v, %v", f, ok)
+	}
+	if _, ok := GardenFishSpot("2303271138"); ok {
+		t.Fatal("listed map without water reports a fish spot")
 	}
 	if _, ok := GardenFishSpot("1234567890"); ok {
 		t.Fatal("unlisted map reports a fish spot")

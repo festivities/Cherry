@@ -312,16 +312,14 @@ func takeMoneySync(aid uint64) bool {
 	return pending
 }
 
-// creditGardenVisit is the room-enter's visit credit. An owner aid with no avatar is not a visit: it earns nothing, so a
-// made-up aid cannot farm the visit quest (PLAN 8.6b part 4). It reports whether the visit counted.
+// creditGardenVisit is the room-enter's visit credit (the visit quest; footprints are left on the pad,
+// garden_footprint.go). An owner aid with no avatar is not a visit: it earns nothing, so a made-up aid cannot farm the
+// visit quest (PLAN 8.6b part 4). It reports whether the visit counted.
 func creditGardenVisit(viewer, owner uint64) bool {
 	if !gardenOwnerExists(owner) {
 		return false
 	}
 	gardenQuestVisit(viewer, owner)
-	if viewer != 0 && owner != 0 && viewer != owner {
-		economy.RecordGardenVisit(strconv.FormatUint(viewer, 10), strconv.FormatUint(owner, 10))
-	}
 	return true
 }
 

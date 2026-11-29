@@ -55,7 +55,7 @@ func defaultQuestIcon(key string, display bool) string {
 	switch key {
 	case "garden-own":
 		return "cherry/quest/common_quest_list_icon_01.png"
-	case "garden-visit":
+	case "garden-visit", "footprint":
 		return "cherry/quest/common_quest_list_icon_02.png"
 	case "square":
 		return "cherry/quest/common_quest_list_icon_03.png"

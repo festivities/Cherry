@@ -20,7 +20,7 @@ import (
 
 // questTriggers are the progress keys the game code passes to MarkQuest. A quest row with another key
 // could never complete, so checkRewards refuses it.
-var questTriggers = []string{"garden-own", "garden-visit", "square", "diary", "gather3", "atelier-craft", "square-fish"}
+var questTriggers = []string{"garden-own", "garden-visit", "square", "diary", "gather3", "atelier-craft", "square-fish", "footprint"}
 
 // QuestDef is one quest. ID is the QuestId the client sends back.
 type QuestDef struct {

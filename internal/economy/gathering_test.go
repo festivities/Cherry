@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -328,10 +329,9 @@ func TestGatherPersistRoundTrip(t *testing.T) {
 	}
 }
 
-// TestGatherExpAndRecordGardenVisit checks that GatherCredit grants +10 Exp, RecordGardenVisit
-// deduplicates visitors per game day, resets todayVisits across the 06:00 JST boundary, ignores
-// self/unknown visits, and persists cleanly to SQLite.
-func TestGatherExpAndRecordGardenVisit(t *testing.T) {
+// TestGatherExpAndFootprints checks that GatherCredit grants +10 Exp and that footprints count once per visitor per
+// game day (06:00 JST), refuse self/unknown Gardens, keep the visitor list with its unseen marks, and persist.
+func TestGatherExpAndFootprints(t *testing.T) {
 	testutil.InstallAccounts(t, map[string]*store.Account{
 		"v1":    {AccessToken: "v1", SessionKey: "sk", Aid: "9911", Name: "Visitor1"},
 		"v2":    {AccessToken: "v2", SessionKey: "sk", Aid: "9912", Name: "Visitor2"},
@@ -344,9 +344,6 @@ func TestGatherExpAndRecordGardenVisit(t *testing.T) {
 
 	// 2026-11-24 10:00 JST (01:00 UTC)
 	now := time.Date(2026, time.November, 24, 1, 0, 0, 0, time.UTC)
-	prevNow := NowFunc
-	NowFunc = func() time.Time { return now }
-	t.Cleanup(func() { NowFunc = prevNow })
 
 	if _, _, ok := GatherCredit("9913", "9913", GatherEssence, 210000, now); !ok {
 		t.Fatal("GatherCredit failed")
@@ -356,32 +353,60 @@ func TestGatherExpAndRecordGardenVisit(t *testing.T) {
 			t.Fatal("GatherCredit repeat failed")
 		}
 	}
-	// Self-visit, empty aid, unknown owner are ignored.
-	RecordGardenVisit("9913", "9913")
-	RecordGardenVisit("", "9913")
-	RecordGardenVisit("9911", "")
-	RecordGardenVisit("9911", "99999")
-
-	// First visit by 9911, duplicate by 9911, then visit by 9912 on the same game day.
-	RecordGardenVisit("9911", "9913")
-	RecordGardenVisit("9911", "9913")
-	RecordGardenVisit("9912", "9913")
+	for _, c := range [][2]string{{"9913", "9913"}, {"", "9913"}, {"9911", ""}, {"9911", "99999"}} {
+		if got := LeaveFootprint(c[0], c[1], now); got != FootprintRefused {
+			t.Fatalf("LeaveFootprint(%q, %q) = %v, want refused", c[0], c[1], got)
+		}
+	}
+	if stamped, _, _ := FootprintPad("9913", "9911", now); stamped {
+		t.Fatal("pad stamped before any footprint")
+	}
+	if got := LeaveFootprint("9911", "9913", now); got != FootprintLeft {
+		t.Fatalf("first footprint = %v", got)
+	}
+	if got := LeaveFootprint("9911", "9913", now.Add(time.Hour)); got != FootprintAlready {
+		t.Fatalf("second footprint the same day = %v", got)
+	}
+	if got := LeaveFootprint("9912", "9913", now.Add(2*time.Hour)); got != FootprintLeft {
+		t.Fatalf("other visitor = %v", got)
+	}
+	if stamped, unseen, last := FootprintPad("9913", "9911", now); !stamped || unseen != 2 || last != "9912" {
+		t.Fatalf("pad for 9911 = %v %d %q", stamped, unseen, last)
+	}
+	if stamped, _, _ := FootprintPad("9913", "9913", now); stamped {
+		t.Fatal("the owner is never stamped")
+	}
 
 	snap, ok := store.AccountByAvatarID("9913")
 	if !ok {
 		t.Fatal("owner missing")
 	}
-	if snap.GardenStats.Exp != 100 || snap.GardenStats.Level() != 2 ||
-		snap.GardenStats.Footprints != 2 || snap.GardenStats.TodayVisits != 2 ||
-		!slices.Equal(snap.GardenStats.TodaySeen, []string{"9911", "9912"}) ||
-		snap.GardenStats.UserPlanet != 2 {
-		t.Fatalf("same-day stats = %+v", snap.GardenStats)
+	gs := snap.GardenStats
+	if gs.Exp != 100 || gs.Level() != 2 || gs.Footprints != 2 || gs.TodayVisits != 2 ||
+		!slices.Equal(gs.TodaySeen, []string{"9911", "9912"}) || gs.UserPlanet != 2 || len(gs.Visits) != 2 {
+		t.Fatalf("same-day stats = %+v", gs)
+	}
+	if v := gs.Visits[0]; v.Aid != "9911" || v.Time != now.Unix() || !v.New || !slices.Contains(footprintMessages, v.Msg) {
+		t.Fatalf("first visit = %+v", v)
+	}
+
+	// Opening the list gives newest first with the old unseen marks, then marks everything seen.
+	list := OpenFootprints("9913")
+	if len(list) != 2 || list[0].Aid != "9912" || list[1].Aid != "9911" || !list[0].New || !list[1].New {
+		t.Fatalf("list = %+v", list)
+	}
+	if again := OpenFootprints("9913"); len(again) != 2 || again[0].New || again[1].New {
+		t.Fatalf("list after opening = %+v", again)
+	}
+	if _, unseen, last := FootprintPad("9913", "9913", now); unseen != 0 || last != "" {
+		t.Fatalf("pad after opening = %d %q", unseen, last)
 	}
 
 	// Next game day (after 06:00 JST): TodayVisits resets to 1, Footprints keeps accumulating.
 	now = now.Add(24 * time.Hour)
-	RecordGardenVisit("9911", "9913")
-
+	if got := LeaveFootprint("9911", "9913", now); got != FootprintLeft {
+		t.Fatalf("next-day footprint = %v", got)
+	}
 	if err := store.ReloadAccounts(); err != nil {
 		t.Fatal(err)
 	}
@@ -389,11 +414,32 @@ func TestGatherExpAndRecordGardenVisit(t *testing.T) {
 	if !ok {
 		t.Fatal("owner missing after reload")
 	}
-	if reloaded.GardenStats.Exp != 100 || reloaded.GardenStats.Level() != 2 ||
-		reloaded.GardenStats.Footprints != 3 || reloaded.GardenStats.TodayVisits != 1 ||
-		reloaded.GardenStats.TodayDay != AttendDayKey(now) ||
-		!slices.Equal(reloaded.GardenStats.TodaySeen, []string{"9911"}) ||
-		reloaded.GardenStats.UserPlanet != 2 {
-		t.Fatalf("reloaded next-day stats = %+v", reloaded.GardenStats)
+	gs = reloaded.GardenStats
+	if gs.Exp != 100 || gs.Footprints != 3 || gs.TodayVisits != 1 || gs.TodayDay != AttendDayKey(now) ||
+		!slices.Equal(gs.TodaySeen, []string{"9911"}) || gs.UserPlanet != 2 || len(gs.Visits) != 3 || !gs.Visits[2].New || gs.Visits[0].New {
+		t.Fatalf("reloaded next-day stats = %+v", gs)
+	}
+	if FootprintResetUnix(now) != QuestResetMillis(now)/1000 {
+		t.Fatal("reset time")
+	}
+}
+
+// TestFootprintListCap keeps the newest maxFootprints footprints.
+func TestFootprintListCap(t *testing.T) {
+	accs := map[string]*store.Account{"owner": {AccessToken: "owner", SessionKey: "sk", Aid: "9920", Name: "Owner"}}
+	for i := range maxFootprints + 5 {
+		aid := strconv.Itoa(10000 + i)
+		accs[aid] = &store.Account{AccessToken: "t" + aid, SessionKey: "sk", Aid: aid, Name: aid}
+	}
+	testutil.InstallAccounts(t, accs)
+	now := time.Date(2026, time.November, 24, 1, 0, 0, 0, time.UTC)
+	for i := range maxFootprints + 5 {
+		if got := LeaveFootprint(strconv.Itoa(10000+i), "9920", now); got != FootprintLeft {
+			t.Fatalf("footprint %d = %v", i, got)
+		}
+	}
+	snap, _ := store.AccountByAvatarID("9920")
+	if v := snap.GardenStats.Visits; len(v) != maxFootprints || v[0].Aid != "10005" || snap.GardenStats.Footprints != maxFootprints+5 {
+		t.Fatalf("visits = %d first %+v footprints %d", len(v), v[0], snap.GardenStats.Footprints)
 	}
 }

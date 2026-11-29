@@ -85,11 +85,11 @@ func gardenSpotNpc(s gardenSpot) []byte {
 	return npc
 }
 
-// gardenSpotList is MAP::NPCEnumList with one entry per spot of map stem. Room enter (f2) and relay
-// start (f3) send the same list.
+// gardenSpotList is MAP::NPCEnumList with one entry per spot of map stem, then the house, mailbox, footprint pad and
+// Warp Stone (gardenDecor, garden_footprint.go). Room enter (f2) and relay start (f3) send the same list.
 func gardenSpotList(stem string) []byte {
 	var list []byte
-	for _, s := range gardenSpotsFor(stem) {
+	for _, s := range append(gardenSpotsFor(stem), gardenDecor...) {
 		list = pbLen(list, 1, pbLen(nil, 3, gardenSpotNpc(s)))
 	}
 	return list
