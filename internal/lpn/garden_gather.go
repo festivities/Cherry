@@ -92,7 +92,13 @@ func gardenSpotBySerial(ownerAid, stem string, serial uint64) (gardenSpot, bool)
 // spot carries field 101 (its appear point and host dword@0).
 func gardenSpotNpc(s gardenSpot) []byte {
 	px, py := gardenPx(s.x, s.y)
-	interior := pbLen(nil, 1, pbVar(nil, 1, s.npcIndex)) // InteriorAppearance.apperance
+	// MAP::NpcAppearance (InteriorAppearance f1): f1 = npc_index, f5 = direction (uint32).
+	// NaGardenInNpcBase::ParsingServerData (0x1edb1d0) loads f5 (NpcAppearance+116) into this+44,
+	// which PlacedInterior (0x1eddd74) and ChangeItemCode (0x1edbf98) pass to AddMapObjectByServer.
+	// 3 is the default front-left facing (fl_l0_a00, un-swapped SizeX x SizeY); omitting f5 leaves 0
+	// (fr_l0_a00, turned 90°).
+	appearance := pbVar(pbVar(nil, 1, s.npcIndex), 5, 3)
+	interior := pbLen(nil, 1, appearance)                // InteriorAppearance.apperance
 	interior = pbVar(interior, 2, s.hostIdx)             // interior_id, the host index
 	interior = pbVar(pbVar(interior, 3, 1), 4, 1)        // size_x, size_y [I]
 	interior = pbLen(interior, 5, []byte(s.host))        // map_object_id, the host item code

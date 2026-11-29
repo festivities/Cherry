@@ -64,18 +64,19 @@ func TestGardenFootprintReply(t *testing.T) {
 		t.Fatalf("owner bubble = %v", icon.vars)
 	}
 
-	body, left = gardenFootprintReply(9741, 9741, pbVar(nil, 1, 9741), now, quietLogger())
+	listAt := now.Add(3 * time.Hour)
+	body, left = gardenFootprintReply(9741, 9741, pbVar(nil, 1, 9741), listAt, quietLogger())
 	res = pbFieldsOf(t, body)
 	if left || res.vars[1] != 0 || len(res.msgs[3]) != 2 {
 		t.Fatalf("owner list = %v rows %d", res.vars, len(res.msgs[3]))
 	}
 	bob, ann := pbFieldsOf(t, res.msgs[3][0]), pbFieldsOf(t, res.msgs[3][1])
-	if bob.vars[1] != 1 || bob.vars[3] != uint64(now.Add(2*time.Hour).Unix()) || bob.vars[4] < 12035 || bob.vars[4] > 12037 {
+	if bob.vars[1] != 1 || bob.vars[3] != 3600 || bob.vars[4] < 12035 || bob.vars[4] > 12037 {
 		t.Fatalf("Bob's row = %v", bob.vars)
 	}
 	annProfile := pbFieldsOf(t, ann.msgs[2][0])
 	if annProfile.vars[1] != 9742 || string(annProfile.msgs[2][0]) != "Ann" || string(annProfile.msgs[4][0]) != "lineplay/pr/ann.jpg" ||
-		string(annProfile.msgs[6][0]) != "lineplay/pr/ann.jpg" || ann.vars[3] != uint64(now.Unix()) {
+		string(annProfile.msgs[6][0]) != "lineplay/pr/ann.jpg" || ann.vars[3] != 10800 {
 		t.Fatalf("Ann's row = %v %v", ann.vars, annProfile)
 	}
 	body, _ = gardenFootprintReply(9741, 9741, pbVar(nil, 1, 9741), now, quietLogger())
@@ -177,8 +178,12 @@ func TestGardenDecorNpcs(t *testing.T) {
 	for _, enum := range list.msgs[1] {
 		npc := pbFieldsOf(t, pbFieldsOf(t, enum).msgs[3][0])
 		app := pbFieldsOf(t, npc.msgs[2][0])
-		idx := pbFieldsOf(t, app.msgs[1][0]).vars[1]
+		npcApp := pbFieldsOf(t, app.msgs[1][0])
+		idx := npcApp.vars[1]
 		got[idx] = string(app.msgs[5][0])
+		if npcApp.vars[5] != 3 {
+			t.Fatalf("npc_index %#x direction (NpcAppearance f5) = %d, want 3", idx, npcApp.vars[5])
+		}
 		if npc.vars[8] == 0 {
 			t.Fatalf("npc_index %#x missing item_seq (f8)", idx)
 		}

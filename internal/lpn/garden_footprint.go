@@ -40,7 +40,8 @@ import (
 // (the owner's badge; the owner's bubble shows only while it is above 0), last_user_profile#3 PlayerProfileInfo
 // (profile#4 is the owner's bubble picture), footprint_reset_time#4 varint, Unix SECONDS (TimeToHourMin multiplies by
 // 1000). FootprintInfo (0x276eb10): is_reddot#1 varint, user_profile#2 PlayerProfileInfo, footprints_time#3 varint
-// Unix seconds (the row shows the time since), message_id#4 varint (the row shows string message_id - 1).
+// ELAPSED seconds (NaFootStampVisitListTableCell::SetStampTime 0x1f42b50 computes time(nullptr)-f3 before calling
+// GetDetailTimeString 0x2b2ee7c), message_id#4 varint (the row shows string message_id - 1).
 const (
 	gardenFootprintReq      = 36
 	gardenFootprintRes      = 42
@@ -76,7 +77,7 @@ func gardenFootprintRelay(viewer, owner uint64, now time.Time) []byte {
 }
 
 // footprintInfo is one visitor-list row (GAMEBASE::FootprintInfo); ok is false for a visitor whose avatar is gone.
-func footprintInfo(f store.GardenFootprint) ([]byte, bool) {
+func footprintInfo(f store.GardenFootprint, now time.Time) ([]byte, bool) {
 	aid, err := strconv.ParseUint(f.Aid, 10, 64)
 	if err != nil {
 		return nil, false
@@ -86,7 +87,7 @@ func footprintInfo(f store.GardenFootprint) ([]byte, bool) {
 	}
 	b := pbVar(nil, 1, squareBool(f.New))
 	b = pbLen(b, 2, playerProfileInfo(aid))
-	b = pbVar(b, 3, uint64(max(f.Time, 0)))
+	b = pbVar(b, 3, uint64(max(now.Unix()-f.Time, 0)))
 	return pbVar(b, 4, uint64(f.Msg)), true
 }
 
@@ -102,7 +103,7 @@ func gardenFootprintReply(viewer, owner uint64, data []byte, now time.Time, logg
 		body := pbLen(pbVar(nil, 1, 0), 2, footprintIconInfo(owner, owner, now)) // the bubble before the list marks them seen
 		rows := 0
 		for _, f := range economy.OpenFootprints(strconv.FormatUint(owner, 10)) {
-			if row, ok := footprintInfo(f); ok {
+			if row, ok := footprintInfo(f, now); ok {
 				body = pbLen(body, 3, row)
 				rows++
 			}
