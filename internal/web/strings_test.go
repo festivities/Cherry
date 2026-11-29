@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"cherry/data"
 )
 
 func stringTable(t *testing.T, rows map[int64]string) []byte {
@@ -35,12 +37,12 @@ func stringTable(t *testing.T, rows map[int64]string) []byte {
 func TestMergeStringTable(t *testing.T) {
 	en := stringTable(t, map[int64]string{1: "Profile", 2: "Closet", 3: "Shop %d", 4: "%s, welcome home.", 5: "%d%% off %s"})
 	tw := stringTable(t, map[int64]string{1: "個人檔案", 3: "", 4: "親愛的%s，為了%s", 5: "優惠%d%%", 99: "只在開機表"})
-	b, n, err := mergeStringTable(en, tw)
+	b, n, err := mergeStringTable(en, tw, map[int64]string{1: "不該出現", 2: "衣櫥", 4: "歡迎回家，%s", 50: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 2 {
-		t.Fatalf("changed %d rows, want 2", n)
+	if n != 4 {
+		t.Fatalf("changed %d rows, want 4", n)
 	}
 	p := filepath.Join(t.TempDir(), "m.ast")
 	if err := os.WriteFile(p, b, 0o600); err != nil {
@@ -50,7 +52,7 @@ func TestMergeStringTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[int64]string{1: "個人檔案", 2: "Closet", 3: "Shop %d", 4: "%s, welcome home.", 5: "優惠%d%%"}
+	want := map[int64]string{1: "個人檔案", 2: "衣櫥", 3: "Shop %d", 4: "歡迎回家，%s", 5: "優惠%d%%"}
 	if len(got) != len(want) {
 		t.Fatalf("rows %v", got)
 	}
@@ -59,7 +61,39 @@ func TestMergeStringTable(t *testing.T) {
 			t.Errorf("stridx %d = %q, want %q", id, got[id], s)
 		}
 	}
-	if _, _, err := mergeStringTable(en, stringTable(t, map[int64]string{50: "x"})); err == nil {
+	if _, _, err := mergeStringTable(en, stringTable(t, map[int64]string{50: "x"}), nil); err == nil {
 		t.Fatal("a table with no shared ids must fail")
+	}
+}
+
+func TestSafeFormat(t *testing.T) {
+	for _, c := range []struct {
+		orig, tr string
+		ok       bool
+	}{
+		{"Shop %d", "商店%d", true},
+		{"%s, welcome", "親愛的%s", true},
+		{"%s, welcome", "親愛的%s，%s", false},
+		{"%d of %s", "%s的%d", false},
+		{"%d%% off %s", "優惠%d%%", true},
+		{"10% off %s Gems", "優惠10%", true},
+		{"50% off", "5折", true},
+		{"Hello", "你好%s", false},
+	} {
+		if got := safeFormat(c.orig, c.tr); got != c.ok {
+			t.Errorf("safeFormat(%q, %q) = %v, want %v", c.orig, c.tr, got, c.ok)
+		}
+	}
+}
+
+func TestStringsTWFile(t *testing.T) {
+	if _, err := parseStringsTW(data.StringsTWJSON); err != nil {
+		t.Fatalf("data/strings_tw.json: %v", err)
+	}
+	if _, err := parseStringsTW([]byte(`{"origin":"mixed","note":"x","strings":{}}`)); err == nil {
+		t.Fatal("origin mixed accepted")
+	}
+	if _, err := parseStringsTW([]byte(`{"origin":"cherry","note":"x","strings":{"abc":"x"}}`)); err == nil {
+		t.Fatal("a bad stridx accepted")
 	}
 }

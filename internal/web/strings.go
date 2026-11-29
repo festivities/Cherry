@@ -1,16 +1,24 @@
 package web
 
 import (
+	"bytes"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
+	"cherry/data"
 	"cherry/internal/assets"
+	"cherry/internal/opdata"
 
 	_ "modernc.org/sqlite"
 )
@@ -18,9 +26,10 @@ import (
 // The zh-TW string table. After login the client reads only files/stringtable/arts_strings.ast (one language,
 // localString(local, stridx)), and every archive holds only the English one, so a player who picks 繁體中文 saw English.
 // The APK bundles a Traditional Chinese bootstrap table for 1,124 of the 6,575 rows (assets/string/tw/
-// arts_strings_enclose.ast). Cherry's zh-TW table is the English table with those rows replaced by the APK's text: the
-// other rows stay English (user decision 2026-11-29: official text only, no machine translation). It is Cherry-made, so
-// it is built in memory at startup and rides in the tw tx list only (assets.SetTxLanguages); R2 keeps only the originals.
+// arts_strings_enclose.ast). Cherry's zh-TW table is the English table with those rows replaced by the APK's text and
+// every other row by Cherry's own translation (data/strings_tw.json; user decision 2026-11-30: translate all of it).
+// It is Cherry-made, so it is built in memory at startup and rides in the tw tx list only (assets.SetTxLanguages); R2
+// keeps only the originals, and Git only Cherry's text.
 
 // twBootstrapKey is the APK's tw bootstrap table, an origin original (cmd/cherry-assets origSources).
 const twBootstrapKey = "static/android-10.1.0.0-2024/string/tw/arts_strings_enclose.ast"
@@ -55,24 +64,32 @@ func refreshLanguageTables() error {
 	if err != nil {
 		return err
 	}
-	tw, err := assets.Archive.ReadFile(twBootstrapKey)
+	cherry, err := parseStringsTW(data.StringsTWJSON)
 	if err != nil {
+		return fmt.Errorf("data/strings_tw.json: %w", err)
+	}
+	official, err := assets.Archive.ReadFile(twBootstrapKey)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	merged, n, err := mergeStringTable(en, tw)
+	if err != nil {
+		log.Printf("cherry: zh-TW string table: no %s in the bucket; Cherry's translations only", twBootstrapKey)
+	}
+	merged, n, err := mergeStringTable(en, official, cherry)
 	if err != nil {
 		return err
 	}
 	if err := assets.Archive.SetTxLanguages(map[string]map[string][]byte{"tw": {"arts_strings.ast": merged}}); err != nil {
 		return err
 	}
-	log.Printf("cherry: zh-TW string table on: %d rows from the APK", n)
+	log.Printf("cherry: zh-TW string table on: %d rows translated", n)
 	return nil
 }
 
-// mergeStringTable returns base with the local text of every stridx that over also has, and how many rows changed. Both
-// are localString databases; rows only over has are left out (the client asks only for base's ids).
-func mergeStringTable(base, over []byte) ([]byte, int, error) {
+// mergeStringTable returns base with the text of extra and then of over (nil: none) written over its rows, and how many
+// rows changed: over wins where both have a row. base and over are localString databases; ids base lacks are left out
+// (the client asks only for base's ids).
+func mergeStringTable(base, over []byte, extra map[int64]string) ([]byte, int, error) {
 	dir, err := os.MkdirTemp("", "cherry-strings-")
 	if err != nil {
 		return nil, 0, err
@@ -82,12 +99,21 @@ func mergeStringTable(base, over []byte) ([]byte, int, error) {
 	if err := os.WriteFile(basePath, base, 0o600); err != nil {
 		return nil, 0, err
 	}
-	if err := os.WriteFile(overPath, over, 0o600); err != nil {
-		return nil, 0, err
+	rows := map[int64][]string{}
+	for id, t := range extra {
+		rows[id] = []string{t}
 	}
-	rows, err := readStringTable(overPath)
-	if err != nil {
-		return nil, 0, fmt.Errorf("bootstrap table: %w", err)
+	if over != nil {
+		if err := os.WriteFile(overPath, over, 0o600); err != nil {
+			return nil, 0, err
+		}
+		official, err := readStringTable(overPath)
+		if err != nil {
+			return nil, 0, fmt.Errorf("bootstrap table: %w", err)
+		}
+		for id, t := range official {
+			rows[id] = append([]string{t}, rows[id]...)
+		}
 	}
 	db, err := sql.Open("sqlite", basePath)
 	if err != nil {
@@ -101,7 +127,7 @@ func mergeStringTable(base, over []byte) ([]byte, int, error) {
 		return nil, 0, fmt.Errorf("string table: %w", err)
 	}
 	if n == 0 {
-		return nil, 0, fmt.Errorf("the bootstrap table shares no stridx with the string table")
+		return nil, 0, fmt.Errorf("no translated row shares a stridx with the string table")
 	}
 	b, err := os.ReadFile(basePath)
 	return b, n, err
@@ -135,21 +161,38 @@ func readStringTable(p string) (map[int64]string, error) {
 // formatSpec matches a printf conversion; "%%" is matched too so that it is not read as two halves.
 var formatSpec = regexp.MustCompile(`%%|%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?(?:ll|l|h)?[diouxXeEfgGcspn@]`)
 
-// formatCount is how many values s asks a printf for.
-func formatCount(s string) int {
-	n := 0
+// formatCodes lists the printf conversions of s in order, without "%%".
+func formatCodes(s string) []string {
+	var out []string
 	for _, m := range formatSpec.FindAllString(s, -1) {
 		if m != "%%" {
-			n++
+			out = append(out, m)
 		}
 	}
-	return n
+	return out
 }
 
-// applyStrings writes rows over the table. A row whose text asks for more printf values than the row it replaces is
-// skipped: the client passes the base row's values, and a missing one is read from the stack (the APK's tw 10314
-// has two %s where English has one).
-func applyStrings(db *sql.DB, rows map[int64]string) (int, error) {
+// safeFormat reports whether a translation may replace orig: its conversions must be the first ones of orig, in order.
+// The client passes orig's values, so a translation that asks for more, or for another type, reads past them (the
+// APK's tw 10314 has two %s where English has one). A "% x" in orig is a literal "10% off" more often than a code, so
+// it may be dropped.
+func safeFormat(orig, tr string) bool {
+	var want []string
+	for _, c := range formatCodes(orig) {
+		if !strings.HasPrefix(c, "% ") {
+			want = append(want, c)
+		}
+	}
+	got := formatCodes(tr)
+	if slices.Equal(got, formatCodes(orig)) {
+		return true
+	}
+	return len(got) <= len(want) && slices.Equal(got, want[:len(got)])
+}
+
+// applyStrings writes over each row the first of its candidates whose printf conversions fit the original (safeFormat);
+// a row with none stays as it is.
+func applyStrings(db *sql.DB, rows map[int64][]string) (int, error) {
 	db.SetMaxOpenConns(1) // the journal stays in one connection; the file is complete once Close returns
 	tx, err := db.Begin()
 	if err != nil {
@@ -157,7 +200,7 @@ func applyStrings(db *sql.DB, rows map[int64]string) (int, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	n := 0
-	for id, s := range rows {
+	for id, cands := range rows {
 		var cur sql.NullString
 		switch err := tx.QueryRow(`SELECT local FROM localString WHERE stridx = ?`, id).Scan(&cur); {
 		case errors.Is(err, sql.ErrNoRows):
@@ -165,10 +208,12 @@ func applyStrings(db *sql.DB, rows map[int64]string) (int, error) {
 		case err != nil:
 			return 0, err
 		}
-		if formatCount(s) > formatCount(cur.String) {
-			log.Printf("cherry: zh-TW string %d left in English: it asks for more values than the original", id)
+		i := slices.IndexFunc(cands, func(t string) bool { return safeFormat(cur.String, t) })
+		if i < 0 {
+			log.Printf("cherry: zh-TW string %d left in English: its printf codes do not fit the original", id)
 			continue
 		}
+		s := cands[i]
 		res, err := tx.Exec(`UPDATE localString SET local = ? WHERE stridx = ?`, s, id)
 		if err != nil {
 			return 0, err
@@ -177,4 +222,34 @@ func applyStrings(db *sql.DB, rows map[int64]string) (int, error) {
 		n += int(k)
 	}
 	return n, tx.Commit()
+}
+
+// stringsTWFile is data/strings_tw.json: Cherry's zh-TW text by stridx (origin cherry).
+type stringsTWFile struct {
+	Origin  string            `json:"origin"`
+	Note    string            `json:"note"`
+	Strings map[string]string `json:"strings"`
+}
+
+func parseStringsTW(raw []byte) (map[int64]string, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var f stringsTWFile
+	if err := dec.Decode(&f); err != nil {
+		return nil, err
+	}
+	if err := (opdata.Provenance{Origin: f.Origin, Note: f.Note}).CheckOrigin(opdata.OriginCherry); err != nil {
+		return nil, err
+	}
+	out := make(map[int64]string, len(f.Strings))
+	for k, v := range f.Strings {
+		id, err := strconv.ParseInt(k, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, fmt.Errorf("strings[%q]: not a stridx", k)
+		}
+		if v != "" {
+			out[id] = v
+		}
+	}
+	return out, nil
 }

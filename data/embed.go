@@ -204,3 +204,9 @@ var BannedWordsJSON []byte
 //
 //go:embed item_names.json
 var ItemNamesJSON []byte
+
+// StringsTWJSON is Cherry's zh-TW translation of the client string table by stridx (internal/web/strings.go): the rows
+// the APK's official Traditional Chinese bootstrap table does not have.
+//
+//go:embed strings_tw.json
+var StringsTWJSON []byte
