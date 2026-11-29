@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"cherry/data"
 )
 
 func stringTable(t *testing.T, rows map[int64]string) []byte {
@@ -86,14 +84,16 @@ func TestSafeFormat(t *testing.T) {
 	}
 }
 
-func TestStringsTWFile(t *testing.T) {
-	if _, err := parseStringsTW(data.StringsTWJSON); err != nil {
-		t.Fatalf("data/strings_tw.json: %v", err)
+func TestStringsFiles(t *testing.T) {
+	for _, l := range tableLangs {
+		if _, err := parseStringsFile(l.raw); err != nil {
+			t.Fatalf("data/strings_%s.json: %v", l.dir, err)
+		}
 	}
-	if _, err := parseStringsTW([]byte(`{"origin":"mixed","note":"x","strings":{}}`)); err == nil {
+	if _, err := parseStringsFile([]byte(`{"origin":"mixed","note":"x","strings":{}}`)); err == nil {
 		t.Fatal("origin mixed accepted")
 	}
-	if _, err := parseStringsTW([]byte(`{"origin":"cherry","note":"x","strings":{"abc":"x"}}`)); err == nil {
+	if _, err := parseStringsFile([]byte(`{"origin":"cherry","note":"x","strings":{"abc":"x"}}`)); err == nil {
 		t.Fatal("a bad stridx accepted")
 	}
 }

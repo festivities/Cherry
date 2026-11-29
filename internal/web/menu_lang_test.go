@@ -39,8 +39,10 @@ func TestHomeMenuLanguage(t *testing.T) {
 		}
 		return body.Result.HomeIconList[0].Name
 	}
-	if got := first("zh-Hant"); got != "衣櫥" {
-		t.Errorf("zh-Hant first row = %q", got)
+	for lang, want := range map[string]string{"zh-Hant": "衣櫥", "ja": "クローゼット", "ko": "옷장", "th": "ตู้เสื้อผ้า"} {
+		if got := first(lang); got != want {
+			t.Errorf("%s first row = %q, want %q", lang, got, want)
+		}
 	}
 	for _, lang := range []string{"", "en", "fr"} {
 		if got := first(lang); got != "Closet" {

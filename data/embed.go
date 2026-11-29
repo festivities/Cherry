@@ -205,8 +205,18 @@ var BannedWordsJSON []byte
 //go:embed item_names.json
 var ItemNamesJSON []byte
 
-// StringsTWJSON is Cherry's zh-TW translation of the client string table by stridx (internal/web/strings.go): the rows
-// the APK's official Traditional Chinese bootstrap table does not have.
+// StringsTWJSON, StringsJAJSON, StringsKOJSON and StringsTHJSON are Cherry's zh-TW, Japanese, Korean and Thai
+// translations of the client string table by stridx (internal/web/strings.go): the rows each language's official APK
+// bootstrap table does not have.
 //
 //go:embed strings_tw.json
 var StringsTWJSON []byte
+
+//go:embed strings_ja.json
+var StringsJAJSON []byte
+
+//go:embed strings_ko.json
+var StringsKOJSON []byte
+
+//go:embed strings_th.json
+var StringsTHJSON []byte

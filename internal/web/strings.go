@@ -23,19 +23,37 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// The zh-TW string table. After login the client reads only files/stringtable/arts_strings.ast (one language,
-// localString(local, stridx)), and every archive holds only the English one, so a player who picks 繁體中文 saw English.
-// The APK bundles a Traditional Chinese bootstrap table for 1,124 of the 6,575 rows (assets/string/tw/
-// arts_strings_enclose.ast). Cherry's zh-TW table is the English table with those rows replaced by the APK's text and
-// every other row by Cherry's own translation (data/strings_tw.json; user decision 2026-11-30: translate all of it).
-// It is Cherry-made, so it is built in memory at startup and rides in the tw tx list only (assets.SetTxLanguages); R2
-// keeps only the originals, and Git only Cherry's text.
+// The language string tables. After login the client reads only files/stringtable/arts_strings.ast (one language,
+// localString(local, stridx)), and every archive holds only the English one, so a player who picked another game
+// language saw English. The APK bundles bootstrap tables for 1,124 of the 6,575 rows in each of its languages
+// (assets/string/<dir>/arts_strings_enclose.ast). Cherry's table for a language is the English table with those rows
+// replaced by the APK's text and every other row by Cherry's own translation (data/strings_<dir>.json; user decisions
+// 2026-11-30: translate all of it, zh-TW first, then ja, ko and th). The tables are Cherry-made, so they are built in
+// memory at startup and ride in their languages' tx lists only (assets.SetTxLanguages); R2 keeps only the originals,
+// and Git only Cherry's text.
 
-// twBootstrapKey is the APK's tw bootstrap table, an origin original (cmd/cherry-assets origSources).
-const twBootstrapKey = "static/android-10.1.0.0-2024/string/tw/arts_strings_enclose.ast"
+// tableLang is one game language with a table: the patcher codes its clients ask lists for (update_<code>.ini;
+// NaLanguage writes AppLanguage tw, jp, kr, th), the APK's string folder, and Cherry's translation file.
+type tableLang struct {
+	codes []string
+	dir   string
+	raw   []byte
+}
 
-// StartLanguageTables builds the zh-TW table and hands it to the asset store (cmd/cherry). Without streaming there are no
-// lists to carry it. A failure (the bucket briefly away) is retried every 30 s; until then tw clients get English.
+var tableLangs = []tableLang{
+	{codes: []string{"tw"}, dir: "tw", raw: data.StringsTWJSON},
+	{codes: []string{"jp", "ja"}, dir: "ja", raw: data.StringsJAJSON},
+	{codes: []string{"kr", "ko"}, dir: "ko", raw: data.StringsKOJSON},
+	{codes: []string{"th"}, dir: "th", raw: data.StringsTHJSON},
+}
+
+// bootstrapKey is the APK's bootstrap table of a string folder, an origin original (cmd/cherry-assets origSources).
+func bootstrapKey(dir string) string {
+	return "static/android-10.1.0.0-2024/string/" + dir + "/arts_strings_enclose.ast"
+}
+
+// StartLanguageTables builds the language tables and hands them to the asset store (cmd/cherry). Without streaming there
+// are no lists to carry them. A failure (the bucket briefly away) is retried every 30 s; until then clients get English.
 func StartLanguageTables() {
 	if !assets.Archive.Streaming() {
 		return
@@ -44,10 +62,7 @@ func StartLanguageTables() {
 	if err == nil {
 		return
 	}
-	log.Printf("cherry: zh-TW string table off: %v", err)
-	if errors.Is(err, assets.ErrNotFound) {
-		return // the bucket has no bootstrap table yet: nothing to retry until the next start
-	}
+	log.Printf("cherry: language string tables off: %v", err)
 	go func() {
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
@@ -64,26 +79,41 @@ func refreshLanguageTables() error {
 	if err != nil {
 		return err
 	}
-	cherry, err := parseStringsTW(data.StringsTWJSON)
-	if err != nil {
-		return fmt.Errorf("data/strings_tw.json: %w", err)
+	tables := map[string]map[string][]byte{}
+	for _, l := range tableLangs {
+		merged, n, err := buildLanguageTable(en, l)
+		if err != nil {
+			return fmt.Errorf("%s: %w", l.dir, err)
+		}
+		if merged == nil {
+			log.Printf("cherry: %s string table: nothing to translate with; its clients get English", l.dir)
+			continue
+		}
+		for _, code := range l.codes {
+			tables[code] = map[string][]byte{"arts_strings.ast": merged}
+		}
+		log.Printf("cherry: %s string table: %d rows translated", l.dir, n)
 	}
-	official, err := assets.Archive.ReadFile(twBootstrapKey)
+	return assets.Archive.SetTxLanguages(tables)
+}
+
+func buildLanguageTable(en []byte, l tableLang) ([]byte, int, error) {
+	cherry, err := parseStringsFile(l.raw)
+	if err != nil {
+		return nil, 0, fmt.Errorf("data/strings_%s.json: %w", l.dir, err)
+	}
+	official, err := assets.Archive.ReadFile(bootstrapKey(l.dir))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return nil, 0, err
 	}
 	if err != nil {
-		log.Printf("cherry: zh-TW string table: no %s in the bucket; Cherry's translations only", twBootstrapKey)
+		official = nil
+		log.Printf("cherry: %s string table: no %s in the bucket; Cherry's translations only", l.dir, bootstrapKey(l.dir))
 	}
-	merged, n, err := mergeStringTable(en, official, cherry)
-	if err != nil {
-		return err
+	if official == nil && len(cherry) == 0 {
+		return nil, 0, nil
 	}
-	if err := assets.Archive.SetTxLanguages(map[string]map[string][]byte{"tw": {"arts_strings.ast": merged}}); err != nil {
-		return err
-	}
-	log.Printf("cherry: zh-TW string table on: %d rows translated", n)
-	return nil
+	return mergeStringTable(en, official, cherry)
 }
 
 // mergeStringTable returns base with the text of extra and then of over (nil: none) written over its rows, and how many
@@ -224,17 +254,17 @@ func applyStrings(db *sql.DB, rows map[int64][]string) (int, error) {
 	return n, tx.Commit()
 }
 
-// stringsTWFile is data/strings_tw.json: Cherry's zh-TW text by stridx (origin cherry).
-type stringsTWFile struct {
+// stringsFile is a data/strings_<dir>.json: Cherry's text by stridx for one language (origin cherry).
+type stringsFile struct {
 	Origin  string            `json:"origin"`
 	Note    string            `json:"note"`
 	Strings map[string]string `json:"strings"`
 }
 
-func parseStringsTW(raw []byte) (map[int64]string, error) {
+func parseStringsFile(raw []byte) (map[int64]string, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	var f stringsTWFile
+	var f stringsFile
 	if err := dec.Decode(&f); err != nil {
 		return nil, err
 	}
