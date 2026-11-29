@@ -240,7 +240,7 @@ func applyStrings(db *sql.DB, rows map[int64][]string) (int, error) {
 		}
 		i := slices.IndexFunc(cands, func(t string) bool { return safeFormat(cur.String, t) })
 		if i < 0 {
-			log.Printf("cherry: zh-TW string %d left in English: its printf codes do not fit the original", id)
+			log.Printf("cherry: string %d left in English: no translation's printf codes fit the original", id)
 			continue
 		}
 		s := cands[i]
