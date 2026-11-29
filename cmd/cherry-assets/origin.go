@@ -58,6 +58,8 @@ var deviceRender = regexp.MustCompile(`^circle_logo_sb_\d+_bg_\d+\.png$`)
 // origSources are the only such originals uploaded. The key folder of each is its top name.
 var origSources = append([]origSource{
 	{top: "android-10.1.0.0-2024", base: originalAssetsRoot, tree: "avatar_data"},
+	// The APK's zh-TW bootstrap string table (web/strings.go builds the tw arts_strings.ast from it).
+	{top: "android-10.1.0.0-2024", base: originalAssetsRoot, file: "string/tw/arts_strings_enclose.ast"},
 	{top: "android-4.0.0.0-2016", base: originalAssetsRoot, file: "animation/fish/fish_ani_0001.png"},
 	{top: "DailyBonus", base: extraDataset},
 	{top: "DiarySkin", base: defaultDataset, file: "common/UIImage_hd/avatar_photo_bg.png"},

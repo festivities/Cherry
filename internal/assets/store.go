@@ -80,6 +80,7 @@ type Store struct {
 	overlay      *overlaySet               // the animation overlay in use (overlay.go); guarded by loadMu
 	overlayByVer map[int]*overlaySet       // the overlays of recent animation versions; guarded by loadMu
 	overlayVers  []int                     // overlayByVer's versions, oldest first
+	txLang       *txLangSet                // the tx language tables in use (txlang.go); guarded by loadMu
 }
 
 // Archive is the store the server reads original assets from (economy, thumbs, web). It is nil when
@@ -131,7 +132,9 @@ type state struct {
 	keys    map[string]bool // every original key the lists name: bulk entries and the original map packs (egress.go)
 	mans    []*Manifest     // the category indexes, in Categories order (animation first)
 	pm      *PackManifest
-	overlay *overlaySet // the animation overlay these lists carry (overlay.go)
+	overlay *overlaySet       // the animation overlay these lists carry (overlay.go)
+	txIni   map[string]string // lang -> the tx list of a language with a table (txlang.go)
+	txLang  *txLangSet        // the language tables these lists carry
 }
 
 // New returns a streaming store that reads cfg's bucket and keeps local copies under cacheDir.
@@ -203,10 +206,17 @@ func (s *Store) ServeRoute(w http.ResponseWriter, r *http.Request) bool {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return true
 		}
+		body := st.ini[cat]
+		if l, ok := st.txIni[iniLang(r.URL.Path)]; ok && cat == "tx" {
+			body = l
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, st.ini[cat])
+		_, _ = io.WriteString(w, body)
 		return true
+	}
+	if s.serveTxLang(w, r.URL.Path) {
+		return true // Cherry-made language tables: before the R2 file routes and the redirect
 	}
 	if head, rest, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/"); ok && rest == DirProbePath && animationDir("/"+head) {
 		w.Header().Set("Content-Type", "application/octet-stream")
@@ -270,7 +280,7 @@ func (s *Store) load() (*state, error) {
 // buildState makes the lists and checkresource2 from the indexes and the overlay in use. Caller holds loadMu.
 func (s *Store) buildState(mans []*Manifest, pm *PackManifest) *state {
 	st := &state{ini: make(map[string]string, len(Categories)), packs: make(map[string]string, len(pm.Entries)), keys: map[string]bool{},
-		mans: mans, pm: pm, overlay: s.overlay}
+		mans: mans, pm: pm, overlay: s.overlay, txLang: s.txLang}
 	for _, p := range pm.Entries {
 		st.packs[p.Dir+"/"+p.Name] = p.Key()
 		st.keys[p.Key()] = true
@@ -290,6 +300,9 @@ func (s *Store) buildState(mans []*Manifest, pm *PackManifest) *state {
 			if s.overlay != nil {
 				s.rememberOverlay(versions[cat], s.overlay)
 			}
+		}
+		if cat == "tx" {
+			st.txIni, versions[cat] = txLists(m, s.txLang)
 		}
 		st.ini[cat] = m.IniBody(packs)
 	}
