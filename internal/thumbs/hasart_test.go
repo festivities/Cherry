@@ -31,14 +31,18 @@ func TestHasArtSources(t *testing.T) {
 	writePetFixture(t, itemRoot, "326400016")
 	writeItemFile(t, itemRoot, "pet", "326400017", "skeleton.xml", []byte(petSkeletonXML))
 	writeItemFile(t, itemRoot, "pet", "326400017", "texture.xml", []byte(petTextureXML)) // no texture.png
-	writeItemFile(t, itemRoot, "garden", "428200004", "1409_iteminfo.artsitem", []byte("0;0;3"))
-	writeItemFile(t, itemRoot, "garden", "428200004", "dp.png", red) // clear weather: dp only
+	writeItemFile(t, itemRoot, "garden", "428200011", "1409_iteminfo.artsitem", []byte("0;0;3"))
+	writeItemFile(t, itemRoot, "garden", "428200011", "fl_l0_a00.png", red) // weather with layer sprite
+	writeItemFile(t, itemRoot, "garden", "428200061", "1409_iteminfo.artsitem", []byte("0;1;4"))
+	writeItemFile(t, itemRoot, "garden", "428200061", "dp.png", red) // dp-only weather: no sprites
 	writeItemFile(t, itemRoot, "garden", "428300005", "1409_iteminfo.artsitem", []byte("0;0;3"))
 	writeItemFile(t, itemRoot, "garden", "428300005", "fl_l0_a00.png", red) // house with layer sprite
 	writeItemFile(t, itemRoot, "garden", "428300006", "1409_iteminfo.artsitem", []byte("0;0;3"))
 	writeItemFile(t, itemRoot, "garden", "428300006", "dp.png", red) // house without layer sprite
 	writeItemFile(t, itemRoot, "garden", "429300021", "1409_iteminfo.artsitem", []byte("0;0;3"))
 	writeItemFile(t, itemRoot, "garden", "429300021", "pattern_1.png", red) // mood with pattern_1.png
+	writeItemFile(t, itemRoot, "garden", "429300026", "1409_iteminfo.artsitem", []byte("0;0;3"))
+	writeItemFile(t, itemRoot, "garden", "429300026", "dp.png", red) // dp-only mood: missing pattern_1.png
 	writeItemFile(t, itemRoot, "garden", "429900004", "1409_iteminfo.artsitem", []byte("0;0;3"))
 	writeItemFile(t, itemRoot, "garden", "429900004", "fl_l0_a00.png", red)
 	writeItemFile(t, itemRoot, "garden", "429900004", "BGM.ogg", []byte("OggS")) // gramophone with sprite + BGM
@@ -64,10 +68,12 @@ func TestHasArtSources(t *testing.T) {
 		{"tile", 11, true}, // the *_l0_a00.png glob applies to tiles too (composeRoomDP)
 		{"pet", 326400016, true},
 		{"pet", 326400017, false},
-		{"garden", 428200004, true},
+		{"garden", 428200011, true},
+		{"garden", 428200061, false},
 		{"garden", 428300005, true},
 		{"garden", 428300006, false},
 		{"garden", 429300021, true},
+		{"garden", 429300026, false},
 		{"garden", 429900004, true},
 		{"garden", 429900005, false},
 		{"bogus", 1, false},

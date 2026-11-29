@@ -124,33 +124,50 @@ func TestCheckGardensRejectsBadNPCs(t *testing.T) {
 	}
 }
 
-// gardenDecorFixture installs a minimal in-memory archive with a couple of extra original Garden
+// minimalGardenArtsitem builds a valid minimal v3 1409_iteminfo.artsitem for Garden fixture tests.
+const (
+	fixtureGardenFlOnly     = "0;0;3;0;2;2;2;0;0;0;0;2;0;0;0;0;0;0;64;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;0;0;0;0;0;0;0;0;"
+	fixtureGardenFlFr2Layer = "0;0;3;0;8;8;7;0;0;0;1;2;0;0;0;0;0;0;195;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;0;0;0;0;0;0;0;0;"
+	fixtureGardenMusic      = "0;0;3;0;3;3;3;0;0;0;0;2;0;0;0;0;0;0;64;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;0;0;0;0;0;1;0;0;"
+	fixtureGardenMoodPat    = "0;0;3;42;86;59;1;1;240;640;0;255;255;255;0;0;0;0;0;0;0;0;"
+)
+
+// gardenDecorFixture installs a minimal in-memory archive with complete and incomplete original Garden
 // decor items alongside their starter items, so tests run without the external archive.
 func gardenDecorFixture(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
-	write := func(id, name string) {
+	writeData := func(id, name, content string) {
 		dir := filepath.Join(root, "item", "garden", id)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// Starter + non-starter house (83), music player (99), weather (82), mood (93), and artless house
-	write("428300005", "1409_iteminfo.artsitem")
-	write("428300005", "fl_l0_a00.png")
-	write("428300010", "1409_iteminfo.artsitem") // GUHO0000A
-	write("428300010", "fl_l0_a00.png")
-	write("428300011", "1409_iteminfo.artsitem") // GUHO0000B: no sprite art -> excluded from shop
-	write("429900010", "1409_iteminfo.artsitem") // GUMG0000A
-	write("429900010", "fl_l0_a00.png")
-	write("429900010", "BGM.ogg")
-	write("428200011", "1409_iteminfo.artsitem") // GUEF0000B
-	write("428200011", "fl_l0_a00.png")
-	write("429300021", "1409_iteminfo.artsitem") // GUBP0000L
-	write("429300021", "pattern_1.png")
+	// Complete items: starter house, non-starter house (83), music player (99), weather (82), mood (93)
+	writeData("428300005", "1409_iteminfo.artsitem", fixtureGardenFlOnly)
+	writeData("428300005", "fl_l0_a00.png", "x")
+	writeData("428300010", "1409_iteminfo.artsitem", fixtureGardenFlOnly) // GUHO0000A
+	writeData("428300010", "fl_l0_a00.png", "x")
+	writeData("429900010", "1409_iteminfo.artsitem", fixtureGardenMusic) // GUMG0000A
+	writeData("429900010", "fl_l0_a00.png", "x")
+	writeData("429900010", "BGM.ogg", "OggS")
+	writeData("428200011", "1409_iteminfo.artsitem", fixtureGardenFlOnly) // GUEF0000B
+	writeData("428200011", "fl_l0_a00.png", "x")
+	writeData("429300021", "1409_iteminfo.artsitem", fixtureGardenMoodPat) // GUBP0000L
+	writeData("429300021", "pattern_1.png", "x")
+
+	// Incomplete items that would hang Garden loading on 404:
+	writeData("428300011", "1409_iteminfo.artsitem", fixtureGardenFlOnly)     // GUHO0000B: missing fl_l0_a00.png
+	writeData("428300250", "1409_iteminfo.artsitem", fixtureGardenFlFr2Layer) // GUHO0006Y: has fl_l0/l1, missing fr_l0/l1
+	writeData("428300250", "fl_l0_a00.png", "x")
+	writeData("428300250", "fl_l1_a00.png", "x")
+	writeData("428200061", "1409_iteminfo.artsitem", fixtureGardenFlOnly) // GUEF0001P: dp.png only, missing fl_l0
+	writeData("428200061", "dp.png", "x")
+	writeData("429300026", "1409_iteminfo.artsitem", fixtureGardenMoodPat) // GUBP0000Q: dp.png only, missing pattern_1
+	writeData("429300026", "dp.png", "x")
 
 	testutil.SetArchive(t, map[string][]string{"static/item/": {filepath.Join(root, "item")}})
 }
@@ -195,11 +212,10 @@ func TestGardenDecorShopAndBuy(t *testing.T) {
 			t.Fatalf("%s row = %v, want 30 CASH", want, r)
 		}
 	}
-	if _, ok := rows["GUHO00005"]; ok {
-		t.Error("starter item GUHO00005 should not be sold in URCMD")
-	}
-	if _, ok := rows["GUHO0000B"]; ok {
-		t.Error("artless item GUHO0000B should not be listed in URCMD")
+	for _, excluded := range []string{"GUHO00005", "GUHO0000B", "GUHO0006Y", "GUEF0001P", "GUBP0000Q"} {
+		if _, ok := rows[excluded]; ok {
+			t.Errorf("%s should not be listed in URCMD", excluded)
+		}
 	}
 
 	buy := handleShopBuy(kindInterior)
@@ -230,6 +246,7 @@ func TestGardenDecorShopAndBuy(t *testing.T) {
 // updates acc.GardenMap and acc.GardenDecor atomically, refuses unowned items with zero mutation,
 // and survives a DB reload.
 func TestApplyGardenChangesAtomic(t *testing.T) {
+	gardenDecorFixture(t)
 	acc := &store.Account{
 		AccessToken: "gdtok", SessionKey: "sk", Aid: "9611", Name: "Editor",
 		Landscapes:  []string{"GULS0255R"},
@@ -282,6 +299,61 @@ func TestApplyGardenChangesAtomic(t *testing.T) {
 	for _, old := range []string{"GULS00003", "GUHO00005", "GUMG00004", "GUEF00004", "GUBP00005"} {
 		if using[old] {
 			t.Errorf("replaced starter %s still marked using=true", old)
+		}
+	}
+}
+
+// TestGardenDecorIncompleteFallbackAndRefusal verifies that an account whose GardenDecor already
+// holds an incomplete item (e.g. GUHO0006Y missing fr_l0/l1, GUEF0001P dp-only weather, GUBP0000Q
+// dp-only mood) automatically falls back to the starter items in GardenNPCsFor, omits the broken
+// items from OwnedGardenEditItems, and refuses equipping them in ApplyGardenChanges.
+func TestGardenDecorIncompleteFallbackAndRefusal(t *testing.T) {
+	gardenDecorFixture(t)
+	acc := &store.Account{
+		AccessToken: "brktok", SessionKey: "sk", Aid: "9612", Name: "Rescued",
+		GardenItems: []string{"GUHO0006Y", "GUEF0001P", "GUBP0000Q", "GUHO0000A"},
+		GardenDecor: map[string]string{
+			"house":   "GUHO0006Y",
+			"weather": "GUEF0001P",
+			"mood":    "GUBP0000Q",
+		},
+	}
+	testutil.InstallAccounts(t, map[string]*store.Account{"brktok": acc})
+
+	byKind := map[string]GardenPlacedNPC{}
+	for _, n := range GardenNPCsFor("9612", "1908231803") {
+		byKind[n.Kind] = n
+	}
+	if byKind["house"].Item != "GUHO00005" {
+		t.Errorf("house = %s, want starter fallback GUHO00005", byKind["house"].Item)
+	}
+	if byKind["weather"].Item != "GUEF00004" {
+		t.Errorf("weather = %s, want starter fallback GUEF00004", byKind["weather"].Item)
+	}
+	if byKind["mood"].Item != "GUBP00005" {
+		t.Errorf("mood = %s, want starter fallback GUBP00005", byKind["mood"].Item)
+	}
+
+	listed := map[string]bool{}
+	using := map[string]bool{}
+	for _, it := range OwnedGardenEditItems("9612") {
+		listed[it.Code] = true
+		if it.Using {
+			using[it.Code] = true
+		}
+	}
+	for _, broken := range []string{"GUHO0006Y", "GUEF0001P", "GUBP0000Q"} {
+		if listed[broken] {
+			t.Errorf("incomplete item %s should be omitted from OwnedGardenEditItems", broken)
+		}
+	}
+	if !listed["GUHO0000A"] || !using["GUHO00005"] || !using["GUEF00004"] || !using["GUBP00005"] {
+		t.Errorf("edit list state wrong: listed[GUHO0000A]=%v using=%v", listed["GUHO0000A"], using)
+	}
+
+	for _, badSeq := range []int64{428300250, 428200061, 429300026} {
+		if _, err := ApplyGardenChanges("9612", []int64{badSeq}, ""); err == nil {
+			t.Errorf("ApplyGardenChanges accepted incomplete seq %d", badSeq)
 		}
 	}
 }

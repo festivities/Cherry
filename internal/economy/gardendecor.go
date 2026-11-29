@@ -2,10 +2,12 @@ package economy
 
 import (
 	"errors"
+	"log"
 	"maps"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"cherry/internal/assets"
 	"cherry/internal/itemcode"
@@ -62,15 +64,29 @@ func isGardenDecorCode(code string) (GardenNPCSpec, int64, bool) {
 	return spec, id, true
 }
 
-// gardenDecorCatalog scans the store's original static/item/garden/ folders for all renderable
-// items in the 15 editable Garden decor categories. Starter items are included so ItemName, /items
-// and catalog lookups know them; handleShopList omits any item the requester already owns.
-func gardenDecorCatalog(originals *assets.ItemIndex) []shopItem {
-	if originals == nil {
-		return nil
+// gardenDecorCatalog scans the store's original static/item/garden/ folders for all complete items
+// in the 15 editable Garden decor categories. Every item's 1409_iteminfo.artsitem is parsed in
+// parallel (as classifyPets does for pets) and every file NaSquareObjLoader::RequestObjectImage
+// queues (all declared directions fr/br/bl/fl, layers l0/l1, a01, .aniproj + animation PNGs,
+// BGM.ogg, INTER_SOUND.ogg, pattern_1/2.png) must exist in the originals index. Any missing file
+// returns HTTP 404 and leaves the client permanently stuck on the "MY GARDEN" loading screen.
+// Starter items are included when complete so ItemName, /items and catalog lookups know them;
+// handleShopList omits any item the requester already owns.
+func gardenDecorCatalog(archive *assets.Store, originals *assets.ItemIndex) (items []shopItem, complete map[string]bool, loaded bool) {
+	complete = map[string]bool{}
+	if archive == nil || originals == nil {
+		return nil, complete, false
 	}
-	var items []shopItem
-	for _, id := range originals.IDs("garden") {
+	ids := originals.IDs("garden")
+	if len(ids) == 0 {
+		return nil, complete, false
+	}
+	type cand struct {
+		code string
+		id   int64
+	}
+	var cands []cand
+	for _, id := range ids {
 		if assets.IsCherryItem(id) {
 			continue
 		}
@@ -81,15 +97,94 @@ func gardenDecorCatalog(originals *assets.ItemIndex) []shopItem {
 		if _, _, ok := isGardenDecorCode(code); !ok {
 			continue
 		}
-		if !thumbs.HasArt("garden", id) {
+		if !originals.HasFile("garden", id, "1409_iteminfo.artsitem") {
 			continue
 		}
-		animated := slices.ContainsFunc(originals.Names("garden", id), func(name string) bool {
-			return strings.HasSuffix(strings.ToLower(name), ".aniproj")
-		})
-		items = append(items, shopItem{Code: code, ID: id, Animated: animated})
+		cands = append(cands, cand{code: code, id: id})
 	}
-	return items
+	if len(cands) == 0 {
+		return nil, complete, true
+	}
+
+	type result struct {
+		item    shopItem
+		ok      bool
+		missing []string
+		badArt  bool
+	}
+	res := make([]result, len(cands))
+	sem := make(chan struct{}, 16)
+	var wg sync.WaitGroup
+	for i, ca := range cands {
+		wg.Add(1)
+		go func(i int, ca cand) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			raw, err := archive.ReadItem("garden", ca.id, "1409_iteminfo.artsitem")
+			if err != nil {
+				res[i].badArt = true
+				return
+			}
+			req, ok := thumbs.GardenRequiredFiles(ca.id, raw)
+			if !ok {
+				res[i].badArt = true
+				return
+			}
+			var miss []string
+			for _, name := range req {
+				if !originals.HasFile("garden", ca.id, name) {
+					miss = append(miss, name)
+				}
+			}
+			if len(miss) > 0 {
+				res[i].missing = miss
+				return
+			}
+			animated := slices.ContainsFunc(originals.Names("garden", ca.id), func(name string) bool {
+				return strings.HasSuffix(strings.ToLower(name), ".aniproj")
+			})
+			res[i] = result{item: shopItem{Code: ca.code, ID: ca.id, Animated: animated}, ok: true}
+		}(i, ca)
+	}
+	wg.Wait()
+
+	for i, r := range res {
+		if !r.ok {
+			if len(r.missing) > 0 {
+				log.Printf("cherry: garden decor %s (%d) incomplete (missing %v); excluded", cands[i].code, cands[i].id, r.missing)
+			} else if r.badArt {
+				log.Printf("cherry: garden decor %s (%d) unreadable artsitem; excluded", cands[i].code, cands[i].id)
+			}
+			continue
+		}
+		complete[r.item.Code] = true
+		items = append(items, r.item)
+	}
+	return items, complete, true
+}
+
+// isStarterGardenItem reports whether code is one of the active starter items in gardens.json.
+func isStarterGardenItem(code string) bool {
+	for _, s := range starterGardenItems() {
+		if s == code {
+			return true
+		}
+	}
+	return false
+}
+
+// gardenDecorComplete reports whether code can safely be sent to a client without hanging Garden
+// loading. Starter items are always allowed; when no Garden archive is mounted (offline tests),
+// any valid code is allowed; otherwise code must have passed artsitem file-completeness validation.
+func (c *shopCatalog) gardenDecorComplete(code string) bool {
+	if isStarterGardenItem(code) {
+		return true
+	}
+	if c == nil || !c.gardenArchiveLoaded {
+		return true
+	}
+	return c.gardenDecorSet[code]
 }
 
 // starterGardenItems returns kind -> starter item code from the active gardens.json (or embedded default).
@@ -104,15 +199,16 @@ func starterGardenItems() map[string]string {
 }
 
 // equippedGardenDecorLocked returns kind -> equipped item code for all 15 kinds on acc (acc may be nil).
-// Invalid or stale codes fall back to the starter item from gardens.json. The caller holds AccountsMu.
-func equippedGardenDecorLocked(acc *store.Account) map[string]string {
+// Invalid, stale, or asset-incomplete codes fall back to the starter item from gardens.json so a
+// broken decor item can never lock a player on the Garden loading screen. The caller holds AccountsMu.
+func equippedGardenDecorLocked(acc *store.Account, c *shopCatalog) map[string]string {
 	equipped := starterGardenItems()
 	if acc == nil || len(acc.GardenDecor) == 0 {
 		return equipped
 	}
 	for kind, code := range acc.GardenDecor {
 		spec, _, ok := isGardenDecorCode(code)
-		if ok && spec.Kind == kind {
+		if ok && spec.Kind == kind && c.gardenDecorComplete(code) {
 			equipped[kind] = code
 		}
 	}
@@ -145,6 +241,7 @@ func ownedGardenDecorLocked(acc *store.Account) map[string]bool {
 // GardenNPCsFor resolves the 15 editable Garden NPCs for ownerAid on map stem: default layout from
 // gardens.json, per-map tile overrides for stem, and ownerAid's equipped item overrides.
 func GardenNPCsFor(ownerAid, stem string) []GardenPlacedNPC {
+	c := loadCatalog()
 	g := gardensFile.Get()
 	defs := activeGardenNPCs(g)
 	byKind := make(map[string]GardenNPC, len(defs))
@@ -160,7 +257,7 @@ func GardenNPCsFor(ownerAid, stem string) []GardenPlacedNPC {
 		}
 	}
 	store.AccountsMu.Lock()
-	equipped := equippedGardenDecorLocked(store.AccountByAidLocked(ownerAid))
+	equipped := equippedGardenDecorLocked(store.AccountByAidLocked(ownerAid), c)
 	store.AccountsMu.Unlock()
 
 	out := make([]GardenPlacedNPC, 0, len(gardenNPCSpecs))
@@ -195,6 +292,7 @@ func GardenNPCsFor(ownerAid, stem string) []GardenPlacedNPC {
 // OwnedGardenEditItems returns all items for hc_my_garden_item_list_res for aid: owned landscapes
 // first (in gardens.json order), then owned Garden decor items sorted by category and code.
 func OwnedGardenEditItems(aid string) []GardenEditItem {
+	c := loadCatalog()
 	store.AccountsMu.Lock()
 	acc := store.AccountByAidLocked(aid)
 	if acc == nil {
@@ -204,7 +302,7 @@ func OwnedGardenEditItems(aid string) []GardenEditItem {
 	lands := ownedLandscapesLocked(acc)
 	currentMap := gardenMapLocked(acc)
 	ownedDecor := ownedGardenDecorLocked(acc)
-	equipped := equippedGardenDecorLocked(acc)
+	equipped := equippedGardenDecorLocked(acc, c)
 	store.AccountsMu.Unlock()
 
 	out := make([]GardenEditItem, 0, len(lands)+len(ownedDecor))
@@ -219,7 +317,7 @@ func OwnedGardenEditItems(aid string) []GardenEditItem {
 	decor := make([]GardenEditItem, 0, len(ownedDecor))
 	for code := range ownedDecor {
 		spec, id, ok := isGardenDecorCode(code)
-		if !ok {
+		if !ok || !c.gardenDecorComplete(code) {
 			continue
 		}
 		decor = append(decor, GardenEditItem{
@@ -241,8 +339,9 @@ func OwnedGardenEditItems(aid string) []GardenEditItem {
 // ApplyGardenChanges applies one Edit Garden save (ch_change_garden_item_and_map_req) atomically:
 // each seq in afterSeqs is the MyGardenItem.seq (= numeric item id) of a changed landscape or decor
 // item. When afterSeqs is empty and previewStem is set (legacy landscape-only save), previewStem is
-// applied instead. Refuses any unowned or unknown item without mutating the account.
+// applied instead. Refuses any unowned, incomplete, or unknown item without mutating the account.
 func ApplyGardenChanges(aid string, afterSeqs []int64, previewStem string) (string, error) {
+	c := loadCatalog()
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
 	acc := store.AccountByAidLocked(aid)
@@ -274,6 +373,9 @@ func ApplyGardenChanges(aid string, afterSeqs []int64, previewStem string) (stri
 			spec, _, ok := isGardenDecorCode(code)
 			if !ok || !ownedDecor[code] {
 				return "", errors.New("garden item " + code + " not owned")
+			}
+			if !c.gardenDecorComplete(code) {
+				return "", errors.New("garden item " + code + " has incomplete assets")
 			}
 			if newDecor == nil {
 				newDecor = map[string]string{}

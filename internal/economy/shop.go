@@ -251,7 +251,9 @@ type shopCatalog struct {
 	gardens                *Gardens             // the gardens.json the landscape rows came from
 	fashion, interior, pet []shopItem           // sellable: art, so listed, pooled and granted
 	landscape              []shopItem           // Garden landscapes gardens.json lists (no archive folder; landscape.go)
-	gardenDecor            []shopItem           // original renderable Garden decor items (gardendecor.go)
+	gardenDecor            []shopItem           // original complete Garden decor items (gardendecor.go)
+	gardenDecorSet         map[string]bool      // membership for complete original Garden decor items
+	gardenArchiveLoaded    bool                 // true when originals holds any static/item/garden/ folders
 	petItems               map[string]*shopItem // Minipet room items (RUPI, catIdx 29) with art and a pet: sold only in the Minipet Shop
 	minipets               []miniPetPair        // the Minipet Shop: paired pets with art whose item has art (minipet.go)
 	byCode                 map[string]*shopItem // the same items by code
@@ -363,7 +365,7 @@ func scanCatalog(archive *assets.Store) *shopCatalog {
 		}
 	}
 	c.landscape = landscapeCatalog()
-	c.gardenDecor = gardenDecorCatalog(c.originals)
+	c.gardenDecor, c.gardenDecorSet, c.gardenArchiveLoaded = gardenDecorCatalog(archive, c.originals)
 	for _, list := range []*[]shopItem{&c.fashion, &c.interior, &c.pet, &c.landscape, &c.gardenDecor} {
 		sort.Slice(*list, func(i, j int) bool { return (*list)[i].Code < (*list)[j].Code })
 		for i := range *list {
