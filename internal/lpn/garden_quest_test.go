@@ -93,6 +93,7 @@ func TestGardenQuestListEncoding(t *testing.T) {
 		9003: {2, 1, 1}, // claimed
 		9004: {1, 0, 1},
 		9005: {1, 2, uint64(economy.HeartQuestCount())}, // hearts: 2 of the quest count sent
+		9006: {1, 0, 1},                                 // Leave Footprints!
 	}
 	for i, def := range economy.QuestCatalog(now) {
 		qv, qm := pbFields(t, msgs[2][i])

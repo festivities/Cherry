@@ -33,6 +33,13 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest covers 2026-11-29 ~
 
 **Practical notes:** verify every protobuf wire type in IDA (`MergePartialFromCodedStream`) — per-job copy of the pristine `.i64`, close without saving, delete; Bash heredocs with apostrophes fail here (write scripts to the scratchpad); host `privileged-command` is single-line, and **any journal or `cherry-deploy` log read must filter `grep -v " REQ "`** (raw request lines carry player addresses).
 
+### HANDOFF ACCEPTED — 2026-11-29 ~14:13 host time (Antigravity, main agent, Windows)
+
+Context loaded from `.agents/{AGENTS,PLAN,REFERENCE,CONTRACT,TESTING,DATASET}.md`, Raspberry's `.agents/CONTRACT.md`, `%TEMP%\opencode\cherry\garden-npc-20261129\garden-npc-spec.md`, `layout.png`, and `E:\Downloads\image0.png`. Verified:
+- `main` is at `6069f62` (clean tree); `.opencode/line-play-artifacts` has all 10 entries and is git-ignored (`.gitignore:35`).
+- Production host (`/home/cherry/AGENTS.md` read first): `cherry.commit` = `176e533`, `/healthz` = `ok`, `ActiveState=active`, `NRestarts=0`, `MemoryCurrent` ≈ 1.43 GiB; since `2026-11-29 13:11:20`: `0` `status=5xx`/429/panics, `356` `GARDEN footprint` lines.
+- Proceeding with the Garden handoff: implemented the full 15-NPC original Garden layout in `data/gardens.json` (13 visible from `image0.png` + starter Weather `GUEF00004` + Mood `GUBP00005` + 4 per-map scenery nudges), daily quest `9006` (`"Leave Footprints!"`, 5,000 Gems in `data/rewards.json`), and full Edit Garden (cats 82–99 excl. 97/98; static IDA proof that `NaGardenSkinEditCell::ChangeSelectItem` is static and `MAP::GardenNpc` f8 = `item_seq`; starter set free, non-starter renderable originals in Interior Shop `URCMD` at 30 Cash via `prices.json` `garden_decor_cash`; per-owner `Account.GardenItems`/`Account.GardenDecor` in account JSON, no schema change). Full gate (`gofmt`, `go vet`, `linux/arm64` build+vet, `-race`, `CHERRY_TEST_NO_ARCHIVE=1`) green; awaiting commit, CI, and explicit owner deploy approval.
+
 ## Status (2026-11-27)
 
 | Milestone | Scope | Status |

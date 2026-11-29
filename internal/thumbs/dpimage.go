@@ -65,7 +65,7 @@ func ParseDpPath(path string) (kind, id string, ok bool) {
 		return "", "", false
 	}
 	switch kind {
-	case "custom", "dress", "interior", "tile", "pet":
+	case "custom", "dress", "interior", "tile", "pet", "garden":
 		return kind, id, true
 	default:
 		return "", "", false
@@ -500,7 +500,7 @@ func dpAnimLayers(rig *dpRig, dir, text string, seq int) []dpLayer {
 
 // composeItemDP builds the final 130x100 preview for a custom/dress item.
 func composeItemDP(dir, kind string) (*image.RGBA, bool) {
-	if kind == "interior" || kind == "tile" {
+	if kind == "interior" || kind == "tile" || kind == "garden" {
 		return composeRoomDP(dir, kind)
 	}
 	if kind == "pet" {
@@ -644,12 +644,14 @@ func dpAtomicWrite(path string, b []byte) {
 	_ = os.Rename(name, path)
 }
 
-// composeRoomDP builds a thumbnail for interior/tile item folders without an
+// composeRoomDP builds a thumbnail for interior/tile/garden item folders without an
 // authentic dp.png: the item's main sprite scaled down to fit 128x128.
 func composeRoomDP(dir, kind string) (*image.RGBA, bool) {
 	names := []string{"fl_l0_a00.png", "wall_l_1.png"}
 	if kind == "tile" {
 		names = []string{"tile_1.png"}
+	} else if kind == "garden" {
+		names = []string{"fl_l0_a00.png", "pattern_1.png"}
 	}
 	// Other furniture names its main layer <prefix>_l0_a00.png (fr_, bl_, ...); Glob sorts.
 	layer0, _ := filepath.Glob(filepath.Join(dir, "*_l0_a00.png"))

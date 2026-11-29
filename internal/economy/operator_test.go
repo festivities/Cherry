@@ -185,7 +185,7 @@ func TestRewardsFileRefusals(t *testing.T) {
 	t.Cleanup(resetOperatorData)
 	raw := data.RewardsJSON
 	cases := []struct{ text, want string }{
-		{mutateDefault(t, raw, `"display": true}`, `"display": true}, {"id": 9006, "key": "", "name": "Second", "desc": "", "display": true}`), "quests need exactly one hearts row"},
+		{mutateDefault(t, raw, `"display": true}`, `"display": true}, {"id": 9007, "key": "", "name": "Second", "desc": "", "display": true}`), "quests need exactly one hearts row"},
 		{mutateDefault(t, raw, `"key": "square"`, `"key": "diary"`), `quest 9004: key "diary" must be unique`},
 		{mutateDefault(t, raw, `"display": true}`, `"display": true, "gems": 5}`), "the hearts row pays hearts.reward_gems"},
 		{mutateDefault(t, raw, `"display": true}`, `"display": true, "cash": 5}`), "the hearts row pays hearts.reward_cash"},

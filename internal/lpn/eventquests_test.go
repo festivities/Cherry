@@ -38,7 +38,7 @@ func questRowIDs(t *testing.T, body []byte) []uint64 {
 // window, counts them in MaxTodayQuestAmount, and answers an info request only for a listed quest.
 func TestGardenQuestPanelEventRows(t *testing.T) {
 	gatherAccount(t, "9731", nil)
-	daily := []uint64{9001, 9002, 9003, 9004, 9005}
+	daily := []uint64{9001, 9002, 9003, 9004, 9005, 9006}
 	halloween := []uint64{9101, 9102, 9103}
 	before := time.Date(2026, time.October, 24, 12, 0, 0, 0, eventJST)
 	during := time.Date(2026, time.October, 26, 12, 0, 0, 0, eventJST)
@@ -53,7 +53,7 @@ func TestGardenQuestPanelEventRows(t *testing.T) {
 	if vars[11] != maxDaily || !slices.Equal(questRowIDs(t, gardenQuestList("9731", during)), rows) {
 		t.Fatalf("panel in the window = max %d rows %v, want %v", vars[11], questRowIDs(t, gardenQuestList("9731", during)), rows)
 	}
-	if _, row := pbFields(t, msgs[2][5]); string(getBytes(t, row[2])) != "Halloween: Gather 3 Garden materials" {
+	if _, row := pbFields(t, msgs[2][len(daily)]); string(getBytes(t, row[2])) != "Halloween: Gather 3 Garden materials" {
 		t.Fatalf("first event row name = %q", getBytes(t, row[2]))
 	}
 

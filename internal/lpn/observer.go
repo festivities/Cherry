@@ -407,7 +407,7 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 				body := []byte{0x08, 0x81, 0x86, 0x0c, 0x22, byte(len(mapStem))}
 				body = append(body, mapStem...)
 				body = binary.AppendUvarint(append(body, 0x28), ownerAid)
-				body = pbLen(body, 2, gardenSpotList(mapStem)) // npc_info: the gathering spots of this map (garden_gather.go)
+				body = pbLen(body, 2, gardenSpotList(strconv.FormatUint(ownerAid, 10), mapStem)) // npc_info: the Garden NPCs and gathering spots (garden_gather.go)
 				reply := make([]byte, 16+len(body))
 				binary.BigEndian.PutUint32(reply, uint32(12+len(body)))
 				reply[4], reply[5] = 'G', frame[1]

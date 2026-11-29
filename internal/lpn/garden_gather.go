@@ -4,7 +4,6 @@ import (
 	"log"
 	"math"
 	"math/rand/v2"
-	"slices"
 	"strconv"
 	"time"
 
@@ -16,39 +15,60 @@ import (
 // 47 -> hc 29, 30, 31, 32, 56). Field numbers and the spot rules: %TEMP%\opencode\cherry\phaseDE-20261022\
 // gather-craft-spec.md sections 1-4. Caps, rewards and the Bag are in economy/gathering.go.
 
-// gardenSpot is one gathering spot: the NPC's touch-key serial, its sprite kind and action, and the
-// host object it links to (map_object_id at interior_id, which is the host record's dword@0) on tile
-// (x, y).
+// gardenSpot is one Garden NPC entry: the touch-key serial, its sprite kind and action (for gathering
+// spots), the host object it places or links to (map_object_id at interior_id) on tile (x, y), and
+// itemSeq (MAP::GardenNpc f8 = numeric item id for Edit Garden).
 type gardenSpot struct {
 	serial   uint64
-	npcIndex uint64 // NpcAppearance.npc_index, the spot kind
+	npcIndex uint64 // NpcAppearance.npc_index, the spot/NPC kind
 	kind     economy.GatherKind
-	action   uint64 // ActionInfo.action_type: 40 fish, 41 essence, 42 ore
+	action   uint64 // ActionInfo.action_type: 40 fish, 41 essence, 42 ore (0 for non-gather NPCs)
 	host     string // InteriorAppearance.map_object_id, the host item code
 	hostIdx  uint64 // InteriorAppearance.interior_id, the host's dword@0 (the link key's high half)
+	itemSeq  uint64 // MAP::GardenNpc f8: item_seq matching MyGardenItem.seq for Edit Garden
 	x, y     int    // host tile, game px through gardenPx
 }
 
-// gardenSpots is the one place that sets the essence and ore spot tiles and art, the same on every
-// map. The client places its own copy of the host item (f5) at the spot tile (PlacedInterior 0x1eddd74)
-// and links to that copy, never to a map object (spec 13), so spots sit on open ground near the spawn
-// (30,39) with big map art; each spot needs its OWN host item: the client tells spots apart by it (two
-// RUGO00B0F spots both began as ore). Cat tower = essence, moon fountain = ore. hostIdx (f2) has no effect.
-var gardenSpots = []gardenSpot{
-	{serial: 101, npcIndex: 0x302000B, kind: economy.GatherEssence, action: 41, host: "RUGO00B0F", hostIdx: 10, x: 27, y: 41},
-	{serial: 102, npcIndex: 0x302000C, kind: economy.GatherOre, action: 42, host: "RUGO00A3N", hostIdx: 0, x: 38, y: 42},
-}
-
-// gardenSpotsFor is the spots of the Garden on map stem: gardenSpots, then the fish spot (serial 103)
-// when gardens.json gives the map one. The client never places the fish spot (NaGardenInNpcFishAppearSpot
-// ParsingServerData 0x1eddab0): it links to a map object that already exists, the host the entry names
-// (spec 16), so a map without that object has no fish spot.
-func gardenSpotsFor(stem string) []gardenSpot {
-	spots := slices.Clone(gardenSpots)
+// gardenSpotsFor is the gathering spots of ownerAid's Garden on map stem: essence (serial 101) and
+// ore (serial 102) from data/gardens.json (with ownerAid's equipped items and any per-map tile
+// override), plus the fish spot (serial 103) when gardens.json gives the map one. The client never
+// places the fish spot (NaGardenInNpcFishAppearSpot::ParsingServerData 0x1eddab0): it links to a map
+// object that already exists, so a map without that object has no fish spot.
+func gardenSpotsFor(ownerAid, stem string) []gardenSpot {
+	var spots []gardenSpot
+	for _, n := range economy.GardenNPCsFor(ownerAid, stem) {
+		switch n.Kind {
+		case "essence":
+			spots = append(spots, gardenSpot{serial: n.Serial, npcIndex: n.NPCIndex, kind: economy.GatherEssence, action: 41, host: n.Item, itemSeq: uint64(n.ItemID), x: n.X, y: n.Y})
+		case "ore":
+			spots = append(spots, gardenSpot{serial: n.Serial, npcIndex: n.NPCIndex, kind: economy.GatherOre, action: 42, host: n.Item, itemSeq: uint64(n.ItemID), x: n.X, y: n.Y})
+		}
+	}
 	if f, ok := economy.GardenFishSpot(stem); ok {
 		spots = append(spots, gardenSpot{serial: 103, npcIndex: 0x3020005, kind: economy.GatherFish, action: 40, host: f.Host, hostIdx: f.Idx, x: f.X, y: f.Y})
 	}
 	return spots
+}
+
+// gardenNPCListFor is every Garden NPC of ownerAid on map stem: all 15 layout NPCs from gardens.json
+// (with ownerAid's equipped items and any per-map tile overrides), plus the map's fish spot if any.
+func gardenNPCListFor(ownerAid, stem string) []gardenSpot {
+	npcs := economy.GardenNPCsFor(ownerAid, stem)
+	out := make([]gardenSpot, 0, len(npcs)+1)
+	for _, n := range npcs {
+		s := gardenSpot{serial: n.Serial, npcIndex: n.NPCIndex, host: n.Item, itemSeq: uint64(n.ItemID), x: n.X, y: n.Y}
+		switch n.Kind {
+		case "essence":
+			s.kind, s.action = economy.GatherEssence, 41
+		case "ore":
+			s.kind, s.action = economy.GatherOre, 42
+		}
+		out = append(out, s)
+	}
+	if f, ok := economy.GardenFishSpot(stem); ok {
+		out = append(out, gardenSpot{serial: 103, npcIndex: 0x3020005, kind: economy.GatherFish, action: 40, host: f.Host, hostIdx: f.Idx, x: f.X, y: f.Y})
+	}
+	return out
 }
 
 // gatherActionTimeout is GatheringInfo.action_timeout, the touch budget in seconds [?].
@@ -58,8 +78,8 @@ const gatherActionTimeout = 30
 // SbMsg 10989 popup (spec 3.9); its text per code is not decoded.
 const gatherRefused = 1
 
-func gardenSpotBySerial(stem string, serial uint64) (gardenSpot, bool) {
-	for _, s := range gardenSpotsFor(stem) {
+func gardenSpotBySerial(ownerAid, stem string, serial uint64) (gardenSpot, bool) {
+	for _, s := range gardenSpotsFor(ownerAid, stem) {
 		if s.serial == serial {
 			return s, true
 		}
@@ -67,8 +87,9 @@ func gardenSpotBySerial(stem string, serial uint64) (gardenSpot, bool) {
 	return gardenSpot{}, false
 }
 
-// gardenSpotNpc is the GardenNpc (MAP::NPCEnum field 3) of one spot. The fish spot also sends
-// field 101 (its appear point, the game px); the fish linker and spot ids are unknown and stay 0 [I].
+// gardenSpotNpc is the GardenNpc (MAP::NPCEnum field 3) of one NPC. Editable NPCs carry f8 (item_seq,
+// matching MyGardenItem.seq; NaGardenInNpcBase::ParsingServerData 0x1edb1d0 -> this+80). The fish
+// spot carries field 101 (its appear point and host dword@0).
 func gardenSpotNpc(s gardenSpot) []byte {
 	px, py := gardenPx(s.x, s.y)
 	interior := pbLen(nil, 1, pbVar(nil, 1, s.npcIndex)) // InteriorAppearance.apperance
@@ -79,17 +100,20 @@ func gardenSpotNpc(s gardenSpot) []byte {
 	npc = pbLen(npc, 2, interior)                        // appearance
 	npc = pbLen(npc, 3, pbVar(pbVar(nil, 1, px), 2, py)) // position_info (MovePoint)
 	npc = pbVar(npc, 6, 1)                               // is_visible
+	if s.itemSeq != 0 {
+		npc = pbVar(npc, 8, s.itemSeq) // item_seq: required by Edit Garden ChangeSelectItem/ChangeInteriorBySequence
+	}
 	if s.kind == economy.GatherFish {
 		npc = pbLen(npc, 101, pbVar(pbVar(pbVar(nil, 2, s.hostIdx), 3, px), 4, py)) // f2: map host's dword@0
 	}
 	return npc
 }
 
-// gardenSpotList is MAP::NPCEnumList with one entry per spot of map stem, then the house, mailbox, footprint pad and
-// Warp Stone (gardenDecor, garden_footprint.go). Room enter (f2) and relay start (f3) send the same list.
-func gardenSpotList(stem string) []byte {
+// gardenSpotList is MAP::NPCEnumList with every NPC of ownerAid's Garden on map stem. Room enter
+// (f2), relay start (f3), editor preview (hc 7 f3) and editor save (hc 6 f2) send the same list.
+func gardenSpotList(ownerAid, stem string) []byte {
 	var list []byte
-	for _, s := range append(gardenSpotsFor(stem), gardenDecor...) {
+	for _, s := range gardenNPCListFor(ownerAid, stem) {
 		list = pbLen(list, 1, pbLen(nil, 3, gardenSpotNpc(s)))
 	}
 	return list
@@ -121,8 +145,9 @@ func gardenGatherInfo(kind economy.GatherKind, lim economy.GatherLimit, now time
 // gardenGatherRelay is what relay start adds for the viewer: npc_info (f3) and one GatheringInfo
 // (f4) per gathering type, all with the viewer's limit in this Garden.
 func gardenGatherRelay(viewer, owner uint64, now time.Time) []byte {
-	lim := economy.GatherStatus(strconv.FormatUint(viewer, 10), strconv.FormatUint(owner, 10), now)
-	b := pbLen(nil, 3, gardenSpotList(economy.GardenMap(strconv.FormatUint(owner, 10))))
+	ownerAid := strconv.FormatUint(owner, 10)
+	lim := economy.GatherStatus(strconv.FormatUint(viewer, 10), ownerAid, now)
+	b := pbLen(nil, 3, gardenSpotList(ownerAid, economy.GardenMap(ownerAid)))
 	for _, kind := range []economy.GatherKind{economy.GatherFish, economy.GatherEssence, economy.GatherOre} {
 		b = pbLen(b, 4, gardenGatherInfo(kind, lim, now))
 	}
@@ -168,7 +193,7 @@ func gatherBegin(viewer, owner uint64, data []byte, g *gardenGather, now time.Ti
 	actionType, _ := protobufUintField(action, 1)
 	g.armed, g.touches, g.paid = false, 0, false
 	viewerAid, ownerAid := strconv.FormatUint(viewer, 10), strconv.FormatUint(owner, 10)
-	spot, known := gardenSpotBySerial(economy.GardenMap(ownerAid), serial)
+	spot, known := gardenSpotBySerial(ownerAid, economy.GardenMap(ownerAid), serial)
 	if typ != 3 || !known || spot.action != actionType {
 		logger.Printf("GARDEN gather begin aid=%d owner=%d serial=%d result=%d", viewer, owner, serial, gatherRefused)
 		return []gardenMsg{{17, gatherEcho(pbVar(nil, 1, gatherRefused), action)}}

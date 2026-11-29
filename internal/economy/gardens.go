@@ -1,15 +1,18 @@
 package economy
 
 import (
+	"encoding/json"
 	"fmt"
 	"image/color"
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 
 	"cherry/data"
 	"cherry/internal/assets"
 	"cherry/internal/httpx"
+	"cherry/internal/itemcode"
 	"cherry/internal/opdata"
 	"cherry/internal/store"
 	"cherry/internal/thumbs"
@@ -38,18 +41,85 @@ import (
 type Gardens struct {
 	opdata.Provenance
 	Default string        `json:"default"`
+	NPCs    []GardenNPC   `json:"npcs,omitempty"`
 	Gardens []GardenEntry `json:"gardens"`
+}
+
+// GardenNPC is one default Garden NPC in gardens.json: kind name, starter item code, and default map tile.
+type GardenNPC struct {
+	NPC  string `json:"npc"`
+	Item string `json:"item"`
+	X    int    `json:"x"`
+	Y    int    `json:"y"`
+}
+
+// GardenNPCOverride moves one Garden NPC kind to (x, y) on a specific map whose scenery hits the default tile.
+type GardenNPCOverride struct {
+	NPC string `json:"npc"`
+	X   int    `json:"x"`
+	Y   int    `json:"y"`
 }
 
 // GardenEntry is one map in the list.
 type GardenEntry struct {
-	Map       string      `json:"map"`
-	Label     string      `json:"label"`
-	Name      string      `json:"name,omitempty"`
-	Landscape string      `json:"landscape,omitempty"`
-	Generated bool        `json:"generated,omitempty"`
-	Fish      *GardenFish `json:"fish,omitempty"`
-	Sky       *GardenSky  `json:"sky,omitempty"`
+	Map       string              `json:"map"`
+	Label     string              `json:"label"`
+	Name      string              `json:"name,omitempty"`
+	Landscape string              `json:"landscape,omitempty"`
+	Generated bool                `json:"generated,omitempty"`
+	Fish      *GardenFish         `json:"fish,omitempty"`
+	Sky       *GardenSky          `json:"sky,omitempty"`
+	NPCs      []GardenNPCOverride `json:"npcs,omitempty"`
+}
+
+// GardenNPCSpec is the client-fixed metadata of one editable Garden NPC kind (libgame.so 10.1:
+// NaGardenNpcManager::CreateInteriorNpc 0x1f78a64, category table qword_3D01050).
+type GardenNPCSpec struct {
+	Kind     string // operator-facing name in gardens.json
+	Category string // 2-letter Garden item category (GU<Category>...)
+	Label    string // fallback display label for shop/catalog
+	NPCIndex uint64 // NpcAppearance.npc_index
+	Serial   uint64 // fixed GardenNpc.serial (101 essence, 102 ore, 104-116 decor)
+	W, H     int    // starter item footprint in tiles (+x, +y from anchor); 0 for backdrop-only
+	Ground   bool   // checked for ground footprint overlap against other ground NPCs
+}
+
+var gardenNPCSpecs = []GardenNPCSpec{
+	{Kind: "essence", Category: "ET", Label: "Garden Tree", NPCIndex: 0x302000B, Serial: 101, W: 4, H: 4, Ground: true},
+	{Kind: "ore", Category: "OR", Label: "Garden Crystal", NPCIndex: 0x302000C, Serial: 102, W: 4, H: 4, Ground: true},
+	{Kind: "house", Category: "HO", Label: "Garden House", NPCIndex: 0x3020001, Serial: 104, W: 8, H: 8, Ground: true},
+	{Kind: "mailbox", Category: "MB", Label: "Garden Mailbox", NPCIndex: 0x3020002, Serial: 105, W: 2, H: 2, Ground: true},
+	{Kind: "footprint", Category: "FS", Label: "Footprint Pad", NPCIndex: 0x302000A, Serial: 106, W: 2, H: 2, Ground: true},
+	{Kind: "warpstone", Category: "SS", Label: "Warp Stone", NPCIndex: 0x3020003, Serial: 107, W: 2, H: 2, Ground: true},
+	{Kind: "warphole", Category: "GH", Label: "Warp Hole", NPCIndex: 0x3020004, Serial: 108, W: 3, H: 3, Ground: true},
+	{Kind: "bench", Category: "BH", Label: "Garden Bench", NPCIndex: 0x3020006, Serial: 109, W: 5, H: 2, Ground: true},
+	{Kind: "circle", Category: "CI", Label: "Circle Sign", NPCIndex: 0x3020007, Serial: 110, W: 2, H: 1, Ground: true},
+	{Kind: "workshop", Category: "FC", Label: "Garden Workshop", NPCIndex: 0x3020008, Serial: 111, W: 4, H: 5, Ground: true},
+	{Kind: "event", Category: "EV", Label: "Event Balloons", NPCIndex: 0x3020009, Serial: 112, W: 2, H: 2, Ground: false},
+	{Kind: "bell", Category: "BL", Label: "Garden Bell", NPCIndex: 0x302000D, Serial: 113, W: 2, H: 2, Ground: true},
+	{Kind: "music", Category: "MG", Label: "Garden Music", NPCIndex: 0x3020010, Serial: 114, W: 3, H: 3, Ground: true},
+	{Kind: "weather", Category: "EF", Label: "Garden Weather", NPCIndex: 0x3020011, Serial: 115, W: 1, H: 1, Ground: true},
+	{Kind: "mood", Category: "BP", Label: "Garden Mood", NPCIndex: 0x3020012, Serial: 116, W: 0, H: 0, Ground: false},
+}
+
+// GardenNPCSpecByKind returns the client spec for one Garden NPC kind name.
+func GardenNPCSpecByKind(kind string) (GardenNPCSpec, bool) {
+	for _, s := range gardenNPCSpecs {
+		if s.Kind == kind {
+			return s, true
+		}
+	}
+	return GardenNPCSpec{}, false
+}
+
+// GardenNPCSpecByCategory returns the client spec for a 2-letter Garden category (e.g. "HO", "MG", "EF").
+func GardenNPCSpecByCategory(cat string) (GardenNPCSpec, bool) {
+	for _, s := range gardenNPCSpecs {
+		if s.Category == cat {
+			return s, true
+		}
+	}
+	return GardenNPCSpec{}, false
 }
 
 // GardenSky is a map's backdrop (thumbs.Sky): the wall colour at the top and at the bottom edge, and whether the
@@ -149,7 +219,122 @@ func checkGardens(g *Gardens) error {
 	if !seen[g.Default] {
 		return fmt.Errorf("default %q is not in gardens", g.Default)
 	}
+	if err := checkGardenNPCs(g); err != nil {
+		return err
+	}
 	return nil
+}
+
+// checkGardenNPCs validates the default NPC layout and every map's per-map tile overrides. An older
+// override file without npcs (and no per-map overrides) is accepted and falls back to the embedded layout.
+func checkGardenNPCs(g *Gardens) error {
+	if len(g.NPCs) == 0 {
+		for i, e := range g.Gardens {
+			if len(e.NPCs) > 0 {
+				return fmt.Errorf("gardens[%d]: map %s has npc overrides without top-level npcs", i+1, e.Map)
+			}
+		}
+		return nil
+	}
+	basePos := make(map[string][2]int, len(gardenNPCSpecs))
+	for i, n := range g.NPCs {
+		spec, ok := GardenNPCSpecByKind(n.NPC)
+		if !ok {
+			return fmt.Errorf("npcs[%d]: unknown npc kind %q", i+1, n.NPC)
+		}
+		if _, dup := basePos[n.NPC]; dup {
+			return fmt.Errorf("npcs[%d]: npc %q is listed twice", i+1, n.NPC)
+		}
+		id, ok := itemcode.ID(n.Item)
+		if !ok || len(n.Item) != 9 || n.Item[:2] != "GU" || n.Item[2:4] != spec.Category || assets.IsCherryItem(id) {
+			return fmt.Errorf("npcs[%d]: npc %q item %q must be an original GU%s item code", i+1, n.NPC, n.Item, spec.Category)
+		}
+		basePos[n.NPC] = [2]int{n.X, n.Y}
+	}
+	for _, spec := range gardenNPCSpecs {
+		if _, ok := basePos[spec.Kind]; !ok {
+			return fmt.Errorf("npcs: missing required npc kind %q", spec.Kind)
+		}
+	}
+	if err := checkGardenNPCLayout("default", basePos); err != nil {
+		return err
+	}
+	for i, e := range g.Gardens {
+		if len(e.NPCs) == 0 {
+			continue
+		}
+		merged := make(map[string][2]int, len(basePos))
+		for k, v := range basePos {
+			merged[k] = v
+		}
+		ovSeen := map[string]bool{}
+		for j, ov := range e.NPCs {
+			if _, ok := GardenNPCSpecByKind(ov.NPC); !ok {
+				return fmt.Errorf("gardens[%d]: map %s npcs[%d]: unknown npc kind %q", i+1, e.Map, j+1, ov.NPC)
+			}
+			if ovSeen[ov.NPC] {
+				return fmt.Errorf("gardens[%d]: map %s npcs[%d]: npc %q is overridden twice", i+1, e.Map, j+1, ov.NPC)
+			}
+			ovSeen[ov.NPC] = true
+			merged[ov.NPC] = [2]int{ov.X, ov.Y}
+		}
+		if err := checkGardenNPCLayout("map "+e.Map, merged); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkGardenNPCLayout verifies every NPC stays inside the 60x60 Garden grid, no two ground NPCs
+// overlap, and the owner (30,39) and visitor (34,36) spawn tiles stay clear.
+func checkGardenNPCLayout(scope string, pos map[string][2]int) error {
+	spawns := [][2]int{{30, 39}, {34, 36}}
+	taken := map[[2]int]string{}
+	for _, spec := range gardenNPCSpecs {
+		xy := pos[spec.Kind]
+		x, y := xy[0], xy[1]
+		if x < 0 || x > 59 || y < 0 || y > 59 {
+			return fmt.Errorf("%s: npc %q tile (%d,%d) is outside 0..59", scope, spec.Kind, x, y)
+		}
+		if spec.W > 0 && x+spec.W > 60 || spec.H > 0 && y+spec.H > 60 {
+			return fmt.Errorf("%s: npc %q footprint %dx%d at (%d,%d) extends outside 0..59", scope, spec.Kind, spec.W, spec.H, x, y)
+		}
+		for dx := 0; dx < spec.W; dx++ {
+			for dy := 0; dy < spec.H; dy++ {
+				tile := [2]int{x + dx, y + dy}
+				for _, sp := range spawns {
+					if tile == sp {
+						return fmt.Errorf("%s: npc %q at (%d,%d) covers spawn tile (%d,%d)", scope, spec.Kind, x, y, sp[0], sp[1])
+					}
+				}
+				if spec.Ground {
+					if other, hit := taken[tile]; hit {
+						return fmt.Errorf("%s: npc %q overlaps %q at (%d,%d)", scope, spec.Kind, other, tile[0], tile[1])
+					}
+					taken[tile] = spec.Kind
+				}
+			}
+		}
+	}
+	return nil
+}
+
+var (
+	embeddedGardenNPCsOnce sync.Once
+	embeddedGardenNPCsList []GardenNPC
+)
+
+func activeGardenNPCs(g *Gardens) []GardenNPC {
+	if len(g.NPCs) > 0 {
+		return g.NPCs
+	}
+	embeddedGardenNPCsOnce.Do(func() {
+		var def Gardens
+		if err := json.Unmarshal(data.GardensJSON, &def); err == nil {
+			embeddedGardenNPCsList = def.NPCs
+		}
+	})
+	return embeddedGardenNPCsList
 }
 
 // gardenSky is the backdrop of map stem for its generated landscape thumbnail; an error when the map has none.

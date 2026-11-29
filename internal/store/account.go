@@ -144,6 +144,8 @@ type Account struct {
 	Racing          *RacingRecord         // Riding Pet Race tickets, exp, MMR and store points (economy/racing.go); replaced, never edited in place
 	GardenMap       string                // Garden map this account's Garden shows (economy/gardens.go); "" = the default
 	Landscapes      []string              // bought Garden landscape item codes (economy/landscape.go); replaced, never edited in place
+	GardenItems     []string              // bought Garden decor item codes (economy/gardendecor.go); replaced, never edited in place
+	GardenDecor     map[string]string     // equipped Garden decor item code per NPC kind (economy/gardendecor.go); replaced, never edited in place
 	Pins            []string              // avatar ids on the requester's My Pins, in pin order (web/pins.go); replaced, never edited in place
 	FriendBookmarks []string              // bookmarked friend avatar ids (web/social.go); replaced, never edited in place
 	Blocked         []string              // blocked avatar ids (web/social.go); replaced, never edited in place

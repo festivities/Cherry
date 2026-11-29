@@ -39,6 +39,7 @@ import (
 //	interior_price     Gems for furniture; interior_prices {letters: Gems} overrides it per category
 //	pet_price          Gems for a pet; animated_pet_cash is the Cash price of an animated pet
 //	landscape_cash     Cash price of every Garden landscape (gardens.json, landscape.go)
+//	garden_decor_cash  Cash price of non-starter Garden decor items (gardendecor.go); omitted = landscape_cash
 //	animated_percent   animated (RARE) clothing and furniture cost this percent of base, halves up
 //	sell_back_percent  an owned item pays back this percent of what it cost (0 to 100); a deal item
 //	                   counts what it was bought for
@@ -60,6 +61,7 @@ type Prices struct {
 	AnimatedPercent int64             `json:"animated_percent"`
 	AnimatedPetCash int64             `json:"animated_pet_cash"`
 	LandscapeCash   int64             `json:"landscape_cash"`
+	GardenDecorCash *int64            `json:"garden_decor_cash,omitempty"`
 	SellBackPercent int64             `json:"sell_back_percent"`
 	FaceTicketCost  int64             `json:"face_ticket_cost"`
 	DealPaidPercent int64             `json:"deal_paid_percent"`
@@ -101,6 +103,9 @@ func checkPrices(p *Prices) error {
 		if v.val < 0 {
 			return fmt.Errorf("%s must not be negative", v.key)
 		}
+	}
+	if p.GardenDecorCash != nil && *p.GardenDecorCash < 0 {
+		return errors.New("garden_decor_cash must not be negative")
 	}
 	if p.SellBackPercent < 0 || p.SellBackPercent > 100 {
 		return errors.New("sell_back_percent must be 0 to 100")
@@ -182,8 +187,14 @@ func classify(code string) (base int64, kind byte) {
 		if code[2:4] == "PE" {
 			return p.PetPrice, kindPet
 		}
-	case "GU": // only the landscapes gardens.json lists are sold; any other GULS code is unsellable
+	case "GU": // landscapes listed in gardens.json and original Garden decor items (gardendecor.go)
 		if _, ok := listedLandscape(code); ok {
+			return p.LandscapeCash, kindGarden
+		}
+		if _, _, ok := isGardenDecorCode(code); ok {
+			if p.GardenDecorCash != nil {
+				return *p.GardenDecorCash, kindGarden
+			}
 			return p.LandscapeCash, kindGarden
 		}
 	}
@@ -240,6 +251,7 @@ type shopCatalog struct {
 	gardens                *Gardens             // the gardens.json the landscape rows came from
 	fashion, interior, pet []shopItem           // sellable: art, so listed, pooled and granted
 	landscape              []shopItem           // Garden landscapes gardens.json lists (no archive folder; landscape.go)
+	gardenDecor            []shopItem           // original renderable Garden decor items (gardendecor.go)
 	petItems               map[string]*shopItem // Minipet room items (RUPI, catIdx 29) with art and a pet: sold only in the Minipet Shop
 	minipets               []miniPetPair        // the Minipet Shop: paired pets with art whose item has art (minipet.go)
 	byCode                 map[string]*shopItem // the same items by code
@@ -351,7 +363,8 @@ func scanCatalog(archive *assets.Store) *shopCatalog {
 		}
 	}
 	c.landscape = landscapeCatalog()
-	for _, list := range []*[]shopItem{&c.fashion, &c.interior, &c.pet, &c.landscape} {
+	c.gardenDecor = gardenDecorCatalog(c.originals)
+	for _, list := range []*[]shopItem{&c.fashion, &c.interior, &c.pet, &c.landscape, &c.gardenDecor} {
 		sort.Slice(*list, func(i, j int) bool { return (*list)[i].Code < (*list)[j].Code })
 		for i := range *list {
 			c.byCode[(*list)[i].Code] = &(*list)[i]
@@ -506,7 +519,8 @@ func requesterOwned(r *http.Request) (rooms, pets, landscapes map[string]bool) {
 	rooms, pets, landscapes = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
-	if acc := store.AccountByTokenLocked(httpx.CookieValue(r, "AV_AUTH")); acc != nil {
+	acc := store.AccountByTokenLocked(httpx.CookieValue(r, "AV_AUTH"))
+	if acc != nil {
 		for _, it := range acc.RoomItems {
 			rooms[it.Cd] = true
 		}
@@ -516,6 +530,9 @@ func requesterOwned(r *http.Request) (rooms, pets, landscapes map[string]bool) {
 		for _, l := range ownedLandscapesLocked(acc) {
 			landscapes[l.Code] = true
 		}
+	}
+	for code := range ownedGardenDecorLocked(acc) {
+		landscapes[code] = true
 	}
 	return
 }
@@ -552,10 +569,16 @@ func handleShopList(kind byte) http.HandlerFunc {
 			}
 		case kindInterior:
 			owned, _, landscapes := requesterOwned(r)
-			if cat == "URCMD" { // the stock client has no Garden tab: landscapes lead the default tab
+			if cat == "URCMD" { // the stock client has no Garden tab: landscapes and Garden decor lead the default tab
 				for _, it := range c.landscape {
 					// The Interior Shop ignores soldout/purchased (furniture can be bought twice), so an owned
 					// landscape is left out; the editor lists it, and a stale buy is refused with 61009.
+					if landscapes[it.Code] || !onSale(it.Code, now) {
+						continue
+					}
+					rows = append(rows, interiorRow(it, false, deals, now))
+				}
+				for _, it := range c.gardenDecor {
 					if landscapes[it.Code] || !onSale(it.Code, now) {
 						continue
 					}
@@ -752,6 +775,12 @@ func handleShopBuy(kind byte) http.HandlerFunc {
 			noMoney, label = errNoGemsFas, "dress"
 		case kindGarden:
 			label = "landscape"
+			for _, code := range codes {
+				if !strings.HasPrefix(code, "GULS") {
+					label = "garden"
+					break
+				}
+			}
 		}
 
 		store.AccountsMu.Lock()
@@ -816,7 +845,20 @@ func handleShopBuy(kind byte) http.HandlerFunc {
 			}
 			acc.RoomItems, acc.NextRoomSeq = items, seq
 		case kindGarden:
-			acc.Landscapes = append(slices.Clone(acc.Landscapes), codes...)
+			var lands, decor []string
+			for _, code := range codes {
+				if strings.HasPrefix(code, "GULS") {
+					lands = append(lands, code)
+				} else {
+					decor = append(decor, code)
+				}
+			}
+			if len(lands) > 0 {
+				acc.Landscapes = append(slices.Clone(acc.Landscapes), lands...)
+			}
+			if len(decor) > 0 {
+				acc.GardenItems = append(slices.Clone(acc.GardenItems), decor...)
+			}
 		}
 		if err := store.SaveLocked(lines, acc); err != nil {
 			*acc = previous
@@ -1076,6 +1118,10 @@ func FallbackItemName(code string) string {
 			return name
 		}
 		label = "Pet"
+	case "GU":
+		if spec, _, ok := isGardenDecorCode(code); ok {
+			label = spec.Label
+		}
 	}
 	return label + " " + code[4:]
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"cherry/internal/assets"
@@ -37,7 +38,10 @@ func itemOwnedLocked(acc *store.Account, code string) bool {
 	case kindPet:
 		return slices.ContainsFunc(acc.Pets, func(p store.PetItem) bool { return p.Cd == code })
 	case kindGarden:
-		return slices.ContainsFunc(ownedLandscapesLocked(acc), func(l Landscape) bool { return l.Code == code })
+		if strings.HasPrefix(code, "GULS") {
+			return slices.ContainsFunc(ownedLandscapesLocked(acc), func(l Landscape) bool { return l.Code == code })
+		}
+		return ownedGardenDecorLocked(acc)[code]
 	}
 	return false
 }
@@ -134,7 +138,13 @@ func grantNewItemLocked(acc *store.Account, code string, gift bool) (bool, error
 			items[len(items)-1].Paid = giftPaid
 			acc.RoomItems = items
 		}
-	default:
+	case kindGarden:
+		if strings.HasPrefix(code, "GULS") {
+			acc.Landscapes = append(slices.Clone(acc.Landscapes), code)
+		} else {
+			acc.GardenItems = append(slices.Clone(acc.GardenItems), code)
+		}
+	case kindPet:
 		acc.Pets = append(slices.Clone(acc.Pets), room.NewPetLocked(acc, code))
 		if item, paired := MiniPetItem(code); paired && !ownedRoomItemSet(acc)[item] {
 			grantRoomItemsLocked(acc, []string{item})
@@ -178,7 +188,7 @@ func itemThumbRef(code string) (kind, id string, ok bool) {
 		return "", "", false
 	}
 	id = strconv.FormatInt(it.ID, 10)
-	for _, k := range []string{"custom", "dress", "interior", "tile", "pet"} {
+	for _, k := range []string{"custom", "dress", "interior", "tile", "pet", "garden"} {
 		if assets.Archive.Items().Has(k, it.ID) || assets.GeneratedItems().Has(k, it.ID) {
 			return k, id, true
 		}

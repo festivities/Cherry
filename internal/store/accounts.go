@@ -67,6 +67,8 @@ type StoredAccount struct {
 	Racing          *RacingRecord         `json:"racing,omitempty"`
 	GardenMap       string                `json:"gardenMap,omitempty"`
 	Landscapes      []string              `json:"landscapes,omitempty"`
+	GardenItems     []string              `json:"gardenItems,omitempty"`
+	GardenDecor     map[string]string     `json:"gardenDecor,omitempty"`
 	Pins            []string              `json:"pins,omitempty"`
 	FriendBookmarks []string              `json:"friendBookmarks,omitempty"`
 	Blocked         []string              `json:"blocked,omitempty"`
@@ -504,7 +506,7 @@ func StoredFrom(acc *Account) StoredAccount {
 		BossCoins: acc.BossCoins, BossTries: acc.BossTries, BossCaught: acc.BossCaught, BossBook: acc.BossBook,
 		Hearts: acc.Hearts, PaidPrices: acc.PaidPrices,
 		Smiles: acc.Smiles, GardenBag: acc.GardenBag, Gather: acc.Gather, Atelier: acc.Atelier,
-		Racing: acc.Racing, GardenMap: acc.GardenMap, Landscapes: acc.Landscapes, Pins: acc.Pins, FriendBookmarks: slices.Clone(acc.FriendBookmarks), Blocked: slices.Clone(acc.Blocked),
+		Racing: acc.Racing, GardenMap: acc.GardenMap, Landscapes: acc.Landscapes, GardenItems: slices.Clone(acc.GardenItems), GardenDecor: maps.Clone(acc.GardenDecor), Pins: acc.Pins, FriendBookmarks: slices.Clone(acc.FriendBookmarks), Blocked: slices.Clone(acc.Blocked),
 		DiaryProfile: acc.DiaryProfile, Wishes: acc.Wishes, Butlers: acc.Butlers,
 		Dyes: acc.Dyes, DyeColors: acc.DyeColors, LuckySpinDay: acc.LuckySpinDay, PopupDay: acc.PopupDay, AvatarCreated: acc.AvatarCreated,
 		BirthdayClaims: acc.BirthdayClaims,
@@ -537,7 +539,7 @@ func accountFromStored(saved StoredAccount) *Account {
 		BossCaught: saved.BossCaught, BossBook: saved.BossBook, Hearts: saved.Hearts, PaidPrices: saved.PaidPrices,
 		Smiles: max(saved.Smiles, 0), GardenBag: saved.GardenBag, Gather: saved.Gather,
 		Atelier: saved.Atelier,
-		Racing:  saved.Racing, GardenMap: saved.GardenMap, Landscapes: saved.Landscapes,
+		Racing:  saved.Racing, GardenMap: saved.GardenMap, Landscapes: saved.Landscapes, GardenItems: slices.Clone(saved.GardenItems), GardenDecor: maps.Clone(saved.GardenDecor),
 		Pins: saved.Pins, FriendBookmarks: slices.Clone(saved.FriendBookmarks), Blocked: slices.Clone(saved.Blocked), DiaryProfile: saved.DiaryProfile, Wishes: saved.Wishes, Butlers: saved.Butlers,
 		Dyes: saved.Dyes, DyeColors: saved.DyeColors, LuckySpinDay: saved.LuckySpinDay, PopupDay: saved.PopupDay, AvatarCreated: saved.AvatarCreated,
 		BirthdayClaims: saved.BirthdayClaims,

@@ -26,7 +26,7 @@ func questIDs(now time.Time) []int64 {
 // TestEventQuestWindows: event quests are listed and creditable only on their season's game dates
 // (the day starts at 06:00 JST). New Year (Jan 1-14) takes Jan 1-5 from Winter, as season.go does.
 func TestEventQuestWindows(t *testing.T) {
-	daily := []int64{9001, 9002, 9003, 9004, 9005}
+	daily := []int64{9001, 9002, 9003, 9004, 9005, 9006}
 	halloween := []int64{9101, 9102, 9103}
 	winter := []int64{9201, 9202, 9203}
 	newyear := []int64{9301, 9302, 9303}
@@ -62,11 +62,11 @@ func TestEventQuestWindows(t *testing.T) {
 func TestEventQuestForcedSeason(t *testing.T) {
 	now := jstAt(11, 12, 0) // the normal calendar by date
 	forceSeason(t, "halloween")
-	if got := questIDs(now); len(got) != 8 {
-		t.Fatalf("forced halloween catalog = %v, want the 5 daily rows and 3 event rows", got)
+	if got := questIDs(now); len(got) != 9 {
+		t.Fatalf("forced halloween catalog = %v, want the 6 daily rows and 3 event rows", got)
 	}
 	forceSeason(t, "")
-	if got := questIDs(jstAt(26, 12, 0)); len(got) != 5 {
+	if got := questIDs(jstAt(26, 12, 0)); len(got) != 6 {
 		t.Fatalf("forced normal calendar in halloween dates = %v, want the daily rows only", got)
 	}
 }

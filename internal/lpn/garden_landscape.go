@@ -7,15 +7,23 @@ import (
 	"cherry/internal/economy"
 )
 
-// Garden landscapes: the stock Garden skin editor lists the owner's landscapes (agent 10 idx 4 -> 5),
-// previews one (idx 6 -> 7) and saves the change (idx 5 -> 6). Field numbers and the flow:
-// %TEMP%\opencode\cherry\garden-tour-20261026\landscape-spec.md sections 2, 5 and 9. The change request
-// carries no item code, so the server applies the map of this connection's last successful preview. The
-// client leaves and re-enters the Garden after a change, and room enter then shows the new map.
-// Ownership and the map list are in economy/landscape.go.
+// Garden skin editor (Edit Garden): lists the owner's owned landscapes and Garden decor items
+// (agent 10 idx 4 -> 5), previews a landscape (idx 6 -> 7) and saves all changed items atomically
+// (idx 5 -> 6).
+//
+// Wire layout (static-verified in libgame.so 10.1):
+//   - NaGardenSkinEditCell::ChangeSelectItem(long long seq, unsigned int itemId, bool) (0x1fac6c4) is
+//     a static method; CButtonHandler (0x1fad110) passes MyGardenItem.seq in X0.
+//   - CheckChangedObject (0x1f7f2b4) -> SendSaveDataToServer (0x1fccb9c) -> ReqChangeMyGardenItem
+//     (0x1fcc8e0) sends f1 repeated ChangeSeqInfo {f1 beforeSeq, f2 afterSeq} containing the exact
+//     MyGardenItem.seq (= numeric item id) of every changed landscape and decor item.
+//   - MAP::GardenNpc f8 carries item_seq (= equipped item numeric id) so ChangeInteriorBySequence
+//     (0x1fac444) can swap each placed NPC live in the editor.
+//   - Ownership, starter items and persistence live in economy/landscape.go and economy/gardendecor.go.
 
-// gardenLandscape is one connection's editor state: the map its last successful preview named. A change
-// applies it and clears it, and a failed preview clears it too.
+// gardenLandscape is one connection's editor state: the map its last successful preview named (kept as
+// a fallback when a legacy save omits seqList). A change applies and clears it, and a failed preview
+// clears it too.
 type gardenLandscape struct {
 	stem string
 }
@@ -36,29 +44,29 @@ func gardenLandscapeReply(msgid uint16, viewer, owner uint64, data []byte, st *g
 	case 4:
 		return gardenLandscapeList(viewer, logger)
 	case 5:
-		return gardenLandscapeChange(viewer, owner, st, logger)
+		return gardenLandscapeChange(viewer, owner, data, st, logger)
 	default: // 6, the preview
 		return gardenLandscapePreview(viewer, data, st, logger)
 	}
 }
 
-// gardenLandscapeList is hc_my_garden_item_list_res: one MyGardenItem per landscape the viewer owns,
-// seq = the numeric item id and itemCode = the GULS code. The editor menu filters on the id alone.
+// gardenLandscapeList is hc_my_garden_item_list_res: one MyGardenItem per owned landscape and Garden
+// decor item, seq = numeric item id, itemCode = 9-char GU* code, using = true for the currently
+// equipped landscape and each NPC kind's equipped item.
 func gardenLandscapeList(viewer uint64, logger *log.Logger) gardenMsg {
 	aid := strconv.FormatUint(viewer, 10)
-	owned := economy.OwnedLandscapes(aid)
-	current := economy.GardenMap(aid)
+	owned := economy.OwnedGardenEditItems(aid)
 	body := pbVar(nil, 1, 0) // result
-	for _, l := range owned {
-		item := pbVar(nil, 1, uint64(l.ID))   // seq
-		item = pbLen(item, 2, []byte("LS"))   // categoryCode, a guess (landscape-spec section 8.6)
-		item = pbLen(item, 3, []byte(l.Code)) // itemCode
-		if l.Map == current {
-			item = pbVar(item, 4, 1) // using: the editor enables SAVE only when the in-use landscape changes
+	for _, it := range owned {
+		item := pbVar(nil, 1, uint64(it.ID)) // seq
+		item = pbLen(item, 2, []byte(it.Category))
+		item = pbLen(item, 3, []byte(it.Code)) // itemCode
+		if it.Using {
+			item = pbVar(item, 4, 1) // using: seeds the editor's before-snapshot and enables SAVE on change
 		}
 		body = pbLen(body, 2, item)
 	}
-	logger.Printf("GARDEN landscape list aid=%s items=%d result=0", aid, len(owned))
+	logger.Printf("GARDEN edit list aid=%s items=%d result=0", aid, len(owned))
 	return gardenMsg{5, body}
 }
 
@@ -77,28 +85,39 @@ func gardenLandscapePreview(viewer uint64, data []byte, st *gardenLandscape, log
 	logger.Printf("GARDEN landscape preview aid=%s item=%q map=%s result=0", aid, code, stem)
 	body := pbVar(nil, 1, 0)
 	body = pbLen(body, 2, []byte(stem))
-	return gardenMsg{7, pbLen(body, 3, gardenSpotList(stem))}
+	return gardenMsg{7, pbLen(body, 3, gardenSpotList(aid, stem))}
 }
 
-// gardenLandscapeChange is hc_change_garden_item_and_map_res: the previewed map becomes the viewer's
-// Garden map, saved at once. Without a preview, or in someone else's Garden, nothing changes.
-func gardenLandscapeChange(viewer, owner uint64, st *gardenLandscape, logger *log.Logger) gardenMsg {
+// gardenLandscapeChange is hc_change_garden_item_and_map_res: parses f1 repeated ChangeSeqInfo
+// ({f1 beforeSeq, f2 afterSeq}) and applies all changed landscapes and Garden decor items atomically
+// (falling back to the connection's last preview stem when seqList is empty).
+func gardenLandscapeChange(viewer, owner uint64, data []byte, st *gardenLandscape, logger *log.Logger) gardenMsg {
 	aid := strconv.FormatUint(viewer, 10)
 	stem := st.stem
 	st.stem = ""
-	if stem == "" || viewer != owner {
-		logger.Printf("GARDEN landscape change aid=%s owner=%d map=%q result=%d", aid, owner, stem, gatherRefused)
+	if viewer != owner {
+		logger.Printf("GARDEN edit change aid=%s owner=%d result=%d", aid, owner, gatherRefused)
 		return gardenMsg{6, pbVar(nil, 1, gatherRefused)}
 	}
-	if err := economy.SetGardenMap(aid, stem); err != nil {
-		logger.Printf("GARDEN landscape change aid=%s map=%s err=%v result=%d", aid, stem, err, gatherRefused)
+	var afterSeqs []int64
+	pbScan(data, func(f, _ uint64, d []byte) {
+		if f != 1 || d == nil {
+			return
+		}
+		if after, ok := protobufUintField(d, 2); ok && after > 0 && after <= (1<<63)-1 {
+			afterSeqs = append(afterSeqs, int64(after))
+		}
+	})
+	newStem, err := economy.ApplyGardenChanges(aid, afterSeqs, stem)
+	if err != nil {
+		logger.Printf("GARDEN edit change aid=%s changes=%d map=%q err=%v result=%d", aid, len(afterSeqs), stem, err, gatherRefused)
 		return gardenMsg{6, pbVar(nil, 1, gatherRefused)}
 	}
-	logger.Printf("GARDEN landscape change aid=%s map=%s result=0", aid, stem)
+	logger.Printf("GARDEN edit change aid=%s changes=%d map=%s result=0", aid, len(afterSeqs), newStem)
 	body := pbVar(nil, 1, 0)
-	body = pbLen(body, 2, gardenSpotList(stem)) // npc_info; the client ignores it after a save
-	body = pbLen(body, 3, []byte(stem))         // map_file_name; ignored too
-	return gardenMsg{6, pbVar(body, 4, 0)}      // client_map_revision: the client never reads it
+	body = pbLen(body, 2, gardenSpotList(aid, newStem))
+	body = pbLen(body, 3, []byte(newStem))
+	return gardenMsg{6, pbVar(body, 4, 0)}
 }
 
 // gardenLandscapeHandle answers one editor request on the relayed Garden tunnel.

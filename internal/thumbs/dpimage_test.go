@@ -120,6 +120,8 @@ func TestParseDpPath(t *testing.T) {
 		{"/arts_item_dress_1/dp.png/", "", "", false},
 		{"/arts_item_pet_326400017/dp.png", "pet", "326400017", true},
 		{"/img/read/arts_item_pet_326400017/dp.png", "pet", "326400017", true},
+		{"/arts_item_garden_428300005/dp.png", "garden", "428300005", true},
+		{"/img/read/arts_item_garden_429300021/dp.png", "garden", "429300021", true},
 		{"/arts_item_room_5/dp.png", "", "", false},
 		{"/arts_item_dress_1/dp.pngx", "", "", false},
 		{"/arts_item_../etc/dp.png", "", "", false},

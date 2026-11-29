@@ -16,6 +16,9 @@ const roomLetters = "TA CH CL DR BE KI TB BA EL PR BG WA TI WD TD DO WI GO PL FD
 // 2339/2357/2358 folders; dressup.go maps FACE=39, EAR=57, TAIL=58 for animals).
 var clothLetters = map[int64]string{38: "HE", 39: "FA", 40: "EB", 41: "EY", 42: "NO", 43: "MO", 44: "HA", 50: "TO", 51: "ON", 52: "PA", 53: "SH", 54: "AH", 55: "AE", 56: "FE", 57: "EA", 58: "TL"}
 
+// gardenLetters are the Garden categories, catIdx 82..99 in order (client table qword_3D01050, filled by sub_15F6D00).
+const gardenLetters = "EF HO LS BH GH MB CI FC SS EV FS BP ET OR BL ES SO MG"
+
 // Code is the item code of numeric id n; ok is false for an id no category explains.
 func Code(n int64) (string, bool) {
 	attr, typ, cat, base := n/1e8, n/1e7%10, n/1e5%100, n%1e5
@@ -35,8 +38,8 @@ func Code(n int64) (string, bool) {
 			letters = "PE"
 		}
 	case 4:
-		if cat == 84 {
-			letters = "LS" // Garden landscapes (economy/landscape.go)
+		if f := strings.Fields(gardenLetters); cat >= 82 && int(cat-82) < len(f) {
+			letters = f[cat-82]
 		}
 	}
 	if letters == "" {
@@ -90,7 +93,11 @@ func category(attr int, letters string) (int64, bool) {
 	case 3:
 		return 64, letters == "PE"
 	case 4:
-		return 84, letters == "LS"
+		for i, f := range strings.Fields(gardenLetters) {
+			if f == letters {
+				return int64(i + 82), true
+			}
+		}
 	}
 	return 0, false
 }

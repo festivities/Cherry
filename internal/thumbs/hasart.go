@@ -49,6 +49,8 @@ func dpHasArt(ix *assets.ItemIndex, kind string, n int64) bool {
 		return wearableArt(ix, kind, n)
 	case "interior", "tile":
 		return roomHasArt(ix, kind, n)
+	case "garden":
+		return gardenHasArt(ix, n)
 	}
 	if ix.HasFile(kind, n, "dp.png") {
 		return true
@@ -92,6 +94,28 @@ func roomHasArt(ix *assets.ItemIndex, kind string, n int64) bool {
 		}
 	}
 	return false
+}
+
+// gardenHasArt reports whether a Garden item folder has the files the client draws (or plays) from:
+// Weather (82) accepts clear-sky dp.png or layer sprites; Landscape (84) needs dp.png; Mood (93)
+// accepts default dp.png or pattern_1.png; Music Player (99) needs BGM.ogg and layer sprites; all
+// other Garden NPC items need 1409_iteminfo.artsitem and a layer sprite (*_l0_a00.png).
+func gardenHasArt(ix *assets.ItemIndex, n int64) bool {
+	if !ix.HasFile("garden", n, "1409_iteminfo.artsitem") {
+		return false
+	}
+	switch (n % 1e7) / 1e5 {
+	case 82:
+		return ix.HasFile("garden", n, "dp.png") || roomHasArt(ix, "garden", n)
+	case 84:
+		return ix.HasFile("garden", n, "dp.png")
+	case 93:
+		return ix.HasFile("garden", n, "dp.png") || ix.HasFile("garden", n, "pattern_1.png")
+	case 99:
+		return ix.HasFile("garden", n, "BGM.ogg") && roomHasArt(ix, "garden", n)
+	default:
+		return roomHasArt(ix, "garden", n)
+	}
 }
 
 func fileExists(path string) bool {

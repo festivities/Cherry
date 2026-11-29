@@ -45,7 +45,7 @@ func questGems(t *testing.T, aid string) int64 {
 	return acc.Gems
 }
 
-func TestQuestCatalogTotalsOneHundredFifty(t *testing.T) {
+func TestQuestCatalogTotals(t *testing.T) {
 	now := jstAt(11, 12, 0) // no season: the daily rows only
 	total := int64(0)
 	for _, def := range QuestCatalog(now) {
@@ -53,13 +53,13 @@ func TestQuestCatalogTotalsOneHundredFifty(t *testing.T) {
 			total += def.Gems
 		}
 	}
-	if total != 150 || len(QuestCatalog(now)) != 5 {
-		t.Fatalf("catalog = %d quests / %d Gems, want 5 / 150 credited here", len(QuestCatalog(now)), total)
+	if total != 5150 || len(QuestCatalog(now)) != 6 {
+		t.Fatalf("catalog = %d quests / %d Gems, want 6 / 5150 credited here", len(QuestCatalog(now)), total)
 	}
 }
 
 // TestQuestProgressCompletesEachTriggerOnce: each trigger completes its quest once a day,
-// credits its Gems once, and the day's total is 150.
+// credits its Gems once, and the day's total is 5150 (incl. 9006 Leave Footprints! 5000 Gems).
 func TestQuestProgressCompletesEachTriggerOnce(t *testing.T) {
 	questAccount(t, "9701")
 	now := jstAt(11, 12, 0)
@@ -75,8 +75,8 @@ func TestQuestProgressCompletesEachTriggerOnce(t *testing.T) {
 			t.Fatalf("repeat completion of %d reported", def.ID)
 		}
 	}
-	if completed != 4 {
-		t.Fatalf("completions = %d, want 4", completed)
+	if completed != 5 {
+		t.Fatalf("completions = %d, want 5", completed)
 	}
 	if _, done := MarkQuest("9701", "unknown-key", now); done { // unknown key changes nothing
 		t.Fatal("unknown key completed a quest")
@@ -85,11 +85,11 @@ func TestQuestProgressCompletesEachTriggerOnce(t *testing.T) {
 		t.Fatal("unknown aid completed a quest")
 	}
 	rec := QuestProgress("9701", now)
-	if !slices.Equal(rec.Done, []int64{9001, 9002, 9003, 9004}) {
+	if !slices.Equal(rec.Done, []int64{9001, 9002, 9003, 9004, 9006}) {
 		t.Fatalf("progress done = %v", rec.Done)
 	}
-	if got := questGems(t, "9701"); got != 150 {
-		t.Fatalf("gems after all triggers = %d, want 150", got)
+	if got := questGems(t, "9701"); got != 5150 {
+		t.Fatalf("gems after all triggers = %d, want 5150", got)
 	}
 	if got := QuestProgress("9999", now); len(got.Done) != 0 {
 		t.Fatalf("unknown aid progress = %v", got.Done)

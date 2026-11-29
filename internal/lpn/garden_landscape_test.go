@@ -25,25 +25,26 @@ func landscapeCode(code string) []byte {
 	return pbLen(nil, 1, []byte(code))
 }
 
-// TestGardenLandscapeList: the list holds one MyGardenItem per owned landscape: the default map's and the
-// bought ones. seq is the numeric item id and itemCode the GULS code.
+// TestGardenLandscapeList: the list holds one MyGardenItem per owned landscape (default + bought)
+// plus all 15 starter Garden decor items (and any bought decor). seq is the numeric item id and
+// itemCode the GU* code.
 func TestGardenLandscapeList(t *testing.T) {
 	landscapeAccount(t, "9701", nil)
 	logger := quietLogger()
 	msg := gardenLandscapeReply(4, 9701, 9701, nil, &gardenLandscape{}, logger)
 	list := pbFieldsOf(t, msg.body)
-	if msg.id != 5 || list.vars[1] != 0 || len(list.msgs[2]) != 1 {
-		t.Fatalf("list = id %d vars %v items %d, want one item", msg.id, list.vars, len(list.msgs[2]))
+	if msg.id != 5 || list.vars[1] != 0 || len(list.msgs[2]) != 16 {
+		t.Fatalf("list = id %d vars %v items %d, want 16 (1 default landscape + 15 starter decor)", msg.id, list.vars, len(list.msgs[2]))
 	}
 	item := pbFieldsOf(t, list.msgs[2][0])
-	if item.vars[1] != 428400003 || string(item.msgs[3][0]) != "GULS00003" {
+	if item.vars[1] != 428400003 || string(item.msgs[3][0]) != "GULS00003" || item.vars[4] != 1 {
 		t.Fatalf("default item = %v %q", item.vars, item.msgs[3])
 	}
 
 	landscapeAccount(t, "9702", []string{"GULS0255R"})
 	list = pbFieldsOf(t, gardenLandscapeReply(4, 9702, 9702, nil, &gardenLandscape{}, logger).body)
-	if len(list.msgs[2]) != 2 {
-		t.Fatalf("items with a bought landscape = %d, want 2", len(list.msgs[2]))
+	if len(list.msgs[2]) != 17 {
+		t.Fatalf("items with a bought landscape = %d, want 17", len(list.msgs[2]))
 	}
 	bought := pbFieldsOf(t, list.msgs[2][1])
 	if bought.vars[1] != 428499999 || string(bought.msgs[3][0]) != "GULS0255R" {
@@ -118,6 +119,71 @@ func TestGardenLandscapeMessages(t *testing.T) {
 		want := msgid == 4 || msgid == 5 || msgid == 6
 		if got := gardenLandscapeMsg(msgid); got != want {
 			t.Errorf("gardenLandscapeMsg(%d) = %v", msgid, got)
+		}
+	}
+}
+
+// TestGardenEditDecorSeqListSave verifies the full Edit Garden flow: ch 5 seqList carries
+// ChangeSeqInfo {beforeSeq, afterSeq} for decor + landscape changes, applies them atomically,
+// returns the updated NPC list with f8 item_seq matching MyGardenItem.seq, and refuses unowned items.
+func TestGardenEditDecorSeqListSave(t *testing.T) {
+	testutil.InstallAccounts(t, map[string]*store.Account{
+		"ed-9711": {
+			AccessToken: "ed-9711", SessionKey: "sk", Aid: "9711", Name: "Owner",
+			Landscapes:  []string{"GULS0255R"},
+			GardenItems: []string{"GUHO0000A", "GUMG0000A", "GUEF0000B", "GUBP0000L"},
+		},
+	})
+	testutil.SetLab(t, "9711", false)
+	testutil.UseDatabase(t)
+	store.AccountsMu.Lock()
+	store.NextAvatarID = 9999
+	store.AccountsMu.Unlock()
+
+	logger := quietLogger()
+	seqPair := func(before, after uint64) []byte {
+		return pbLen(nil, 1, pbVar(pbVar(nil, 1, before), 2, after))
+	}
+	// Unowned decor item in seqList is refused.
+	badReq := append(seqPair(428300005, 428300010), seqPair(429900004, 429900099)...)
+	if msg := gardenLandscapeReply(5, 9711, 9711, badReq, &gardenLandscape{}, logger); pbFieldsOf(t, msg.body).vars[1] != gatherRefused {
+		t.Fatal("unowned decor item in seqList was accepted")
+	}
+
+	// Valid multi-item save: House, Gramophone, Weather, Mood, and Landscape together.
+	var req []byte
+	req = append(req, seqPair(428300005, 428300010)...) // GUHO0000A
+	req = append(req, seqPair(429900004, 429900010)...) // GUMG0000A
+	req = append(req, seqPair(428200004, 428200011)...) // GUEF0000B
+	req = append(req, seqPair(429300005, 429300021)...) // GUBP0000L
+	req = append(req, seqPair(428400003, 428499999)...) // GULS0255R -> 1908231804
+
+	res := pbFieldsOf(t, gardenLandscapeReply(5, 9711, 9711, req, &gardenLandscape{}, logger).body)
+	if res.vars[1] != 0 || string(res.msgs[3][0]) != "1908231804" {
+		t.Fatalf("save reply = %v map %q", res.vars, res.msgs[3])
+	}
+	// Verify returned NPC list (and what a visitor gets on room enter) carries the equipped codes and f8 item_seq.
+	gotHost := map[uint64]string{}
+	gotSeq := map[uint64]uint64{}
+	for _, enum := range pbFieldsOf(t, gardenSpotList("9711", "1908231804")).msgs[1] {
+		npc := pbFieldsOf(t, pbFieldsOf(t, enum).msgs[3][0])
+		app := pbFieldsOf(t, npc.msgs[2][0])
+		idx := pbFieldsOf(t, app.msgs[1][0]).vars[1]
+		gotHost[idx] = string(app.msgs[5][0])
+		gotSeq[idx] = npc.vars[8]
+	}
+	want := map[uint64]struct {
+		code string
+		seq  uint64
+	}{
+		0x3020001: {"GUHO0000A", 428300010},
+		0x3020010: {"GUMG0000A", 429900010},
+		0x3020011: {"GUEF0000B", 428200011},
+		0x3020012: {"GUBP0000L", 429300021},
+	}
+	for idx, w := range want {
+		if gotHost[idx] != w.code || gotSeq[idx] != w.seq {
+			t.Errorf("npc %#x = (%q, seq %d), want (%q, seq %d)", idx, gotHost[idx], gotSeq[idx], w.code, w.seq)
 		}
 	}
 }

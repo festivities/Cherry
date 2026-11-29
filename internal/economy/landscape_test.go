@@ -115,7 +115,7 @@ func landscapeRows(t *testing.T, rec *httptest.ResponseRecorder) map[string]map[
 	}
 	rows := map[string]map[string]any{}
 	for _, row := range out.Result.Items {
-		if code, _ := row["itemCode"].(string); strings.HasPrefix(code, "GU") {
+		if code, _ := row["itemCode"].(string); strings.HasPrefix(code, "GULS") {
 			rows[code] = row
 		}
 	}

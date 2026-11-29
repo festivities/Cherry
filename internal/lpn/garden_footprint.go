@@ -50,18 +50,6 @@ const (
 	footprintRefusedResult = 1      // any other non-zero result just closes the client's indicator [I]
 )
 
-// gardenDecor are the Garden's fixed NPCs besides the gathering spots, the same on every map. The host items are the
-// starter set (the only house, mailbox, Warp Stone and footprint items in the oldest backup, lpbackup; originals). The
-// tiles are Cherry's pick: ground that is free on all maps of gardens.json (no object, walkability grid 0, one tile of
-// margin, off the spawns and the spots), right of the spawn, the pad beside the mailbox. hostIdx stays 0: PlacedInterior
-// replaces the link key (garden_gather.go).
-var gardenDecor = []gardenSpot{
-	{serial: 104, npcIndex: 0x3020001, host: "GUHO00005", x: 44, y: 41}, // house, 8x8
-	{serial: 105, npcIndex: 0x3020002, host: "GUMB00001", x: 40, y: 37}, // mailbox, 2x2
-	{serial: 106, npcIndex: 0x302000A, host: "GUFS00002", x: 37, y: 37}, // footprint pad, 2x2
-	{serial: 107, npcIndex: 0x3020003, host: "GUSS00002", x: 43, y: 37}, // Warp Stone, 2x2
-}
-
 // footprintIconInfo is the pad's FootprintIconInfo for viewer in owner's Garden at now. A visitor sees the bubble until
 // leaving today's footprint; the owner sees it while there are unseen footprints, with the newest unseen visitor's picture.
 func footprintIconInfo(owner, viewer uint64, now time.Time) []byte {

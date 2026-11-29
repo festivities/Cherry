@@ -191,7 +191,7 @@ func loadItemCatalog() *itemCatalogSnapshot {
 		})
 	}
 
-	// 5. Garden landscapes
+	// 5. Garden landscapes and Garden decor items
 	for _, it := range cat.landscape {
 		add(CatalogItem{
 			Code:          it.Code,
@@ -200,6 +200,21 @@ func loadItemCatalog() *itemCatalogSnapshot {
 			Category:      "LS",
 			CategoryLabel: "Garden Landscape",
 			DefaultName:   FallbackItemName(it.Code),
+		})
+	}
+	for _, it := range cat.gardenDecor {
+		spec, _, ok := isGardenDecorCode(it.Code)
+		if !ok {
+			continue
+		}
+		add(CatalogItem{
+			Code:          it.Code,
+			ID:            it.ID,
+			Group:         "garden",
+			Category:      spec.Category,
+			CategoryLabel: spec.Label,
+			DefaultName:   FallbackItemName(it.Code),
+			Animated:      it.Animated,
 		})
 	}
 
@@ -360,9 +375,9 @@ func ServeItemPreview(w http.ResponseWriter, code string) bool {
 		return false
 	}
 
-	// 3. Original items (custom, dress, interior, tile, pet) — authentic dp.png or rendered composite
+	// 3. Original items (custom, dress, interior, tile, pet, garden) — authentic dp.png or rendered composite
 	if orig := assets.Archive.Items(); orig != nil {
-		for _, kind := range []string{"custom", "dress", "interior", "tile", "pet"} {
+		for _, kind := range []string{"custom", "dress", "interior", "tile", "pet", "garden"} {
 			if orig.Has(kind, id) {
 				w.Header().Set("Cache-Control", "private, max-age=3600")
 				thumbs.ServeDpPNG(w, kind, idText)
