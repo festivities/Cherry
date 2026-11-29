@@ -36,6 +36,9 @@ func TestGardenFootprintReply(t *testing.T) {
 		t.Fatalf("visitor bubble before = %v %v", icon.vars, icon.msgs)
 	}
 
+	if v := pbFieldsOf(t, footprintIconInfo(1145205883351836906, 9742, now)).vars[1]; v != 0 {
+		t.Fatalf("bubble in a Garden with no avatar = %d, want hidden", v)
+	}
 	if body, left := gardenFootprintReply(9742, 9741, pbVar(nil, 1, 9999), now, quietLogger()); left || pbFieldsOf(t, body).vars[1] != footprintRefusedResult {
 		t.Fatalf("other Garden = %v %v", pbFieldsOf(t, body).vars, left)
 	}

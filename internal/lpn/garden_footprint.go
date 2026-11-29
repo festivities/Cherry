@@ -69,6 +69,8 @@ func footprintIconInfo(owner, viewer uint64, now time.Time) []byte {
 	view, count := !stamped, 0
 	if viewer == owner {
 		view, count = unseen > 0, unseen
+	} else if !gardenOwnerExists(owner) {
+		view = false // a Garden with no avatar behind it (seen live: aid 1145205883351836906) takes no footprints
 	}
 	b := pbVar(nil, 1, squareBool(view))
 	b = pbVar(b, 2, uint64(count))
