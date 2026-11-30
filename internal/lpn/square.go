@@ -1085,12 +1085,17 @@ func playerProfileInfo(aid uint64) []byte {
 		name, picture, bg = acc.Name, acc.ProfileImage.Image, acc.ProfileImage.Bg
 	}
 	entry := pbLen(pbVar(nil, 1, aid), 2, []byte(name))
+	if bg == "" {
+		bg = store.DefaultProfileBg // the profile reply's fallback (internal/web/social.go)
+	}
 	if picture != "" { // profile (4) and obs (6) go together: a profile alone takes the client's direct-URL branch
-		if bg == "" {
-			bg = "profilebg/12.jpg" // the profile reply's fallback (internal/web/social.go)
-		}
 		entry = pbLen(entry, 4, []byte(picture))
-		entry = pbLen(entry, 5, []byte(bg))
+	}
+	// The background goes to everyone (owner 2026-11-30): the Square list slot (NaWorldUserListPopupCell::SetAvatarData)
+	// stacks the picture over the background over a plain layout colour layer (World_friends_list_cell.plist: cyan,
+	// white, purple per column), and both images start transparent, so a player with neither showed a solid colour square.
+	entry = pbLen(entry, 5, []byte(bg))
+	if picture != "" {
 		entry = pbLen(entry, 6, []byte(picture))
 	}
 	return entry

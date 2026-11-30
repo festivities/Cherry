@@ -28,8 +28,9 @@ func squarePlayerEntry(t *testing.T, d []byte) (aid uint64, fields map[uint64]st
 }
 
 // TestSquarePlayerListPictures: rc_current_player_list_res (msg 24) gives each player's picture as obs (6), with profile (4)
-// the same path and profileBackground (5) the stored background or profilebg/12.jpg. A player without a picture gets none
-// of fields 4 to 6. Fields 1 (aid) and 2 (name) are unchanged.
+// the same path and profileBackground (5) the stored background or profilebg/12.jpg. A player without a picture gets the
+// background alone (5, so the client draws it instead of the bare colour layer), never 4 or 6. Fields 1 (aid) and 2
+// (name) are unchanged.
 func TestSquarePlayerListPictures(t *testing.T) {
 	testutil.InstallAccounts(t, withLoginAccounts(map[string]*store.Account{
 		"sqpic-7101": {AccessToken: "sqpic-7101", SessionKey: testSessionKey, Aid: "7101", Name: "Pic",
@@ -60,7 +61,7 @@ func TestSquarePlayerListPictures(t *testing.T) {
 	type expect struct{ name, picture, bg string }
 	want := map[uint64]expect{
 		7101: {"Pic", "/lineplay/pr/7101_1700000001", "profilebg/3.jpg"},
-		7102: {"Plain", "", ""},
+		7102: {"Plain", "", "profilebg/12.jpg"},                            // no picture: the background alone
 		7103: {"NoBg", "/lineplay/pr/7103_1700000002", "profilebg/12.jpg"}, // no stored background: the fallback
 	}
 	var order []uint64
@@ -74,9 +75,9 @@ func TestSquarePlayerListPictures(t *testing.T) {
 			t.Fatalf("unexpected entry aid=%d", aid)
 		}
 		order = append(order, aid)
-		wantFields := map[uint64]string{2: exp.name}
+		wantFields := map[uint64]string{2: exp.name, 5: exp.bg}
 		if exp.picture != "" {
-			wantFields[4], wantFields[5], wantFields[6] = exp.picture, exp.bg, exp.picture
+			wantFields[4], wantFields[6] = exp.picture, exp.picture
 		}
 		if !reflect.DeepEqual(fields, wantFields) {
 			t.Fatalf("aid %d fields = %v, want %v", aid, fields, wantFields)
