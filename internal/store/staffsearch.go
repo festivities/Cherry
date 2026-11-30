@@ -18,17 +18,12 @@ func SearchPlayers(q string, limit int) (rows []Player, more bool) {
 	}
 	id, _ := strconv.ParseInt(strings.TrimPrefix(q, "#"), 10, 64) // "#12" is the row id the player page shows
 	needle := strings.ToLower(q)
-	codeAid, hasCode := IDForAvatarCode(q)
-	codeNorm := ""
-	if hasCode {
-		codeNorm = NormalizeAvatarCode(q)
-	}
+	codeAid, _ := IDForAvatarCode(q) // "" when q is no Avatar Code; the code <-> id mapping is a bijection
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
 	rows = []Player{}
 	for _, acc := range accountList {
-		codeMatch := hasCode && (acc.Aid == codeAid || (acc.Aid != "0" && NormalizeAvatarCode(AvatarCodeForID(acc.Aid)) == codeNorm))
-		match := (id > 0 && accountRows[acc].id == id) || acc.Aid == q || codeMatch ||
+		match := (id > 0 && accountRows[acc].id == id) || acc.Aid == q || (codeAid != "" && acc.Aid == codeAid) ||
 			strings.Contains(strings.ToLower(acc.Identity), needle) || strings.Contains(strings.ToLower(acc.Name), needle)
 		if !match {
 			continue

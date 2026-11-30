@@ -144,16 +144,12 @@ func FindPlayers(q string) (rows []Player, more bool) {
 		return nil, false
 	}
 	needle := strings.ToLower(q)
-	codeAid, hasCode := IDForAvatarCode(q)
-	codeNorm := ""
-	if hasCode {
-		codeNorm = NormalizeAvatarCode(q)
-	}
+	codeAid, _ := IDForAvatarCode(q) // "" when q is no Avatar Code; the code <-> id mapping is a bijection
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
 	rows = []Player{}
 	for _, acc := range accountList {
-		codeMatch := hasCode && (acc.Aid == codeAid || (acc.Aid != "0" && NormalizeAvatarCode(AvatarCodeForID(acc.Aid)) == codeNorm))
+		codeMatch := codeAid != "" && acc.Aid == codeAid
 		if acc.Aid != q && !codeMatch && acc.Identity != q && !strings.Contains(strings.ToLower(acc.Name), needle) {
 			continue
 		}
