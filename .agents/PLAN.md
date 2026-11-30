@@ -30,7 +30,8 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-11
 1. Since 02:18: `/v4/brand/list`, `/v4/avatar/gmAvatarList`, `/v4/sync/friends/*`, `/v4/buddy/list/type/0` all 200; `status=5`/429/frame limits stay 0; any `ROOMPARTY kick role=` lines and matching `room-kick` audit rows if staff or the owner use the kick.
 2. Suggested cost: `duration=` of `sync/friends` requests stays in the low milliseconds (60 s snapshot rebuild + per-request 2-hop walk at ~4 requests/s); Cherry's CPU unchanged.
 3. `player_ips` flush volume (every connection now marks the account pending; one small row per connected account per 5 min).
-4. After the first picker save in production: one `cherry: pet items:` line with the moved count, a `pet-items-sync` audit row, no warning in the picker.
+4. **`official.json` v2** was published by the owner at 02:30 with a homepage for aid 10; `/v4/brand/list` serves it (`homepageUrl` set, `hasDiary` true). The owner does not see the homepage button on their own profile: expected [I] — `NaProfilePopup::SetBottomButton` 0x2286da8 adds buttons 85/113 only in popup mode 2 (`this+1328`; mode 0 has the own-profile set 124/116/85/163); what sets the mode is untraced. Confirm by opening the owner's profile from ANOTHER account after its next login or My Friends visit.
+5. After the first picker save in production: one `cherry: pet items:` line with the moved count, a `pet-items-sync` audit row, no warning in the picker.
 
 **Open backlog (ask the owner what comes next):**
 1. **Owner decision — Suggested order:** the client labels the list "Brand-new avatars", so the original list was new players; Cherry puts friends of friends first. Keep, or put new accounts first (needs a `friends.json` switch). The `mutual_text` intro is not drawn by the cell: keep (harmless) or remove.
