@@ -468,7 +468,10 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 					return
 				}
 			}
-			if agent == 10 && gardenQuestMsg(msgid) && gardenRelayStarted && length >= 12 && bytes.Equal(frame[2:10], gardenRoomTunnel[:]) {
+			// The QUEST panel works from a Square too, after only the room enter: a Square resume (131074) reconnects the
+			// Garden agent with login + room enter and goes back to the Square with no relay start, and a quest list left
+			// unanswered there spun forever (production 2026-11-30). The replies are the player's own quest rows.
+			if agent == 10 && gardenQuestMsg(msgid) && gardenRoomEntered && length >= 12 && bytes.Equal(frame[2:10], gardenRoomTunnel[:]) {
 				if err := gardenQuestHandle(conn, frame, msgid, gardenLoginAid, logger); err != nil {
 					logger.Printf("OBS %s garden-quest remote=%s err=%v", addr, remote, err)
 					return

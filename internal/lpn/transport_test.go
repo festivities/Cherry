@@ -390,6 +390,15 @@ func TestGatewayObserverBannerHello(t *testing.T) {
 	if n, k := binary.Uvarint(npcInfo[min(1, len(npcInfo)):]); len(npcInfo) < 2 || npcInfo[0] != 0x12 || k <= 0 || 1+k+int(n) != len(npcInfo) {
 		t.Fatalf("garden room npc_info = %x", npcInfo)
 	}
+	// After the room enter and before any relay start (a Square resume never sends one) the QUEST panel is answered.
+	if _, err := client.Write(questListReq); err != nil {
+		t.Fatalf("pre-relay garden quest-list request write: %v", err)
+	}
+	preRelayHead := readFullDeadline(t, client, 4)
+	preRelayQuest := append(preRelayHead, readFullDeadline(t, client, int(binary.BigEndian.Uint32(preRelayHead)))...)
+	if len(preRelayQuest) < 18 || !bytes.Equal(preRelayQuest[14:18], []byte{0, 21, 0x08, 0}) {
+		t.Fatalf("pre-relay garden quest-list reply = %x", preRelayQuest)
+	}
 	otherTunnelRelay := append([]byte(nil), relayReq...)
 	otherTunnelRelay[6]++
 	if _, err := client.Write(otherTunnelRelay); err != nil {

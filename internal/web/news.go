@@ -352,55 +352,33 @@ func handleNewsList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var actors newsActorResolver
-	type newsStreamEntry struct {
-		regMs int64
-		seq   uint64
-		env   newsEnvelope
-	}
 	alertList := make([]newsEnvelope, 0, len(rawAlerts))
-	stream := make([]newsStreamEntry, 0, len(rawAlerts)+len(friendPosts))
 	newAlertCount := 0
+	hearted := map[string]bool{} // senders whose newest HEART_RECEIVE alert already carries the Heart button
 
+	// Alerts go to the Bell list only. ResNewsPlayWithTimeStamp (0x1be8478) keeps a newsList entry only when its type is
+	// BANNERS or DIARY_WRITE_SAVE, so a HEART_RECEIVE (or any other alert) in the feed is dropped and its Heart button
+	// never shows: the Bell row is the only one the button can be on. The client disables just the tapped row
+	// (CNaNewsAvatarCell::CButtonHandler), so each sender gets one button, on its newest alert (rawAlerts is newest
+	// first); repeats would only be refused by the per-target cooldown (economy.HeartSend) while looking sent.
 	for _, alert := range rawAlerts {
 		if alert.Type == "FRIEND_RECEIVE" && !pendingFrom[alert.Actor] {
 			continue
 		}
 		actor := actors.resolve(alert.Actor, alert.ActorName)
 		env := buildAlertEnvelope(viewer.Aid, alert, actor, mailBySeq, r.Host)
+		if env.HeartReceivable {
+			env.HeartReceivable = !hearted[alert.Actor]
+			hearted[alert.Actor] = true
+		}
 		alertList = append(alertList, env)
 		if alert.At > alertReadAt {
 			newAlertCount++
 		}
-		if !strings.HasPrefix(alert.Type, "CIRCLE_") {
-			snSeq, _ := strconv.ParseUint(alert.Sn, 10, 64)
-			stream = append(stream, newsStreamEntry{regMs: alert.At, seq: snSeq, env: env})
-		}
 	}
-
-	for i, post := range friendPosts {
-		actor := actors.resolve(post.AvatarID, post.Nickname)
-		env := buildDiaryNewsEnvelope(post, actor, scrapOrigs[i])
-		regMs, _ := strconv.ParseInt(post.RegDate, 10, 64)
-		snSeq, _ := strconv.ParseUint(env.NotiSn, 10, 64)
-		stream = append(stream, newsStreamEntry{regMs: regMs, seq: snSeq, env: env})
-	}
-	sort.Slice(stream, func(i, j int) bool {
-		if stream[i].regMs != stream[j].regMs {
-			return stream[i].regMs > stream[j].regMs
-		}
-		return stream[i].seq > stream[j].seq
-	})
-	if len(stream) > maxNewsStreamItems {
-		stream = stream[:maxNewsStreamItems]
-	}
-	streamEnvs := make([]*newsEnvelope, len(stream))
-	for i := range stream {
-		streamEnvs[i] = &stream[i].env
-	}
-	oneHeartButtonPerSender(alertList, streamEnvs)
 
 	banners := economy.ActiveNewsBanners(now)
-	newsList := make([]newsEnvelope, 0, len(banners)+len(recPosts)+len(stream))
+	newsList := make([]newsEnvelope, 0, len(banners)+len(recPosts)+len(friendPosts))
 	for _, b := range banners {
 		flag := "NEW"
 		if readBannerSet[b.BannerID] {
@@ -465,8 +443,8 @@ func handleNewsList(w http.ResponseWriter, r *http.Request) {
 			Data:    string(raw),
 		})
 	}
-	for _, item := range stream {
-		newsList = append(newsList, item.env)
+	for i, post := range friendPosts { // newest first (collectSocialNews), at most maxNewsStreamItems
+		newsList = append(newsList, buildDiaryNewsEnvelope(post, actors.resolve(post.AvatarID, post.Nickname), scrapOrigs[i]))
 	}
 
 	httpx.WriteObj(w, map[string]any{
@@ -476,44 +454,6 @@ func handleNewsList(w http.ResponseWriter, r *http.Request) {
 			"newAlertCount": newAlertCount,
 		},
 	})
-}
-
-// oneHeartButtonPerSender leaves heartReceivable (the HEART_RECEIVE row's Heart button) on one row per sender: the newest
-// alert from that sender, in the News feed when the feed holds it, else in the Bell list. The News heart is a TLUP event
-// (NaQuestManager::ReqSendHeart 0x22b32ac) with no reply the screen reads, and the client disables only the tapped row, so
-// every alert of the same sender and the second copy of the alert in the other list kept a live button: players tapped them
-// all and saw each heart go out, though the server's per-target cooldown counted only the first (economy.HeartSend).
-// alerts is newest first; feed points at the feed rows.
-func oneHeartButtonPerSender(alerts []newsEnvelope, feed []*newsEnvelope) {
-	inFeed := map[string]*newsEnvelope{}
-	for _, e := range feed {
-		if e.Type == "HEART_RECEIVE" {
-			inFeed[e.NotiSn] = e
-		}
-	}
-	given := map[string]bool{}
-	for i := range alerts {
-		a := &alerts[i]
-		if a.Type != "HEART_RECEIVE" || !a.HeartReceivable {
-			continue
-		}
-		var d struct {
-			AvatarID string `json:"avatarId"`
-		}
-		_ = json.Unmarshal([]byte(a.Data), &d)
-		f := inFeed[a.NotiSn]
-		if given[d.AvatarID] {
-			a.HeartReceivable = false
-			if f != nil {
-				f.HeartReceivable = false
-			}
-			continue
-		}
-		given[d.AvatarID] = true
-		if f != nil {
-			a.HeartReceivable = false // the feed row keeps the button
-		}
-	}
 }
 
 func handleNewsBannerView(w http.ResponseWriter, r *http.Request) {

@@ -354,14 +354,8 @@ func TestNewsAllAlertTypesDiaryFriendsBadgesAndPersistence(t *testing.T) {
 		dataMap := parseEnvelopeData(t, a)
 		switch a.Type {
 		case "HEART_RECEIVE":
-			buttons := 0 // one live Heart button for the alert, in the feed or the Bell list (oneHeartButtonPerSender)
-			for _, e := range append(append([]newsListEnvelope{}, aliceList.Result.NewsList...), aliceList.Result.AlertList...) {
-				if e.Type == "HEART_RECEIVE" && e.HeartReceivable {
-					buttons++
-				}
-			}
-			if buttons != 1 {
-				t.Fatalf("HEART_RECEIVE heart buttons = %d, want 1", buttons)
+			if !a.HeartReceivable { // the Bell row is the only one the client draws a Heart button on
+				t.Fatalf("HEART_RECEIVE alert has no Heart button: %+v", a)
 			}
 			if dataMap["avatarProfile"] != "lineplay/pr/9102_1" || dataMap["obsProfileImagePath"] != "/lineplay/pr/9102_1" || dataMap["avatarBg"] != "profilebg/12.jpg" {
 				t.Fatalf("HEART_RECEIVE actor profile = %+v", dataMap)
@@ -392,8 +386,8 @@ func TestNewsAllAlertTypesDiaryFriendsBadgesAndPersistence(t *testing.T) {
 	seenDiaryIDs := map[string]bool{}
 	var recFound bool
 	for _, n := range aliceList.Result.NewsList {
-		if strings.HasPrefix(n.Type, "CIRCLE_") {
-			t.Fatalf("CIRCLE_* must never appear in newsList: %+v", n)
+		if n.Type != "BANNERS" && n.Type != "DIARY_WRITE_SAVE" { // the client drops every other feed type
+			t.Fatalf("alert in newsList: %+v", n)
 		}
 		seenNews[n.Type] = true
 		dMap := parseEnvelopeData(t, n)
@@ -637,17 +631,30 @@ func TestNewsFriendAcceptAndCheckExistAndHaveHeart(t *testing.T) {
 	}
 }
 
-// TestOneHeartButtonPerSender: of several HEART_RECEIVE alerts from one sender only the newest keeps its Heart button, and
-// only in one list (the feed when it holds the alert); another sender keeps its own.
+// TestOneHeartButtonPerSender: the Heart button is on the Bell list, the newest HEART_RECEIVE alert of each sender only
+// (older ones of the same sender carry none), and the feed carries no alert (the client would drop it with its button).
 func TestOneHeartButtonPerSender(t *testing.T) {
-	alert := func(sn, aid string) newsEnvelope {
-		return newsEnvelope{Type: "HEART_RECEIVE", NotiSn: sn, HeartReceivable: true, Data: `{"avatarId":"` + aid + `"}`}
+	installSocialTestAccounts(t, map[string]*store.Account{
+		"h-tok": {AccessToken: "h-tok", SessionKey: "sk", Aid: "9101", Name: "Alice"},
+		"h-b":   {AccessToken: "h-b", SessionKey: "sk2", Aid: "9102", Name: "Bob"},
+		"h-c":   {AccessToken: "h-c", SessionKey: "sk3", Aid: "9103", Name: "Cara"},
+	})
+	store.ResetSocial()
+	t.Cleanup(store.ResetSocial)
+	clock := setClock(t, day0)
+	for _, from := range []string{"9102", "9102", "9103", "9102"} { // oldest first
+		*clock = clock.Add(time.Second)
+		store.AddNewsAlert("9101", store.NewsAlert{Type: "HEART_RECEIVE", At: clock.UnixMilli(), Actor: from})
 	}
-	alerts := []newsEnvelope{alert("5", "7"), alert("4", "8"), alert("3", "7"), alert("2", "7")} // newest first
-	feed5, feed3 := alert("5", "7"), alert("3", "7")
-	oneHeartButtonPerSender(alerts, []*newsEnvelope{&feed5, &feed3})
-	got := []bool{alerts[0].HeartReceivable, alerts[1].HeartReceivable, alerts[2].HeartReceivable, alerts[3].HeartReceivable}
-	if !slices.Equal(got, []bool{false, true, false, false}) || !feed5.HeartReceivable || feed3.HeartReceivable {
-		t.Fatalf("bell=%v feed5=%v feed3=%v; want only feed row 5 for sender 7 and bell row 4 for sender 8", got, feed5.HeartReceivable, feed3.HeartReceivable)
+	list := fetchNewsList(t, "h-tok", "iPhone")
+	var got []bool
+	for _, a := range list.Result.AlertList { // newest first: Bob, Cara, Bob, Bob
+		got = append(got, a.HeartReceivable)
+	}
+	if !slices.Equal(got, []bool{true, true, false, false}) {
+		t.Fatalf("Bell Heart buttons = %v, want [true true false false]", got)
+	}
+	if len(list.Result.NewsList) != 0 {
+		t.Fatalf("newsList = %+v, want no alerts in the feed", list.Result.NewsList)
 	}
 }

@@ -32,6 +32,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-11
 5. **country.is:** the first rounds after the deploy re-look-up every IP-derived country once (pre-v14 rows have no `network`), within the 5 × 100 per 5 min cap; `cherry: country lookup` lines in the file.
 
 **Open backlog (ask the owner what comes next):**
+0. **Not deployed (2026-11-30 ~22:00, owner reports):** What's NEW Heart button back on the Bell row (the client drops `HEART_RECEIVE` from the feed; `3cf3ff6` had moved the flag there) and no alerts in the feed; Garden QUEST panel answered after a Square resume (it spun forever: quest messages waited for a Garden relay start the resume never sends). REFERENCE "News", "Square". Deploy on the owner's go, then check on a device: the Heart on a Bell row, the QUEST panel in a resumed Square.
 1. Device checks on AVD Raspberry (the owner's aid 10 — ask first; it ends the owner's iPhone session): Square disconnect resume prompt (and Room Party silent resume, Circle resume), stale profile picture fallback, Footprints List Heart animates, profile popup after a heart, big shop tab loads fast, Square player list default background; plus the earlier list (Diary share, mirrored furniture facings, profile Circle card, News Heart button, Square invite into a nearly full room).
 2. Pet hearts (TLUP event 13, `target_pet`) are never counted ([I], ~680 events/day) — unasked, owner decision.
 3. Guestbook freeze ("Get-Boot"): waiting for the reporter's details (Avatar Code/name, platform/build, freeze point).
