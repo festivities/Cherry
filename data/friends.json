@@ -1,0 +1,13 @@
+{
+  "origin": "cherry",
+  "note": "Cherry-made, every value: the Suggested tab of Add Friends (the buddy sync reply's newbieRecommendList; LINE PLAY's own recommendations came from LINE's servers and are not in the client or the archives). Rows: friends of friends first (most mutual friends first, at most suggested.mutual_max rows, intro = mutual_text with the count), then players connected within active_hours (accounts created within new_account_days first, then the viewer's country when same_country_first, then the most recent connection). The order rotates every rotate_minutes. mutual_text holds exactly one %d.",
+  "suggested": {
+    "max_rows": 30,
+    "mutual_max": 20,
+    "active_hours": 24,
+    "new_account_days": 7,
+    "same_country_first": true,
+    "rotate_minutes": 60,
+    "mutual_text": "%d mutual friends"
+  }
+}

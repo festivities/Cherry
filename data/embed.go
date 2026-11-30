@@ -199,6 +199,18 @@ var NewsJSON []byte
 //go:embed bannedwords.json
 var BannedWordsJSON []byte
 
+// FriendsJSON is the Suggested tab of Add Friends: its row count, friends-of-friends cap, activity window and rotation
+// (economy/friends.go).
+//
+//go:embed friends.json
+var FriendsJSON []byte
+
+// OfficialJSON is the owner's official account list: the Official tab's rows and the GM rule (economy/official.go). The
+// embedded list is empty.
+//
+//go:embed official.json
+var OfficialJSON []byte
+
 // ItemNamesJSON is the community-contributed built-in item display name table (internal/store/itemnames.go). Exported
 // from the staff panel (/items/export.json) and promoted here so every Cherry server starts with proper item names.
 //

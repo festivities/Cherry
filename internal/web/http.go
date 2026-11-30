@@ -99,8 +99,6 @@ const (
 
 const badgeInfosBody = `{"result":{"NEWS":0,"CHAT":0,"NFRD":0,"IFRD":0,"GIFT":0,"POSTBOX":0,"CSET":0,"FACE":0,"ROOM":0,"ALERT":0}}`
 
-const friendBrandBuddyBody = `{"result":[]}`
-
 // homeLinks is the home menu in display order. The link type selects the client's screen and the row
 // id is its position, so both stay in code; each row's label is operator data (data/menu.json). Link types
 // that cannot work, are not implemented yet, or are real money/ads were removed on 2026-10-28 (user decision);
@@ -470,7 +468,8 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/v4/report/diary/comment", handleDiaryReport("diary/comment"))
 	mux.HandleFunc("/v4/report/guestbook", handleDiaryReport("guestbook"))
 	mux.HandleFunc("/v4/report/guestbookreply", handleDiaryReport("guestbookreply"))
-	mux.HandleFunc("/v4/brand/list", httpx.HandleJSONBody(friendBrandBuddyBody))
+	mux.HandleFunc("/v4/brand/list", handleBrandList)
+	mux.HandleFunc("/v4/avatar/gmAvatarList", handleGMAvatarList)
 	mux.HandleFunc("/v4/quest/status", handleQuestStatus)
 	mux.HandleFunc("/v4/quest/labor/status", handleQuestStatus)
 	mux.HandleFunc("/v4/admob/0", handleAdmobInit)

@@ -1289,7 +1289,7 @@ func (s *roomPartySession) banish(frame, data []byte) error {
 		host = s.aid
 	}
 	if host != s.aid {
-		s.logger.Printf("ROOMPARTY banish refused aid=%d: not the host of room %d", s.aid, host)
+		s.guestKick(host, aids, explode)
 		return nil
 	}
 	h := s.h()
@@ -1319,54 +1319,122 @@ func (s *roomPartySession) banish(frame, data []byte) error {
 		}
 		return nil
 	}
-	type kickedInfo struct {
-		member    *partyMember
-		rest      []*partyMember
-		sameFloor []*partyMember
-	}
-	var kicked []kickedInfo
-	h.mu.Lock()
-	if r := h.rooms[s.aid]; r != nil {
-		for _, target := range aids {
-			if target == s.aid {
-				continue
-			}
-			delete(r.invited, target)
-			if res, ok := h.reserves[target]; ok && res.host == s.aid {
-				delete(h.reserves, target)
-			}
-			if r.banished == nil {
-				r.banished = map[uint64]bool{}
-			}
-			r.banished[target] = true
-			for i, o := range r.members {
-				if o.aid == target {
-					floor := o.floor
-					r.members = append(r.members[:i], r.members[i+1:]...)
-					kicked = append(kicked, kickedInfo{
-						member:    o,
-						rest:      r.others(nil),
-						sameFloor: r.onFloor(nil, floor),
-					})
-					break
-				}
-			}
+	var targets []uint64
+	for _, target := range aids {
+		if target != s.aid {
+			targets = append(targets, target)
 		}
+	}
+	h.mu.Lock()
+	var kicked []partyKick
+	if r := h.rooms[s.aid]; r != nil {
+		kicked = h.banishLocked(r, targets)
 	}
 	h.mu.Unlock()
 	s.logger.Printf("ROOMPARTY banish aid=%d targets=%d kicked=%d", s.aid, len(aids), len(kicked))
+	sendKicks(s.logger, kicked)
+	return nil
+}
+
+// partyKick is one guest a banish removed from a party, with who still sees it leave: the rest of the room, and the
+// members on the guest's floor.
+type partyKick struct {
+	member    *partyMember
+	rest      []*partyMember
+	sameFloor []*partyMember
+}
+
+// banishLocked removes each aid from r's members, marks it banished until the host re-invites it, drops its invite and
+// its reservation to r, and returns the kicked members. Caller holds h.mu.
+func (h *partyHub) banishLocked(r *partyRoom, aids []uint64) []partyKick {
+	var kicked []partyKick
+	for _, target := range aids {
+		delete(r.invited, target)
+		if res, ok := h.reserves[target]; ok && res.host == r.host {
+			delete(h.reserves, target)
+		}
+		if r.banished == nil {
+			r.banished = map[uint64]bool{}
+		}
+		r.banished[target] = true
+		for i, o := range r.members {
+			if o.aid == target {
+				floor := o.floor
+				r.members = append(r.members[:i], r.members[i+1:]...)
+				kicked = append(kicked, partyKick{member: o, rest: r.others(nil), sameFloor: r.onFloor(nil, floor)})
+				break
+			}
+		}
+	}
+	return kicked
+}
+
+// sendKicks tells the kicked guests and the members who see them leave. Caller holds no lock.
+func sendKicks(logger *log.Logger, kicked []partyKick) {
 	for _, k := range kicked {
-		k.member.send(s.logger, 2, pbVar(pbVar(nil, 1, k.member.aid), 2, partyExitEnded))
+		k.member.send(logger, 2, pbVar(pbVar(nil, 1, k.member.aid), 2, partyExitEnded))
 		delRoom := pbVar(pbVar(nil, 1, k.member.aid), 2, partyExitNormal)
 		delFloor := pbVar(nil, 1, k.member.aid)
 		for _, o := range k.rest {
-			o.send(s.logger, 2, delRoom)
+			o.send(logger, 2, delRoom)
 		}
 		for _, o := range k.sameFloor {
-			o.send(s.logger, 31, delFloor)
+			o.send(logger, 31, delFloor)
 		}
 	}
-	return nil
+}
+
+// guestKick is a banish from a party the requester is not hosting. Only a GM-list account (gm.go) or an official account
+// may do it, and only from a party it is a member of: each aid is kicked as the host's kick does, except the host, the
+// requester and another GM-list or official account. banishAll (explode) stays the host's alone. Each kick is recorded in
+// the audit log before it happens, so a kick that cannot be recorded does not happen. The client's flags are not trusted.
+func (s *roomPartySession) guestKick(host uint64, aids []uint64, explode bool) {
+	if explode {
+		s.logger.Printf("ROOMPARTY banish ignored aid=%d: banishAll is the host's alone (room %d)", s.aid, host)
+		return
+	}
+	gm, official := gmRoles()
+	role := "gm"
+	switch {
+	case gm[s.aid]:
+	case official[s.aid]:
+		role = "official"
+	default:
+		s.logger.Printf("ROOMPARTY banish refused aid=%d: not the host of room %d", s.aid, host)
+		return
+	}
+	h := s.h()
+	h.mu.Lock()
+	r := h.rooms[host]
+	member := r != nil && r.has(s.aid)
+	h.mu.Unlock()
+	if !member {
+		s.logger.Printf("ROOMPARTY banish refused aid=%d: not a member of room %d", s.aid, host)
+		return
+	}
+	var kickable []uint64
+	for _, t := range aids {
+		if t == host || t == s.aid || gm[t] || official[t] {
+			s.logger.Printf("ROOMPARTY kick skipped aid=%d target=%d: protected", s.aid, t)
+			continue
+		}
+		if err := store.RecordRoomKick(strconv.FormatUint(s.aid, 10), strconv.FormatUint(host, 10), strconv.FormatUint(t, 10), role); err != nil {
+			s.logger.Printf("ROOMPARTY kick refused aid=%d target=%d: audit: %v", s.aid, t, err)
+			continue
+		}
+		kickable = append(kickable, t)
+	}
+	if len(kickable) == 0 {
+		return
+	}
+	var kicked []partyKick
+	h.mu.Lock()
+	if r := h.rooms[host]; r != nil && r.has(s.aid) {
+		kicked = h.banishLocked(r, kickable)
+	}
+	h.mu.Unlock()
+	s.logger.Printf("ROOMPARTY kick role=%s aid=%d host=%d targets=%d kicked=%d", role, s.aid, host, len(kickable), len(kicked))
+	sendKicks(s.logger, kicked)
 }
 
 // petWake handles cr_pet_wake_req idx26 {PetId#1} -> rc_pet_wake_res idx34 {PetId#1}.

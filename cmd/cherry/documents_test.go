@@ -21,8 +21,8 @@ func TestEveryDocumentLoadsAtStart(t *testing.T) {
 			t.Errorf("document %s is declared but no startup loader loads it", s.Name)
 		}
 	}
-	if got := len(opdata.Names()); got != 31 {
-		t.Errorf("%d documents declared, want 31: update this test and AGENTS when a document is added", got)
+	if got := len(opdata.Names()); got != 33 {
+		t.Errorf("%d documents declared, want 33: update this test and AGENTS when a document is added", got)
 	}
 	for _, sw := range []string{"streaming.json", "itemconv.json"} {
 		if opdata.Known(sw) {

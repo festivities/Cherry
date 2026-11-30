@@ -1480,15 +1480,12 @@ func TestPreloadStubs(t *testing.T) {
 		t.Fatalf("POST /v4/setting/all: status = %d, body = %q", post.Code, post.Body.String())
 	}
 
-	if friendBrandBuddyBody != `{"result":[]}` {
-		t.Fatalf("friendBrandBuddyBody = %q, want %q", friendBrandBuddyBody, `{"result":[]}`)
-	}
 	brand := serveRequest(t, httptest.NewRequest(http.MethodGet, "/v4/brand/list", nil))
 	if brand.Code != http.StatusOK {
 		t.Fatalf("/v4/brand/list: status = %d, want 200, body = %q", brand.Code, brand.Body.String())
 	}
-	if got := brand.Body.String(); got != friendBrandBuddyBody {
-		t.Fatalf("/v4/brand/list: body = %q, want %q", got, friendBrandBuddyBody)
+	if got := brand.Body.String(); got != `{"result":[]}` {
+		t.Fatalf("/v4/brand/list: body = %q, want the empty array", got)
 	}
 	var brandBody struct {
 		Result []json.RawMessage `json:"result"`

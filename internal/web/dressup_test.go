@@ -497,7 +497,6 @@ func TestAvatarInfoTutorialFixtures(t *testing.T) {
 
 func TestAvatarInfoNamedRoutesNotFound(t *testing.T) {
 	for _, path := range []string{
-		"/v4/avatar/gmAvatarList",
 		"/v4/avatar/additionalInfo",
 		"/v4/avatar/",
 		"/v4/avatar/1/x",

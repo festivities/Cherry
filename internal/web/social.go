@@ -151,15 +151,17 @@ func handleFriendSync(w http.ResponseWriter, r *http.Request) {
 	// The Friends screen's own "Profile" row (NaFriendProfileCell, from the sync reply's top level) has the same gate:
 	// myProfileImageUrl non-empty, then obsProfileImagePath (friendlist-picture-spec 2026-11-22).
 	own, ownBg, ownName, ownAid := "", "", "", ""
+	newbie := []newbieRow{} // the Suggested tab (suggested.go): an array even when empty
 	if actorOK {
 		own, _, ownBg = actor.ProfileImage.Fields()
 		ownName, ownAid = actor.Name, actor.Aid
+		newbie = suggestedRows(actor, time.Now())
 	}
 	body, err := json.Marshal(map[string]any{
 		"result": map[string]any{
 			"existProfile": false, "nextCursor": 0, "timestamp": "0",
 			"friendsCount": friends, "buddyList": buddies,
-			"newbieRecommendList": []any{}, "nearbyRecommendList": []any{},
+			"newbieRecommendList": newbie, "nearbyRecommendList": []any{},
 			"bookmarks": bookmarks, "mid": ownAid, "myAvatarName": ownName,
 			"myProfileImageUrl": own, "obsProfileImagePath": own, "bg": ownBg,
 		},
