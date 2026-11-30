@@ -154,7 +154,6 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 				logger.Printf("OBS %s hello remote=%s invalid err=%v", addr, remote, err)
 				return
 			}
-			logger.Printf("OBS %s hello remote=%s hex=%s", addr, remote, hex.EncodeToString(hello))
 			continue
 		}
 		limit := uint32(maxGatewayFrameLen)
@@ -180,8 +179,10 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 			agent := int(frame[10])
 			packetId := binary.BigEndian.Uint32(frame[11:15])
 			msgid := binary.BigEndian.Uint16(frame[16:18])
-			logger.Printf("OBS %s direct remote=%s type=0x%02x agent=%d packetId=%d msgid=%d bytes=%d",
-				addr, remote, frame[1], agent, packetId, msgid, length)
+			if frame[1] != 0 || agent != 5 || msgid > 1 { // not a TLUP request Cherry answers: the only trace of it
+				logger.Printf("OBS %s direct remote=%s type=0x%02x agent=%d packetId=%d msgid=%d bytes=%d",
+					addr, remote, frame[1], agent, packetId, msgid, length)
+			}
 			if frame[1] == 0 && agent == 5 {
 				copy(tlupSession[:], frame[2:10])
 			}
@@ -223,7 +224,6 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 				logger.Printf("OBS %s direct-reply remote=%s agent=%d err=%v", addr, remote, agent, err)
 				return
 			}
-			logger.Printf("OBS %s direct-reply remote=%s agent=%d packetId=%d msgid=%d", addr, remote, agent, packetId, msgid)
 			// The client ignores a show that arrives while its room is still loading, so a pending show
 			// goes out right after the quest-list request (msgid 0) that follows the room load. The
 			// request has no aid, so the connection's login aid names the viewer.
@@ -315,7 +315,6 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 					return
 				}
 				gardenControlSent = true
-				logger.Printf("OBS %s open-control remote=%s agent=10", addr, remote)
 				continue
 			}
 			if agent == circleAgent {
@@ -344,12 +343,14 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 				logger.Printf("OBS %s open-ack remote=%s agent=%d err=%v", addr, remote, agent, err)
 				return
 			}
-			logger.Printf("OBS %s open-ack remote=%s agent=%d", addr, remote, agent)
+			logger.Printf("OBS %s open-ack remote=%s agent=%d", addr, remote, agent) // an agent Cherry has no handler for
 			continue
 		}
 		if subtype == 0 && length >= 12 {
 			msgid := binary.BigEndian.Uint16(frame[10:12])
-			logger.Printf("OBS %s data remote=%s agent=%d msgid=%d bytes=%d", addr, remote, agent, msgid, length)
+			if rawDataLine(agent, msgid) {
+				logger.Printf("OBS %s data remote=%s agent=%d msgid=%d bytes=%d", addr, remote, agent, msgid, length)
+			}
 			if agent == squareAgent {
 				if err := sq.handleData(frame); err != nil {
 					return
@@ -502,6 +503,20 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 		}
 		logger.Printf("OBS %s frame remote=%s agent=%d subtype=%d bytes=%d", addr, remote, agent, subtype, length)
 	}
+}
+
+// rawDataLine reports whether a gateway data frame gets the raw "OBS data" line: only when nothing else logs it. The Square
+// and Room Party handlers log every request they do not know, and the Garden lines log the requests they answer; logging
+// those frames too was ~17 % of the journal at peak (2026-11-30).
+func rawDataLine(agent int, msgid uint16) bool {
+	switch agent {
+	case squareAgent, roomPartyAgent:
+		return false
+	case 10:
+		return !(msgid <= 1 || msgid == 3 || gardenGatherMsg(msgid) || gardenQuestMsg(msgid) || gardenLandscapeMsg(msgid) ||
+			gardenButlerMsg(msgid) || msgid == gardenFootprintReq || msgid == gardenEnterValidateReq)
+	}
+	return true
 }
 
 // Garden login requires a nonempty sessionKey (field 1) and positive aid

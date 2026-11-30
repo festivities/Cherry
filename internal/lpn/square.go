@@ -956,7 +956,9 @@ func (s *squareSession) handleOpen(frame []byte) error {
 	control[4], control[5] = 'G', frame[1]
 	copy(control[6:14], frame[2:10])
 	_, err := s.conn.Write(control)
-	s.logger.Printf("SQUARE open-control err=%v", err)
+	if err != nil {
+		s.logger.Printf("SQUARE open-control err=%v", err)
+	}
 	return err
 }
 

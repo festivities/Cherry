@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"cherry/internal/assets"
 	"cherry/internal/auth"
 	"cherry/internal/config"
 	"cherry/internal/httpx"
@@ -405,5 +406,18 @@ func TestItemNameLookupsUseTheStaticBucket(t *testing.T) {
 	}
 	if c := do(http.MethodGet, "/v4/items/dress/some"); c != http.StatusTooManyRequests {
 		t.Fatalf("a GET of the lookup path = %d, want 429 from the game bucket", c)
+	}
+}
+
+// TestPackAndCraftFoldersAreStatic: the map pack and craft folders are file reads (static bucket, successes not logged);
+// httpx spells them out because it cannot import assets.
+func TestPackAndCraftFoldersAreStatic(t *testing.T) {
+	for _, dir := range append(append([]string{}, assets.PackDirs...), assets.CraftDirs...) {
+		if r := httptest.NewRequest(http.MethodGet, "/"+dir+"/x.png", nil); !httpx.IsStaticGET(r) {
+			t.Errorf("GET /%s/x.png is not a static read", dir)
+		}
+	}
+	if httpx.IsStaticGET(httptest.NewRequest(http.MethodGet, "/v4/circle/join/info", nil)) {
+		t.Error("a Circle API route counts as a static read")
 	}
 }
