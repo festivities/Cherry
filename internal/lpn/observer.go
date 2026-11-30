@@ -133,6 +133,7 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 	defer func() { gardenLeave(gardenLoginAid, logger) }()
 	fl := store.EffectiveLimits(config.Current()) // the panel's frame limits as of this connection; open ones keep theirs
 	meter := newFrameMeter("GATEWAY", remote, logger, fl.FrameRate, fl.FrameBurst)
+	defer meter.flush()
 	var prefix [4]byte
 	for {
 		if err := conn.SetDeadline(hard); err != nil {

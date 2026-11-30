@@ -405,3 +405,28 @@ func TestSquareWhisperLeaveCleanup(t *testing.T) {
 		t.Fatalf("B after partner leave: partner=%d step=%d, want (0, 0)", gotPartner, gotStep)
 	}
 }
+
+func TestSquareWhisperBadTargetBurstLogRateLimitAndSilentDisconnect(t *testing.T) {
+	_, cs := setupWhisperRoom(t, 11, 22)
+	a, b := cs[0], cs[1]
+
+	var logBuf bytes.Buffer
+	a.sess.logger = log.New(&logBuf, "", 0)
+
+	// Reproduces the stock 10.1 EndWhisperChat recursion burst: repeated target=0 step=7 frames.
+	// Must produce no 458754 replies, log only once during the burst, and flush the suppressed count on close.
+	for range 10 {
+		a.send(squareCrTrunkCall, trunkCallReq(0, "", squareWhisperStepDisconnect))
+	}
+	a.none()
+	b.none()
+	if n := strings.Count(logBuf.String(), "SQUARE whisper bad target"); n != 1 {
+		t.Fatalf("bad-target log lines during burst = %d, want 1:\n%s", n, logBuf.String())
+	}
+
+	a.sess.close()
+	b.expect(3, []byte{0x08, 11, 0x10, 0})
+	if !strings.Contains(logBuf.String(), "SQUARE whisper bad target aid=11 suppressed=9 (on close)") {
+		t.Fatalf("close log missing suppressed summary:\n%s", logBuf.String())
+	}
+}

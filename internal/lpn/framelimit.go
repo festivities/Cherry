@@ -69,3 +69,14 @@ func (m *frameMeter) admit(now time.Time) (dispatch, closeConn bool) {
 	}
 	return false, false
 }
+
+// flush logs any dropped frames accumulated since the last frame-limit line. Call on connection close
+// so short bursts that disconnect before frameLogEvery elapses still report their full dropped count
+// in the log and match cherry.frames_dropped.
+func (m *frameMeter) flush() {
+	if m == nil || m.dropped == 0 {
+		return
+	}
+	m.logger.Printf("%s frame-limit remote=%s dropped=%d (over limits.frame-rate, on close)", m.label, m.remote, m.dropped)
+	m.dropped = 0
+}

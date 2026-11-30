@@ -116,6 +116,7 @@ func serveSessionConn(conn net.Conn, logger *log.Logger) {
 	// the gateway allowance so a dropped request cannot stall the chat.
 	fl := store.EffectiveLimits(config.Current()) // as of this connection (the panel may have changed it)
 	meter := newFrameMeter("SESSION", remote, logger, 4*fl.FrameRate, 4*fl.FrameBurst)
+	defer meter.flush()
 	for {
 		var prefix [4]byte
 		if _, err := io.ReadFull(conn, prefix[:]); err != nil {

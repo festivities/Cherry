@@ -3,6 +3,7 @@ package lpn
 import (
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"cherry/internal/economy"
@@ -112,7 +113,26 @@ func (s *squareSession) handleWhisper(frame, data []byte) error {
 	step := int32(stepRaw)
 
 	if !hasTarget || int64(targetRaw) <= 0 {
-		s.logger.Printf("SQUARE whisper bad target aid=%d step=%d", s.aid, step)
+		now := time.Now()
+		if now.Sub(s.badWhisperLogged) >= frameLogEvery {
+			if s.badWhisperSuppr > 0 {
+				s.logger.Printf("SQUARE whisper bad target aid=%d step=%d suppressed=%d", s.aid, step, s.badWhisperSuppr)
+				s.badWhisperSuppr = 0
+			} else {
+				s.logger.Printf("SQUARE whisper bad target aid=%d step=%d", s.aid, step)
+			}
+			s.badWhisperLogged = now
+		} else {
+			s.badWhisperSuppr++
+		}
+		// Stock 10.1 client bug: NaWorldWhisperConnectState::Command(6, 0) calls EndWhisperChat()
+		// (which zeroes partnerAid and synchronously dispatches msg 12321 -> EndChatting) before
+		// ChangeWhisperStateNone(); if EndChatting re-enters Command(6, 0), the GLThread loops
+		// ~1,525 times sending target=0 step=7 until stack overflow. Dropping target<=0 step=7
+		// silently avoids flooding the socket with useless 458754 replies.
+		if step == squareWhisperStepDisconnect {
+			return nil
+		}
 		return s.reply(frame, squareRcTrunkCall, squareTrunkCallBody(targetRaw, targetRaw, 0, "", step, squareWhisperErrNotFound))
 	}
 	targetAid := targetRaw

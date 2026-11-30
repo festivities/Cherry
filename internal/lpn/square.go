@@ -714,23 +714,25 @@ func (r *squareRoom) join(p *squarePlayer, spawnX, spawnY uint64) (roster []byte
 // squareSession is the per-connection agent-7 state, used from the single
 // handler goroutine of that connection.
 type squareSession struct {
-	rooms      *squareRooms
-	room       *squareRoom // the room the player is in (set at relaystart; nil before)
-	roomNo     uint64      // the room number of the Square entered last: the enter's pick, which the relaystart joins
-	roomSecret bool        // true when roomNo is in the private secret/code pool (squareRooms.secretRooms)
-	square     Square      // the Square entered last: its spawn and map
-	conn       *lockedConn
-	logger     *log.Logger
-	aid        uint64
-	loggedIn   bool
-	entered    bool
-	player     *squarePlayer
-	moves      int
-	fish       *squareFish     // catch chosen at the last fishing start, paid once by its finish
-	fishing    bool            // busy status 20 was broadcast and no end followed yet
-	boss       *squareBossSeat // this session's seat in a boss lobby or battle (square_boss_room.go); nil outside one
-	racing     *squareRace     // Riding Pet race in progress (square_racing.go); nil outside the race
-	racePet    string          // the Riding Pet code the racer picked last (kept for the next race)
+	rooms            *squareRooms
+	room             *squareRoom // the room the player is in (set at relaystart; nil before)
+	roomNo           uint64      // the room number of the Square entered last: the enter's pick, which the relaystart joins
+	roomSecret       bool        // true when roomNo is in the private secret/code pool (squareRooms.secretRooms)
+	square           Square      // the Square entered last: its spawn and map
+	conn             *lockedConn
+	logger           *log.Logger
+	aid              uint64
+	loggedIn         bool
+	entered          bool
+	player           *squarePlayer
+	moves            int
+	fish             *squareFish     // catch chosen at the last fishing start, paid once by its finish
+	fishing          bool            // busy status 20 was broadcast and no end followed yet
+	boss             *squareBossSeat // this session's seat in a boss lobby or battle (square_boss_room.go); nil outside one
+	racing           *squareRace     // Riding Pet race in progress (square_racing.go); nil outside the race
+	racePet          string          // the Riding Pet code the racer picked last (kept for the next race)
+	badWhisperLogged time.Time       // last time a bad-target whisper was logged (rate-limited to frameLogEvery)
+	badWhisperSuppr  int             // bad-target whisper frames suppressed since badWhisperLogged
 }
 
 // handleOpen answers an agent-7 tunnel open with the same type-1 control shape
@@ -761,6 +763,10 @@ func (s *squareSession) reply(frame []byte, msgid uint16, body []byte) error {
 
 // close unregisters this connection's membership (exit/EOF/error).
 func (s *squareSession) close() {
+	if s.badWhisperSuppr > 0 {
+		s.logger.Printf("SQUARE whisper bad target aid=%d suppressed=%d (on close)", s.aid, s.badWhisperSuppr)
+		s.badWhisperSuppr = 0
+	}
 	s.bossLeave()
 	s.stopRacing()
 	if s.player != nil {

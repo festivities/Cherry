@@ -65,6 +65,43 @@ func TestFrameMeterOffInLab(t *testing.T) {
 	if d, c := m.admit(time.Now()); !d || c {
 		t.Fatalf("a nil meter: dispatch=%v close=%v, want admitted", d, c)
 	}
+	m.flush() // nil flush must be a no-op
+}
+
+func TestFrameMeterFlushLogsRemainingOnClose(t *testing.T) {
+	var logs bytes.Buffer
+	m := newFrameMeter("TEST", "192.0.2.3:1", log.New(&logs, "", 0), 10, 2)
+	now := time.Unix(1_700_000_000, 0)
+	// No drops -> flush logs nothing.
+	m.flush()
+	if logs.Len() != 0 {
+		t.Fatalf("flush with zero drops logged %q", logs.String())
+	}
+	// Exhaust burst (2), then drop 5 frames in the same window: 1st logs dropped=1, remaining 4 wait for flush.
+	for range 2 {
+		if d, c := m.admit(now); !d || c {
+			t.Fatalf("burst frame rejected: dispatch=%v close=%v", d, c)
+		}
+	}
+	for range 5 {
+		if d, c := m.admit(now); d || c {
+			t.Fatalf("over-limit frame: dispatch=%v close=%v, want dropped", d, c)
+		}
+	}
+	if n := strings.Count(logs.String(), "frame-limit"); n != 1 {
+		t.Fatalf("before flush: logged %d times, want 1:\n%s", n, logs.String())
+	}
+	m.flush()
+	got := logs.String()
+	if !strings.Contains(got, "dropped=4 (over limits.frame-rate, on close)") {
+		t.Fatalf("flush log = %q, want remaining dropped=4 on close", got)
+	}
+	// Second flush is a no-op.
+	before := len(got)
+	m.flush()
+	if len(logs.String()) != before {
+		t.Fatalf("second flush logged extra bytes: %q", logs.String()[before:])
+	}
 }
 
 func TestSessionFramesOverTheLimitAreDropped(t *testing.T) {
