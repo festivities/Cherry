@@ -443,6 +443,10 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/v4/diary2/ext/write", handleDiaryWrite)
 	mux.HandleFunc("/v4/diary2/ext/modify", handleDiaryModify)
 	mux.HandleFunc("/v4/achieve/write", handleAchieveWrite)
+	mux.HandleFunc("/v4/diary/scrap/check", handleScrapCheck)
+	mux.HandleFunc("/v4/diary/scrap/post", handleScrapPost)
+	mux.HandleFunc("/v4/diary/scrap/achieve", handleScrapPost)
+	mux.HandleFunc("/v4/diary/scrap/list/", handleScrapList)
 	mux.HandleFunc("/v4/diary2/ext/unfold/photo/", handleDiaryPhotoAlbum)
 	mux.HandleFunc("/v4/diary2/ext/unfold/", handleDiaryUnfold)
 	mux.HandleFunc("/v4/diary2/ext/look/", handleDiaryLook)
@@ -1252,6 +1256,12 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 	// A dyeable garment's dye preview mask that the stream lacks (economy.ServeDyeMask); the dp.png generator follows.
 	if economy.ServeDyeMask(w, r) {
 		return
+	}
+	// A furniture facing the backups lack (Room Deco rotation): its mirror partner flipped (thumbs.ServeMirroredFacing).
+	if r.Method == http.MethodGet {
+		if kind, id, file, ok := assets.ItemRoute(r.URL.Path); ok && thumbs.ServeMirroredFacing(w, kind, id, file) {
+			return
+		}
 	}
 	if r.Method == http.MethodGet {
 		if kind, id, ok := thumbs.ParseDpPath(r.URL.Path); ok {

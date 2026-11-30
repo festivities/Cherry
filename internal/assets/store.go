@@ -783,3 +783,17 @@ func fileKey(p string) (string, bool) {
 	}
 	return "static/" + parts[0] + "/" + file, true
 }
+
+// ItemRoute splits an item file route (/arts_item_<kind>_<id>/<file>, or its /img/read form) as fileKey reads it.
+func ItemRoute(p string) (kind, id, file string, ok bool) {
+	key, ok := fileKey(p)
+	rest, isItem := strings.CutPrefix(key, "static/item/")
+	if !ok || !isItem {
+		return "", "", "", false
+	}
+	parts := strings.SplitN(rest, "/", 3)
+	if len(parts) != 3 {
+		return "", "", "", false
+	}
+	return parts[0], parts[1], parts[2], true
+}

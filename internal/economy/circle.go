@@ -1121,6 +1121,23 @@ func CircleOf(aid string) (id int64, role string, ok bool) {
 	return id, role, ok
 }
 
+// CircleProfileFields are the circle keys of GET /v4/profile/<aid> for aid's circle (nil for none): circleId (asString,
+// atoll), circleName, circleLogoImgPath, circleLogoBgImgPath (sDataProfileWithAvatarID::ParseJson 0x1b6f000). A non-zero
+// circleId makes NaProfilePopup::SetCircleButton 0x21de928 and NaProfileMiniPopupLayer::SetupBottomUI 0x2119e60 show the
+// avatar's Circle; without it a viewer who leads a Circle got "Invite to Circle" for members and for their own avatar.
+func CircleProfileFields(aid string) map[string]any {
+	var out map[string]any
+	_ = circleBookTx(false, func(b *store.CircleBook) error {
+		if ci := circleOf(b, aid); ci >= 0 {
+			v := circleInfoView(&b.Circles[ci])
+			out = map[string]any{"circleId": v.CircleID, "circleName": v.CircleName,
+				"circleLogoImgPath": v.LogoImgPath, "circleLogoBgImgPath": v.LogoBgImgPath}
+		}
+		return nil
+	})
+	return out
+}
+
 // CircleMembersOf returns a copy of the members of circle id and the leader's aid (ok false when there is no circle).
 func CircleMembersOf(id int64) (members []store.CircleMember, master string, ok bool) {
 	_ = circleBookTx(false, func(b *store.CircleBook) error {

@@ -48,6 +48,17 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest covers 2026-11-29 ~
 - Host ops: `privileged-command` is single-line only; **every journal or `cherry-deploy` log read MUST filter `grep -v " REQ "` and `grep -v "remote="` and `grep -v "TLS handshake"`** (raw request lines, `SESSION banner`, and TLS handshake errors carry player IPs).
 - Gate before any commit/push/deploy: `gofmt -l cmd internal data`, `go vet ./...`, `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` `go build ./...` + `go vet ./...`, `go test -race -count=1 -timeout 550s ./...`, `CHERRY_TEST_NO_ARCHIVE=1 go test -count=1 -timeout 550s ./...`.
 
+### HANDOFF ACCEPTED — 2026-11-30 ~14:30 (Claude Code, main agent only per the owner)
+
+Context loaded (AGENTS, this block, TESTING, REFERENCE by section; HISTORY by search). Production still `3efecef`; `3e73822` still not deployed. The owner sent seven player bugs; all handled in one commit after `8dbf5f4`, **not deployed** (no schema change, no data rewrite, no backup needed; deploy only on the owner's go):
+1. What's NEW Square invite → other room: seat hold on `cr36` accept (REFERENCE Square "Invite seat hold"; production evidence `room 1 full … placed in room 4`).
+2. Can't share another player's Diary: Diary share / scrap built from the client (REFERENCE "Diary share"); was 404.
+3./4. "Invite to Circle" for members and on one's own profile: profile now carries `circleId` & co. (REFERENCE "Profile Circle keys").
+5. "Square map file not found": re-measured, stays a client-side limit (REFERENCE limits, 2026-11-30 re-check); no code.
+6. Furniture invisible when rotated: missing facing = mirrored partner (REFERENCE My Room "Rotation sprites", AGENTS Cherry-made `mr1_`).
+7. Multiple Hearts via What's NEW: one Heart button per sender (REFERENCE News).
+Device checks still open for 1, 2, 3/4, 6, 7 (AVD Raspberry, aid 10, ask the owner first).
+
 ## Status (2026-11-27)
 
 | Milestone | Scope | Status |

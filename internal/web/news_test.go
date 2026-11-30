@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -353,8 +354,14 @@ func TestNewsAllAlertTypesDiaryFriendsBadgesAndPersistence(t *testing.T) {
 		dataMap := parseEnvelopeData(t, a)
 		switch a.Type {
 		case "HEART_RECEIVE":
-			if !a.HeartReceivable {
-				t.Fatalf("HEART_RECEIVE heartReceivable = false, want true")
+			buttons := 0 // one live Heart button for the alert, in the feed or the Bell list (oneHeartButtonPerSender)
+			for _, e := range append(append([]newsListEnvelope{}, aliceList.Result.NewsList...), aliceList.Result.AlertList...) {
+				if e.Type == "HEART_RECEIVE" && e.HeartReceivable {
+					buttons++
+				}
+			}
+			if buttons != 1 {
+				t.Fatalf("HEART_RECEIVE heart buttons = %d, want 1", buttons)
 			}
 			if dataMap["avatarProfile"] != "lineplay/pr/9102_1" || dataMap["obsProfileImagePath"] != "/lineplay/pr/9102_1" || dataMap["avatarBg"] != "profilebg/12.jpg" {
 				t.Fatalf("HEART_RECEIVE actor profile = %+v", dataMap)
@@ -627,5 +634,20 @@ func TestNewsFriendAcceptAndCheckExistAndHaveHeart(t *testing.T) {
 		if !gotPostTypes[want] {
 			t.Errorf("POSTBOX_RECEIVE missing postType %q: got %v", want, gotPostTypes)
 		}
+	}
+}
+
+// TestOneHeartButtonPerSender: of several HEART_RECEIVE alerts from one sender only the newest keeps its Heart button, and
+// only in one list (the feed when it holds the alert); another sender keeps its own.
+func TestOneHeartButtonPerSender(t *testing.T) {
+	alert := func(sn, aid string) newsEnvelope {
+		return newsEnvelope{Type: "HEART_RECEIVE", NotiSn: sn, HeartReceivable: true, Data: `{"avatarId":"` + aid + `"}`}
+	}
+	alerts := []newsEnvelope{alert("5", "7"), alert("4", "8"), alert("3", "7"), alert("2", "7")} // newest first
+	feed5, feed3 := alert("5", "7"), alert("3", "7")
+	oneHeartButtonPerSender(alerts, []*newsEnvelope{&feed5, &feed3})
+	got := []bool{alerts[0].HeartReceivable, alerts[1].HeartReceivable, alerts[2].HeartReceivable, alerts[3].HeartReceivable}
+	if !slices.Equal(got, []bool{false, true, false, false}) || !feed5.HeartReceivable || feed3.HeartReceivable {
+		t.Fatalf("bell=%v feed5=%v feed3=%v; want only feed row 5 for sender 7 and bell row 4 for sender 8", got, feed5.HeartReceivable, feed3.HeartReceivable)
 	}
 }

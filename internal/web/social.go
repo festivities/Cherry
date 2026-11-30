@@ -290,6 +290,9 @@ func profileBodyFor(aid, name string, hasGarden bool, viewer store.AccountSnapsh
 	for k, v := range heartProfileFields(viewer.Aid, aid) {
 		body[k] = v
 	}
+	for k, v := range economy.CircleProfileFields(aid) {
+		body[k] = v
+	}
 	return body
 }
 
@@ -1063,8 +1066,9 @@ func handleDiaryUnfold(w http.ResponseWriter, r *http.Request) {
 	for i := range items {
 		items[i].CommentCount, items[i].LikeCount, items[i].MyLikeType = diaryCountsLocked(items[i].AvatarID, items[i].DiaryNo, viewer.Aid)
 	}
+	origs, counts := scrapPrepLocked(items)
 	store.SocialMu.Unlock()
-	body, err := json.Marshal(map[string]any{"result": map[string]any{"lastData": lastData, "items": items}})
+	body, err := json.Marshal(map[string]any{"result": map[string]any{"lastData": lastData, "items": diaryPostsOut(items, origs, counts)}})
 	if err != nil {
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
 		return
@@ -1091,8 +1095,16 @@ func handleDiaryPhotoAlbum(w http.ResponseWriter, r *http.Request) {
 	store.SocialMu.Lock()
 	items := make([]store.DiaryPost, 0)
 	for _, post := range store.DiaryPosts {
-		if post.AvatarID != rest || len(post.Images) == 0 || !canViewDiaryPost(post, viewer, viewerOK) {
+		if post.AvatarID != rest || !canViewDiaryPost(post, viewer, viewerOK) {
 			continue
+		}
+		if len(post.Images) == 0 { // a share is in the album when its original has a picture (stDiaryScapInfo::MakeScrapAlbumMixedBgImage)
+			if post.ScrapDiaryNo == "" {
+				continue
+			}
+			if orig, ok := shareableLocked(post.ScrapAvatarID, post.ScrapDiaryNo); !ok || len(orig.Images) == 0 {
+				continue
+			}
 		}
 		seq, err := strconv.ParseUint(post.DiaryNo, 10, 64)
 		if err != nil || (lastSeq >= 0 && seq >= uint64(lastSeq)) {
@@ -1108,8 +1120,9 @@ func handleDiaryPhotoAlbum(w http.ResponseWriter, r *http.Request) {
 	for i := range items {
 		items[i].CommentCount, items[i].LikeCount, items[i].MyLikeType = diaryCountsLocked(items[i].AvatarID, items[i].DiaryNo, viewer.Aid)
 	}
+	origs, counts := scrapPrepLocked(items)
 	store.SocialMu.Unlock()
-	body, err := json.Marshal(map[string]any{"result": map[string]any{"lastData": lastData, "items": items}})
+	body, err := json.Marshal(map[string]any{"result": map[string]any{"lastData": lastData, "items": diaryPostsOut(items, origs, counts)}})
 	if err != nil {
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
 		return
@@ -1144,6 +1157,8 @@ type diaryPostDetail struct {
 	commentsLast bool
 	likes        []store.DiaryLike
 	likesLast    bool
+	scrapOrig    scrapOrig // the original of a shared post
+	scrapCount   int
 }
 
 // diaryPostDetailLocked snapshots post, counts, and the first page of comments/likes.
@@ -1157,9 +1172,10 @@ func diaryPostDetailLocked(post store.DiaryPost, viewerAid string) diaryPostDeta
 	post.CommentCount, post.LikeCount, post.MyLikeType = diaryCountsLocked(post.AvatarID, post.DiaryNo, viewerAid)
 	comments, commentsLast := commentPageLocked(post.AvatarID, post.DiaryNo, -1, diaryPageSize)
 	likes, _, likesLast := likePageLocked(post.AvatarID, post.DiaryNo, -1, diaryPageSize)
+	origs, counts := scrapPrepLocked([]store.DiaryPost{post})
 	return diaryPostDetail{
 		post: post, comments: comments, commentsLast: commentsLast,
-		likes: likes, likesLast: likesLast,
+		likes: likes, likesLast: likesLast, scrapOrig: origs[0], scrapCount: counts[0],
 	}
 }
 
@@ -1173,8 +1189,12 @@ func diaryPostDetailMap(d diaryPostDetail) map[string]any {
 		"imageLocationType": post.ImageLocationType, "feelingState": post.FeelingState,
 		"commentCount": post.CommentCount, "likeCount": post.LikeCount, "myLikeType": post.MyLikeType,
 		"blind": post.Blind, "images": post.Images,
-		"comments": map[string]any{"items": commentRows(d.comments), "lastData": d.commentsLast},
-		"likes":    map[string]any{"items": likeRows(d.likes), "lastData": d.likesLast},
+		"comments":   map[string]any{"items": commentRows(d.comments), "lastData": d.commentsLast},
+		"likes":      map[string]any{"items": likeRows(d.likes), "lastData": d.likesLast},
+		"scrapCount": d.scrapCount,
+	}
+	if v := scrapView(post, d.scrapOrig); v != nil {
+		result["diaryScrap"] = v
 	}
 	if post.AchieveType != "" {
 		result["achieveType"], result["achieveTypeLevel"] = post.AchieveType, post.AchieveTypeLevel

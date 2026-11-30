@@ -446,3 +446,37 @@ func TestSquareInviteAcceptRoomFullRefused(t *testing.T) {
 		t.Fatalf("rooms = %v, want [1] (no fallback room created)", got)
 	}
 }
+
+// TestSquareInviteAcceptHoldsSeat verifies the seat a cr36 accept found free stays the invitee's through its map load:
+// a newcomer pressing GO before the invitee's relaystart goes to the next room, and the invitee lands with its friend
+// (production 2026-11-30: "room 1 full … placed in room 4" after an accept into room 1).
+func TestSquareInviteAcceptHoldsSeat(t *testing.T) {
+	testutil.InstallAccounts(t, withLoginAccounts(nil, 8861, 8862, 8863))
+	useRoomCap(t, 2)
+	setAvatarFriends(t, [2]string{"8861", "8863"})
+
+	rooms := &squareRooms{}
+	friend := newSqClientIn(t, rooms, 1)
+	if no := friend.enterAt(8861, 3, 0); no != 1 { // room 1 (1/2)
+		t.Fatalf("friend placed in room %d, want 1", no)
+	}
+	invitee := newSqClientIn(t, rooms, 3)
+	invitee.send(0, loginBody(8863))
+	invitee.expect(0, []byte{0x08, 0x81, 0x80, 0x08})
+	invitee.send(36, pbVar(nil, 1, 8861))
+	if id, body := invitee.read(); id != 6 || squareUint(t, body, 1) != squareEnterResult {
+		t.Fatalf("cr36 reply = rc%d/%x, want rc6 Result=%d", id, body, squareEnterResult)
+	}
+
+	newcomer := newSqClientIn(t, rooms, 2)
+	if no := newcomer.enterAt(8862, 3, 0); no != 2 {
+		t.Fatalf("newcomer placed in room %d, want 2 (room 1's last seat is held)", no)
+	}
+	invitee.send(5, nil)
+	if id, _ := invitee.read(); id != 8 {
+		t.Fatalf("cr5 reply = rc%d, want rc8", id)
+	}
+	if invitee.sess.roomNo != 1 {
+		t.Fatalf("invitee in room %d, want 1 (its friend's)", invitee.sess.roomNo)
+	}
+}

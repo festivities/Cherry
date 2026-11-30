@@ -322,3 +322,20 @@ func TestCirclePointReplyShapesOverHTTP(t *testing.T) {
 		t.Fatalf("gachaDetail = %v", reward["gachaDetail"])
 	}
 }
+
+// TestProfileCarriesCircle: GET /v4/profile/<aid> names the avatar's circle, so the profile popups show that Circle instead
+// of "Invite to Circle" (for a member, and for the leader's own avatar), and omits the keys for an avatar in none.
+func TestProfileCarriesCircle(t *testing.T) {
+	token := circleSession(t, "1131", 5000)
+	if rec := circleCall(t, http.MethodPost, "/v4/circle/create", createBody("Tea Club", "OPEN", ""), token); rec.Code != http.StatusOK {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	res := decodeResult(t, circleCall(t, http.MethodGet, "/v4/profile/1131", "", token))
+	if res["circleId"] != "1940000001" || res["circleName"] != "Tea Club" || res["circleLogoImgPath"] == "" {
+		t.Fatalf("own profile circle keys = %v", res)
+	}
+	store.ResetCircles()
+	if res := decodeResult(t, circleCall(t, http.MethodGet, "/v4/profile/1131", "", token)); res["circleId"] != nil {
+		t.Fatalf("profile of an avatar in no circle carries circleId %v", res["circleId"])
+	}
+}

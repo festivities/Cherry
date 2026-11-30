@@ -201,9 +201,53 @@ type squareRoom struct {
 	bosses     []*squareBossRoom          // boss lobbies and battles opened in this room, oldest first (square_boss_room.go); guarded by mu
 	invites    map[uint64]map[uint64]bool // inviter AID -> invited AIDs for regular Square invites (square_invite.go); guarded by mu
 	soccer     *squareSoccerBall          // LINE Stadium soccer ball state (square_soccer.go); guarded by mu
+	// holds are seats promised to invitees (squareAccept) until their relaystart joins or the hold expires: the accept
+	// checks for a free seat, and before holds a newcomer could take it during the invitee's map load, so the relaystart
+	// put the invitee in another room (production 2026-11-30, "room 1 full … placed in room 4"). AID -> expiry; guarded by mu.
+	holds map[uint64]time.Time
 	// square is the Square as the room's first player entered it, with the map of that day (Square.at): everyone in the
 	// room is on that map even when a season starts or ends meanwhile. Set on the first join; guarded by squareRooms.mu.
 	square Square
+}
+
+// squareHoldTTL bounds an invitee's seat hold: a first load of a big Square map can take minutes (TESTING "First entry").
+const squareHoldTTL = 3 * time.Minute
+
+// occupancyLocked is the seats taken in r for aid: its players plus live holds of other AIDs (expired holds are dropped).
+// The caller holds r.mu.
+func (r *squareRoom) occupancyLocked(aid uint64, now time.Time) uint64 {
+	n := uint64(len(r.players))
+	for a, until := range r.holds {
+		switch {
+		case !now.Before(until):
+			delete(r.holds, a)
+		case a != aid:
+			n++
+		}
+	}
+	return n
+}
+
+// hold reserves a seat for aid in room number of theme until it joins or squareHoldTTL passes. No-op when the room is gone.
+// ponytail: an invitee that never relaystarts (left, or its map failed to load) keeps the seat until the TTL; release holds
+// on session close if full rooms ever turn people away over it.
+func (rs *squareRooms) hold(theme, number uint64, secret bool, aid uint64) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	list := rs.rooms[theme]
+	if secret {
+		list = rs.secretRooms[theme]
+	}
+	r := findRoomLocked(list, number)
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.holds == nil {
+		r.holds = map[uint64]time.Time{}
+	}
+	r.holds[aid] = time.Now().Add(squareHoldTTL)
+	r.mu.Unlock()
 }
 
 // squareRooms holds the public and private secret/code rooms of each Square (world type), each sorted by number,
@@ -281,9 +325,10 @@ func firstAvailableLocked(rooms []*squareRoom, counts []uint64, limit uint64) ui
 func (rs *squareRooms) chooseLocked(theme, aid, want, limit uint64, mapStem string) uint64 {
 	rooms := rs.rooms[theme]
 	counts := make([]uint64, len(rooms))
+	now := time.Now()
 	for i, r := range rooms {
 		r.mu.Lock()
-		counts[i] = uint64(len(r.players))
+		counts[i] = r.occupancyLocked(aid, now)
 		holds := aid != 0 && slices.ContainsFunc(r.players, func(p *squarePlayer) bool { return p.aid == aid })
 		r.mu.Unlock()
 		if holds && (want == 0 || r.number == want) {
@@ -319,7 +364,7 @@ func (rs *squareRooms) roomStateFor(theme, aid, number, limit uint64, secret boo
 	r := list[i]
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if uint64(len(r.players)) < limit {
+	if r.occupancyLocked(aid, time.Now()) < limit {
 		return true, false
 	}
 	return true, aid == 0 || !slices.ContainsFunc(r.players, func(p *squarePlayer) bool { return p.aid == aid })
@@ -702,6 +747,7 @@ func (r *squareRoom) join(p *squarePlayer, spawnX, spawnY uint64) (roster []byte
 	} else {
 		r.players = append(r.players, p)
 	}
+	delete(r.holds, p.aid)
 	for inviter, invited := range r.invites {
 		delete(invited, p.aid)
 		if len(invited) == 0 {

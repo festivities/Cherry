@@ -145,6 +145,10 @@ type DiaryPost struct {
 	AchieveData       string `json:"achieveData,omitempty"`
 	AchieveLinkValue  string `json:"achieveLinkValue,omitempty"`
 	AchieveDataDetail string `json:"achieveDataDetail,omitempty"`
+	// Scrap fields are set only on shared posts (POST /v4/diary/scrap/post, imageTypeKind "scrp_post"/"scrp_ac_ex"): the
+	// original post they share. The original is read live when the post is served (web/diaryscrap.go).
+	ScrapAvatarID string `json:"scrapAvatarId,omitempty"`
+	ScrapDiaryNo  string `json:"scrapDiaryNo,omitempty"`
 }
 
 type savedSocial struct {
