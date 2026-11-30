@@ -116,6 +116,7 @@ func handleFriendSync(w http.ResponseWriter, r *http.Request) {
 			Status: 1, FriendStatus: 1, LineBuddyYn: "N", Mid: store.FriendAID,
 		})
 	}
+	official := economy.OfficialAidSet()
 	for _, rel := range rels {
 		name, img, bg := rel.aid, "", ""
 		if acc, ok := store.AccountByAvatarID(rel.aid); ok {
@@ -124,9 +125,11 @@ func handleFriendSync(w http.ResponseWriter, r *http.Request) {
 		}
 		// NaBaseFriendCell::SetAvatarImage (0x1c4431c) and NaRoomPartySearchCell (0x1ef9e60/0x1ef9d7c) gate on
 		// profileImageUrl != "" and bg != "", then fetch obsProfileImagePath.
+		// NaFriendManager::PushFriendData (0x1cffb54) and NaFriendListCell::SetAvatarName (0x1c54f34) gate the
+		// Official Avatars section, GetIsBrandFriend and the official shield badge on sDataBuddy.bot == true.
 		buddies = append(buddies, buddyRow{
 			AvatarNo: rel.aid, AvatarName: name, BuddyAvatarNo: rel.aid,
-			Status: rel.status, FriendStatus: rel.status, LineBuddyYn: "N", Mid: rel.aid,
+			Status: rel.status, FriendStatus: rel.status, Bot: official[rel.aid], LineBuddyYn: "N", Mid: rel.aid,
 			ProfileImageURL: img, ObsProfileImagePath: img, Bg: bg,
 		})
 	}
@@ -281,13 +284,20 @@ func profileBodyFor(aid, name string, hasGarden bool, viewer store.AccountSnapsh
 		friendsCount++
 	}
 	store.SocialMu.Unlock()
+	off, isOff := economy.OfficialAccountByAid(aid)
+	selfView := viewerOK && viewer.Aid == aid
+	bot := isOff && off.OfficialProfileEnabled() && (!selfView || off.OfficialOwnProfileEnabled())
 	body := map[string]any{
 		"avatarId": aid, "name": name, "nickname": name, "diaryName": name,
-		"newbie": false, "online": online, "busy": false,
+		"bot": bot, "newbie": false, "online": online, "busy": false,
 		"friendStatus": friendStatus, "friendApplyYn": !blockedByViewer && !blockedByTarget, "hasGarden": hasGarden,
 		"showGuestBook": true, "showCmt": true, "showProfile": true,
 		"diaryCount": diaryCount, "guestBookCount": guestbookCount, "friendsCount": friendsCount,
 		"myGardenAvatarInfo": map[string]any{"level": 1, "footprintCount": int64(0), "userPlanet": 0},
+	}
+	if bot {
+		// NaProfilePopup::SetBirthday (0x21de278) hides Avatar Birthday when bot=true unless useBrthYn is true.
+		body["useBrthYn"] = off.ShowBirthday
 	}
 	for k, v := range heartProfileFields(viewer.Aid, aid) {
 		body[k] = v
@@ -1808,6 +1818,10 @@ func handleFriendApply(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusBadRequest, `{"errorCode":"19500"}`)
 		return
 	}
+	if off, ok := economy.OfficialAccountByAid(aid); ok && off.AutoAccept {
+		autoAcceptOfficialFriendship(w, actor.Aid, actor.Name, aid)
+		return
+	}
 	setFriendship(w, actor.Aid, actor.Name, aid, false)
 }
 
@@ -1996,6 +2010,50 @@ func setFriendship(w http.ResponseWriter, actor, actorName, other string, accept
 			ActorName: actorName,
 		})
 	case "FRA":
+		lpn.PushFriendNoti(other, actor, actorName, "FRA", 0, 1)
+		store.AddNewsAlert(other, store.NewsAlert{
+			Type:      "FRIEND_ACCEPT",
+			At:        economy.NowFunc().UnixMilli(),
+			Actor:     actor,
+			ActorName: actorName,
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, `{"result":1}`)
+}
+
+// autoAcceptOfficialFriendship handles POST /v4/friend/apply/ toward an official account with auto_accept=true:
+// NaFriendsBrandLayerTab::MsgProc (0x1d15528 case 11175) immediately marks the brand row status=1, bot=1 on {"result":1}.
+// Enforces the caller's maxFriends cap in identity mode (not the official account's) and stays idempotent when already friends.
+func autoAcceptOfficialFriendship(w http.ResponseWriter, actor, actorName, other string) {
+	store.SocialMu.Lock()
+	prev := append([]store.Friendship(nil), store.Friendships...)
+	i := store.FriendshipIndex(actor, other, "")
+	if i >= 0 && store.Friendships[i].State == "accepted" {
+		store.SocialMu.Unlock()
+		httpx.WriteJSON(w, http.StatusOK, `{"result":1}`)
+		return
+	}
+	if capsOn() && friendCountLocked(actor, "accepted", false) >= maxFriends {
+		store.SocialMu.Unlock()
+		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
+		return
+	}
+	wasPendingFromOther := i >= 0 && store.Friendships[i].State == "pending" && store.Friendships[i].A == other
+	if i < 0 {
+		store.Friendships = append(store.Friendships, store.Friendship{A: actor, B: other, State: "accepted"})
+	} else {
+		store.Friendships[i] = store.Friendship{A: actor, B: other, State: "accepted"}
+	}
+	err := store.SaveSocialLocked(store.SocialChange{Friends: [][2]string{{actor, other}}})
+	if err != nil {
+		store.Friendships = prev
+	}
+	store.SocialMu.Unlock()
+	if err != nil {
+		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
+		return
+	}
+	if wasPendingFromOther {
 		lpn.PushFriendNoti(other, actor, actorName, "FRA", 0, 1)
 		store.AddNewsAlert(other, store.NewsAlert{
 			Type:      "FRIEND_ACCEPT",

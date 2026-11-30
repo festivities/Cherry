@@ -22,6 +22,7 @@ func TestOfficialValidation(t *testing.T) {
 		"no homepage": officialDoc(`{"aid":"10","order":1,"homepage":""}`),
 		"order 10":    officialDoc(`{"aid":"10","order":10,"homepage":""}`),
 		"no account":  officialDoc(`{"aid":"9999999","order":3,"homepage":""}`),
+		"all flags":   officialDoc(`{"aid":"10","order":5,"homepage":"https://example.com","official_profile":false,"official_own_profile":false,"show_birthday":true,"auto_accept":true}`),
 	}
 	for name, raw := range good {
 		if err := opdata.Validate("official.json", []byte(raw)); err != nil {
@@ -75,8 +76,30 @@ func TestOfficialPublishIsLive(t *testing.T) {
 	if set := OfficialAidSet(); !set["4001"] || len(set) != 1 {
 		t.Fatalf("after publish OfficialAidSet = %v, want {4001}", set)
 	}
+	acc, ok := OfficialAccountByAid("4001")
+	if !ok || !acc.OfficialProfileEnabled() || !acc.OfficialOwnProfileEnabled() || acc.ShowBirthday || acc.AutoAccept {
+		t.Fatalf("defaults for 4001 = %+v (ok=%v), want profile=true own=true birthday=false auto_accept=false", acc, ok)
+	}
 	restore()
 	if got := OfficialAccounts(); len(got) != 0 {
 		t.Fatalf("after restore OfficialAccounts = %+v, want empty", got)
+	}
+	if _, ok := OfficialAccountByAid("4001"); ok {
+		t.Fatal("after restore OfficialAccountByAid(4001) still true")
+	}
+}
+
+// TestOfficialBooleanOverrides verifies explicit false/true values override the defaults.
+func TestOfficialBooleanOverrides(t *testing.T) {
+	restore, err := SetOfficialForTest(officialDoc(
+		`{"aid":"4010","order":1,"homepage":"https://example.com","official_profile":false,"official_own_profile":false,"show_birthday":true,"auto_accept":true}`,
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restore)
+	acc, ok := OfficialAccountByAid("4010")
+	if !ok || acc.OfficialProfileEnabled() || acc.OfficialOwnProfileEnabled() || !acc.ShowBirthday || !acc.AutoAccept {
+		t.Fatalf("overrides = %+v (ok=%v)", acc, ok)
 	}
 }

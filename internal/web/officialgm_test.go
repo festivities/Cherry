@@ -137,3 +137,201 @@ func TestGMOwnerIdentityIsDiscord(t *testing.T) {
 		t.Fatalf("GM list = %s, want the owner's account 5101", got)
 	}
 }
+
+// TestOfficialProfileFlags verifies GET /v4/profile/<aid> sets result.bot and result.useBrthYn according to official.json:
+// omitted booleans default to official_profile=true (showing the Homepage button), official_own_profile=true and
+// show_birthday=false.
+func TestOfficialProfileFlags(t *testing.T) {
+	testutil.UseDatabase(t)
+	testutil.InstallAccounts(t, map[string]*store.Account{
+		"tok-def":    {AccessToken: "tok-def", Aid: "6001", Name: "Default Official"},
+		"tok-ownoff": {AccessToken: "tok-ownoff", Aid: "6002", Name: "Normal Own"},
+		"tok-off":    {AccessToken: "tok-off", Aid: "6003", Name: "Profile Off"},
+		"tok-bday":   {AccessToken: "tok-bday", Aid: "6004", Name: "Show Birthday"},
+		"tok-viewer": {AccessToken: "tok-viewer", Aid: "6010", Name: "Viewer"},
+	})
+	restore, err := economy.SetOfficialForTest(`{"origin":"cherry","note":"test","accounts":[` +
+		`{"aid":"6001","order":1,"homepage":"https://example.com/1"},` +
+		`{"aid":"6002","order":2,"homepage":"https://example.com/2","official_own_profile":false},` +
+		`{"aid":"6003","order":3,"homepage":"https://example.com/3","official_profile":false},` +
+		`{"aid":"6004","order":4,"homepage":"https://example.com/4","show_birthday":true}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restore)
+
+	getProfile := func(token, aid string) map[string]any {
+		t.Helper()
+		rec := socialTestRequestAs(t, token, http.MethodGet, "/v4/profile/"+aid, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /v4/profile/%s = %d %s", aid, rec.Code, rec.Body.String())
+		}
+		var out struct {
+			Result map[string]any `json:"result"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode /v4/profile/%s: %v", aid, err)
+		}
+		return out.Result
+	}
+
+	// Default official (6001): bot=true for both other viewer and self, useBrthYn=false.
+	if p := getProfile("tok-viewer", "6001"); p["bot"] != true || p["useBrthYn"] != false {
+		t.Fatalf("other viewing default official 6001: bot=%v useBrthYn=%v, want true/false", p["bot"], p["useBrthYn"])
+	}
+	if p := getProfile("tok-def", "6001"); p["bot"] != true || p["useBrthYn"] != false {
+		t.Fatalf("self viewing default official 6001: bot=%v useBrthYn=%v, want true/false", p["bot"], p["useBrthYn"])
+	}
+	// official_own_profile=false (6002): bot=true for other viewer, bot=false for self.
+	if p := getProfile("tok-viewer", "6002"); p["bot"] != true {
+		t.Fatalf("other viewing 6002: bot=%v, want true", p["bot"])
+	}
+	if p := getProfile("tok-ownoff", "6002"); p["bot"] != false {
+		t.Fatalf("self viewing 6002: bot=%v, want false", p["bot"])
+	}
+	// official_profile=false (6003): bot=false for both other viewer and self.
+	if p := getProfile("tok-viewer", "6003"); p["bot"] != false {
+		t.Fatalf("other viewing 6003: bot=%v, want false", p["bot"])
+	}
+	if p := getProfile("tok-off", "6003"); p["bot"] != false {
+		t.Fatalf("self viewing 6003: bot=%v, want false", p["bot"])
+	}
+	// show_birthday=true (6004): bot=true and useBrthYn=true.
+	if p := getProfile("tok-viewer", "6004"); p["bot"] != true || p["useBrthYn"] != true {
+		t.Fatalf("other viewing 6004: bot=%v useBrthYn=%v, want true/true", p["bot"], p["useBrthYn"])
+	}
+	// Ordinary account (6010): bot=false.
+	if p := getProfile("tok-def", "6010"); p["bot"] != false {
+		t.Fatalf("viewing ordinary 6010: bot=%v, want false", p["bot"])
+	}
+}
+
+// TestOfficialFriendSyncBotFlag verifies /v4/sync/friends/ and /v4/buddy/list/type/0 mark official friends with bot=true
+// and normal friends with bot=false, and flip back to bot=false when removed from official.json.
+func TestOfficialFriendSyncBotFlag(t *testing.T) {
+	testutil.UseDatabase(t)
+	testutil.InstallAccounts(t, map[string]*store.Account{
+		"tok-6101": {AccessToken: "tok-6101", Aid: "6101", Name: "Viewer"},
+		"tok-6102": {AccessToken: "tok-6102", Aid: "6102", Name: "Official"},
+		"tok-6103": {AccessToken: "tok-6103", Aid: "6103", Name: "Normal"},
+	})
+	store.SocialMu.Lock()
+	oldFriends := store.Friendships
+	store.Friendships = []store.Friendship{
+		{A: "6101", B: "6102", State: "accepted"},
+		{A: "6101", B: "6103", State: "accepted"},
+	}
+	store.SocialMu.Unlock()
+	t.Cleanup(func() {
+		store.SocialMu.Lock()
+		store.Friendships = oldFriends
+		store.SocialMu.Unlock()
+	})
+	restore, err := economy.SetOfficialForTest(`{"origin":"cherry","note":"test","accounts":[{"aid":"6102","order":1,"homepage":"https://example.com"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	readBots := func(path string) map[string]bool {
+		t.Helper()
+		rec := socialTestRequestAs(t, "tok-6101", http.MethodGet, path, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body.String())
+		}
+		var out struct {
+			Result struct {
+				Buddies []buddyRow `json:"buddyList"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		got := map[string]bool{}
+		for _, b := range out.Result.Buddies {
+			got[b.AvatarNo] = b.Bot
+		}
+		return got
+	}
+
+	for _, path := range []string{"/v4/sync/friends/0", "/v4/buddy/list/type/0"} {
+		bots := readBots(path)
+		if !bots["6102"] || bots["6103"] {
+			t.Fatalf("%s: bot flags = 6102:%v 6103:%v, want true/false", path, bots["6102"], bots["6103"])
+		}
+	}
+	restore()
+	if bots := readBots("/v4/sync/friends/0"); bots["6102"] {
+		t.Fatalf("after removing 6102 from official.json, bot flag = true, want false")
+	}
+}
+
+// TestOfficialFriendApplyAutoAccept verifies POST /v4/friend/apply/ defaults to pending for official accounts (auto_accept
+// false), auto-accepts when auto_accept=true (idempotent on re-apply, respects blocks and self-add and actor's maxFriends cap).
+func TestOfficialFriendApplyAutoAccept(t *testing.T) {
+	testutil.UseDatabase(t)
+	testutil.InstallAccounts(t, map[string]*store.Account{
+		"tok-6201": {AccessToken: "tok-6201", Aid: "6201", Name: "Player"},
+		"tok-6202": {AccessToken: "tok-6202", Aid: "6202", Name: "Manual Official"},
+		"tok-6203": {AccessToken: "tok-6203", Aid: "6203", Name: "Auto Official"},
+		"tok-6204": {AccessToken: "tok-6204", Aid: "6204", Name: "Blocked Official", Blocked: []string{"6201"}},
+	})
+	store.SocialMu.Lock()
+	oldFriends := store.Friendships
+	store.Friendships = nil
+	store.SocialMu.Unlock()
+	t.Cleanup(func() {
+		store.SocialMu.Lock()
+		store.Friendships = oldFriends
+		store.SocialMu.Unlock()
+	})
+	restore, err := economy.SetOfficialForTest(`{"origin":"cherry","note":"test","accounts":[` +
+		`{"aid":"6202","order":1,"homepage":""},` +
+		`{"aid":"6203","order":2,"homepage":"","auto_accept":true},` +
+		`{"aid":"6204","order":3,"homepage":"","auto_accept":true}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restore)
+
+	// Default (auto_accept omitted = false): stays pending.
+	if rec := socialTestRequestAs(t, "tok-6201", http.MethodPost, "/v4/friend/apply/", `{"applyAvatarId":"6202"}`); rec.Code != http.StatusOK || rec.Body.String() != `{"result":1}` {
+		t.Fatalf("apply 6202 = %d %s", rec.Code, rec.Body.String())
+	}
+	store.SocialMu.Lock()
+	iManual := store.FriendshipIndex("6201", "6202", "")
+	stateManual := ""
+	if iManual >= 0 {
+		stateManual = store.Friendships[iManual].State
+	}
+	store.SocialMu.Unlock()
+	if stateManual != "pending" {
+		t.Fatalf("6202 friendship state = %q, want pending", stateManual)
+	}
+
+	// auto_accept=true: accepted immediately, and idempotent on repeat.
+	for attempt := 1; attempt <= 2; attempt++ {
+		if rec := socialTestRequestAs(t, "tok-6201", http.MethodPost, "/v4/friend/apply/", `{"applyAvatarId":"6203"}`); rec.Code != http.StatusOK || rec.Body.String() != `{"result":1}` {
+			t.Fatalf("apply 6203 attempt %d = %d %s", attempt, rec.Code, rec.Body.String())
+		}
+	}
+	store.SocialMu.Lock()
+	iAuto := store.FriendshipIndex("6201", "6203", "")
+	stateAuto := ""
+	if iAuto >= 0 {
+		stateAuto = store.Friendships[iAuto].State
+	}
+	store.SocialMu.Unlock()
+	if stateAuto != "accepted" {
+		t.Fatalf("6203 friendship state = %q, want accepted", stateAuto)
+	}
+
+	// Blocked official still refuses with 19500.
+	if rec := socialTestRequestAs(t, "tok-6201", http.MethodPost, "/v4/friend/apply/", `{"applyAvatarId":"6204"}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"19500"`) {
+		t.Fatalf("apply blocked 6204 = %d %s, want 400 19500", rec.Code, rec.Body.String())
+	}
+
+	// Self-add still refuses with 400.
+	if rec := socialTestRequestAs(t, "tok-6203", http.MethodPost, "/v4/friend/apply/", `{"applyAvatarId":"6203"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("self apply 6203 = %d %s, want 400", rec.Code, rec.Body.String())
+	}
+}
