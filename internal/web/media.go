@@ -156,7 +156,30 @@ func handleProfileImageDownloadAt(w http.ResponseWriter, r *http.Request, dir st
 		writeDiaryMediaJSON(w, http.StatusNotFound, diaryMediaNotFoundBody)
 		return
 	}
-	serveMediaFile(w, r, diaryMediaHashPath(dir, oid[:i], oid[i+1:], oid), true)
+	aid := oid[:i]
+	path := diaryMediaHashPath(dir, aid, oid[i+1:], oid)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		if fallback, ok := currentProfileMediaPath(dir, aid); ok {
+			path = fallback
+		}
+	}
+	serveMediaFile(w, r, path, true)
+}
+
+// currentProfileMediaPath returns the on-disk path of aid's current saved profile picture, when aid is a live account
+// with a valid /lineplay/pr/<aid>_<ctime> picture. Used by handleProfileImageDownloadAt when a client asks for a stale
+// replaced picture OID that SaveProfileImageLocked has already deleted.
+func currentProfileMediaPath(dir, aid string) (string, bool) {
+	img, _, _ := profilePicture(aid)
+	curOID, ok := strings.CutPrefix(strings.TrimPrefix(img, "/"), "lineplay/pr/")
+	if !ok {
+		return "", false
+	}
+	j := strings.LastIndex(curOID, "_")
+	if j < 0 || curOID[:j] != aid || !store.ValidDiaryMediaTuple(curOID[:j], curOID[j+1:], curOID) {
+		return "", false
+	}
+	return diaryMediaHashPath(dir, aid, curOID[j+1:], curOID), true
 }
 
 func defaultProfileMediaDir() (string, error) { return store.MediaDir(store.MediaProfile) }
