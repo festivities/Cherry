@@ -77,6 +77,12 @@ type Config struct {
 	// ("" = off).
 	LedgerDays    int
 	GeoCountryURL string
+	// The log file (cmd/cherry logfile.go): LogDir "" logs to stdout only (the journal under systemd); otherwise hourly files
+	// there, gzipped once their hour ends and deleted after LogKeepDays (0 = no age limit) or beyond LogMaxBytes in all
+	// (0 = no size limit).
+	LogDir      string
+	LogKeepDays int
+	LogMaxBytes int64
 }
 
 // setting is one row of the table. The flag is the key with dashes for dots, the environment name is CHERRY_ plus the
@@ -134,6 +140,9 @@ var settings = []setting{
 	{"retention.chat-days", "30", "days the chat log keeps a player's message, then the sweep deletes it; 0 keeps every message"},
 	{"retention.ledger-days", "30", "days raw ledger lines are kept once their day is rolled up into the daily totals (30 at least); 0 keeps every line"},
 	{"geo.country-url", "https://api.country.is/", "country.is batch endpoint for the staff pages' country of avatars whose client sent none (their /24 or /48 network is sent, never the address); empty = off"},
+	{"log.dir", "", "absolute directory for the log: hourly files cherry-YYYYMMDD-HH.log, gzipped when the hour ends (start-up and shutdown lines also go to stdout); empty = stdout only"},
+	{"log.keep-days", "14", "days the log files in log.dir are kept; 0 = no age limit"},
+	{"log.max-bytes", "26843545600", "bytes the log files in log.dir may take in all, oldest deleted first (default 25 GiB); 0 = no size limit"},
 }
 
 // identityDefaults are the limit settings' defaults in identity modes (discord, dev-fake); lab-guest keeps the table's
@@ -235,6 +244,10 @@ func parse(args []string, lookup func(string) (string, bool)) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("config: uploads.max-png-bytes: %q is not a whole number", values["uploads.max-png-bytes"])
 	}
+	logMaxBytes, err := strconv.ParseInt(values["log.max-bytes"], 10, 64)
+	if err != nil || logMaxBytes < 0 {
+		return Config{}, fmt.Errorf("config: log.max-bytes: %q is not a whole number of zero or more", values["log.max-bytes"])
+	}
 	c := Config{
 		UploadsOff: !uploadsOn, UploadQuotaBytes: quotaBytes,
 		UploadMaxTotalBytes: maxTotalBytes, UploadMaxReceiveBytes: maxReceiveBytes,
@@ -252,6 +265,7 @@ func parse(args []string, lookup func(string) (string, bool)) (Config, error) {
 		StaffRedirect: strings.TrimSpace(values["staff.discord.redirect"]),
 		TLSCert:       values["tls.cert-file"], TLSKey: values["tls.key-file"],
 		GeoCountryURL: strings.TrimSpace(values["geo.country-url"]),
+		LogDir:        strings.TrimSpace(values["log.dir"]), LogMaxBytes: logMaxBytes,
 	}
 	if c.Signup == "" {
 		c.Signup = DefaultSignup(c.AuthMode)
@@ -286,6 +300,7 @@ func parse(args []string, lookup func(string) (string, bool)) (Config, error) {
 		{"limits.max-players", &c.MaxPlayers},
 		{"retention.deleted-days", &c.DeletedDays}, {"retention.idle-token-days", &c.IdleTokenDays},
 		{"retention.chat-days", &c.ChatDays}, {"retention.ledger-days", &c.LedgerDays},
+		{"log.keep-days", &c.LogKeepDays},
 	} {
 		v, err := strconv.Atoi(values[n.key])
 		if err != nil || v < 0 {
@@ -324,6 +339,9 @@ func (c Config) check() error {
 		if c.DNS != "" {
 			return errors.New("config: server.public=true turns the DNS sink off; set listen.dns to an empty value")
 		}
+	}
+	if c.LogDir != "" && !filepath.IsAbs(c.LogDir) {
+		return fmt.Errorf("config: log.dir %q must be an absolute directory", c.LogDir)
 	}
 	if n := utf8.RuneCountInString(c.ServerName); n == 0 || n > 64 || strings.IndexFunc(c.ServerName, unicode.IsControl) >= 0 {
 		return errors.New("config: server.name must be 1 to 64 printable characters")

@@ -10,13 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"cherry/internal/metrics"
 )
 
-// TestItemNameLookupLogging: a successful item-name lookup is counted but not logged; a refused one (429) is logged. A
-// successful game request is not logged either, unless it is slow; a failed one is.
+// TestItemNameLookupLogging: a successful item-name lookup is counted but not logged; a refused one (429) and any other
+// request are logged.
 func TestItemNameLookupLogging(t *testing.T) {
 	var buf bytes.Buffer
 	status := http.StatusOK
@@ -36,22 +35,9 @@ func TestItemNameLookupLogging(t *testing.T) {
 	}
 	buf.Reset()
 	status = http.StatusOK
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v4/other", nil))
-	if buf.Len() != 0 {
-		t.Fatalf("a 200 game request was logged: %s", buf.String())
-	}
-	status = http.StatusInternalServerError
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v4/other", nil))
-	if !strings.Contains(buf.String(), `url="/v4/other" status=500`) {
-		t.Fatalf("a 500 game request was not logged: %q", buf.String())
-	}
-	buf.Reset()
-	status = http.StatusOK
-	defer func(d time.Duration) { slowRequest = d }(slowRequest)
-	slowRequest = 0
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v4/slow", nil))
-	if !strings.Contains(buf.String(), `url="/v4/slow" status=200`) {
-		t.Fatalf("a slow 200 was not logged: %q", buf.String())
+	if !strings.Contains(buf.String(), `url="/v4/other"`) {
+		t.Fatalf("a 200 GET was not logged: %q", buf.String())
 	}
 }
 
@@ -75,15 +61,10 @@ func TestStaticReadLogging(t *testing.T) {
 	}
 }
 
-// TestAuthQueryIsRedacted: the request log keeps a successful /auth/ request's path but never its query or a referer, and
-// keeps other queries (here on a failed request: a successful game request is not logged).
+// TestAuthQueryIsRedacted:the request log keeps an /auth/ path but never its query or a referer, and keeps other queries.
 func TestAuthQueryIsRedacted(t *testing.T) {
 	var buf bytes.Buffer
-	h := WithLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/auth/") {
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}), log.New(&buf, "", 0))
+	h := WithLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}), log.New(&buf, "", 0))
 	req := httptest.NewRequest(http.MethodGet, "/auth/v1/discord/callback?code=SECRETCODE&state=SERVERSTATE", nil)
 	req.Header.Set("Referer", "https://discord.example/oauth2/authorize?state=SERVERSTATE")
 	h.ServeHTTP(httptest.NewRecorder(), req)

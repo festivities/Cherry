@@ -451,24 +451,19 @@ func TestGatewayObserverBannerHello(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("gateway observer did not return")
 	}
-	for _, want := range []string{
-		"OBS :10000 open-retry remote=pipe agent=10",
-		"OBS :10000 garden-login remote=pipe result=197121",
-		"OBS :10000 garden-room-enter remote=pipe result=197377 map=" + economy.DefaultGardenMap(),
-		"OBS :10000 garden-relay-start remote=pipe result=0",
-		"garden-quest list aid=",
-		"garden-room-enter remote=pipe invalid owner aid",
-	} {
-		if !bytes.Contains(output.Bytes(), []byte(want)) {
-			t.Fatalf("gateway observation lacks %q: %s", want, output.String())
-		}
-	}
-	// The 2026-11-30 log trim: no payload leak, and no line for a successful handshake, an answered TLUP request or a frame a
-	// handler logs itself (the Room Party enter).
-	for _, gone := range []string{"K3Y", "open-control", "OBS :10000 hello ", "direct-reply", "packetId=66", "agent=4 msgid=1"} {
-		if bytes.Contains(output.Bytes(), []byte(gone)) {
-			t.Fatalf("gateway observation logs %q: %s", gone, output.String())
-		}
+	if !bytes.Contains(output.Bytes(), []byte("ROOMPARTY open-control")) ||
+		!bytes.Contains(output.Bytes(), []byte("OBS :10000 open-control remote=pipe agent=10")) ||
+		!bytes.Contains(output.Bytes(), []byte("OBS :10000 open-retry remote=pipe agent=10")) ||
+		!bytes.Contains(output.Bytes(), []byte("OBS :10000 hello ")) ||
+		!bytes.Contains(output.Bytes(), []byte("packetId=66")) ||
+		!bytes.Contains(output.Bytes(), []byte("OBS :10000 garden-login remote=pipe result=197121")) ||
+		!bytes.Contains(output.Bytes(), []byte("OBS :10000 garden-room-enter remote=pipe result=197377 map="+economy.DefaultGardenMap())) ||
+		!bytes.Contains(output.Bytes(), []byte("OBS :10000 garden-relay-start remote=pipe result=0")) ||
+		!bytes.Contains(output.Bytes(), []byte("garden-quest list aid=")) ||
+		!bytes.Contains(output.Bytes(), []byte("garden-room-enter remote=pipe invalid owner aid")) ||
+		!bytes.Contains(output.Bytes(), []byte("agent=4 msgid=1 bytes=15")) ||
+		bytes.Contains(output.Bytes(), []byte("K3Y")) {
+		t.Fatalf("gateway observation missing framed exchanges or leaked payload: %s", output.String())
 	}
 }
 

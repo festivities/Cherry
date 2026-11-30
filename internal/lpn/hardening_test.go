@@ -73,21 +73,3 @@ func TestPartyInviteCancelNeedsHost(t *testing.T) {
 		t.Fatal("the host's cancel did not drop the invitation")
 	}
 }
-
-// TestRawDataLine: the raw "OBS data" line is kept only for frames nothing else logs (2026-11-30 log trim).
-func TestRawDataLine(t *testing.T) {
-	for _, c := range []struct {
-		agent int
-		msgid uint16
-		want  bool
-	}{
-		{squareAgent, 6, false}, {roomPartyAgent, 8, false}, // their handlers log unknown requests themselves
-		{10, 0, false}, {10, 1, false}, {10, 3, false}, {10, 15, false}, {10, gardenFootprintReq, false}, {10, gardenEnterValidateReq, false},
-		{10, 7, true}, // a Garden request Cherry does not answer
-		{circleAgent, 1, true}, {treasureAgent, 1, true}, {5, 0, true},
-	} {
-		if got := rawDataLine(c.agent, c.msgid); got != c.want {
-			t.Errorf("rawDataLine(%d, %d) = %v, want %v", c.agent, c.msgid, got, c.want)
-		}
-	}
-}

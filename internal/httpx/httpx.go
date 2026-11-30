@@ -162,11 +162,9 @@ func IsItemNameLookup(r *http.Request) bool {
 	return r.Method == http.MethodPost && (r.URL.Path == "/v4/items/dress/some" || r.URL.Path == "/v4/items/room/some")
 }
 
-// staticPrefixes are the GET paths that serve files: the asset store, the Cherry pictures, the butler voice packs, the
-// profile and diary pictures, and the map pack and craft folders (assets.PackDirs, assets.CraftDirs; httpx sits below
-// assets, so they are spelled out here and a web test keeps them in step). Everything else is a game request.
-var staticPrefixes = []string{"/arts_", "/img/read/", "/notice/", "/cherry/", "/web/", "/lineplay/", "/r/lineplay/", "/v4/resource/splash/",
-	"/butler_voice_master/", "/garden/", "/world/", "/circle/", "/garden01/", "/craft01/", "/photozone/frame/"}
+// staticPrefixes are the GET paths that serve files: the asset store, the Cherry pictures, the butler voice packs and the
+// profile and diary pictures. Everything else is a game request.
+var staticPrefixes = []string{"/arts_", "/img/read/", "/notice/", "/cherry/", "/web/", "/lineplay/", "/r/lineplay/", "/v4/resource/splash/", "/butler_voice_master/"}
 
 // IsStaticGET reports whether r is a file read the limits exempt: a GET or HEAD of a static prefix, or a map pack ("/../").
 func IsStaticGET(r *http.Request) bool {
@@ -185,15 +183,10 @@ func IsStaticGET(r *http.Request) bool {
 	return false
 }
 
-// slowRequest is the duration from which a successful request is logged anyway ("loading forever" reports). A variable
-// only so the test can lower it.
-var slowRequest = 2 * time.Second
-
-// WithLogging counts every request (metrics.Requests; item-name lookups and static reads also in metrics.ItemLookups,
-// metrics.StaticReads) and logs the failures (4xx and 5xx, 429 included), the sign-in routes (/auth/) and any request
-// slower than slowRequest. Successful game requests are not logged (owner, 2026-11-30): at peak they were 42 % of the
-// journal's lines and 69 % of its bytes, and journald keeps only 10k lines per 30 s, so they pushed the refusals out.
-// State changes stay on record in the database (ledger, media_files, audit).
+// WithLogging counts and logs every request. A successful one (below 400, 304 included) of an item-name lookup or a static
+// read is counted (metrics.ItemLookups, metrics.StaticReads) but not logged: the client sends them 10+ a second
+// (client-inherent, REFERENCE "Known client-inherent limits"), and journald keeps only 10k lines per 30 s, so they pushed
+// the refusals out. Failures (4xx and 5xx, 429 included) are still logged.
 func WithLogging(next http.Handler, logger *log.Logger) http.Handler {
 	var seq atomic.Uint64
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -213,8 +206,7 @@ func WithLogging(next http.Handler, logger *log.Logger) http.Handler {
 		if status == 0 {
 			status = http.StatusOK
 		}
-		elapsed := time.Since(start)
-		if status < http.StatusBadRequest && elapsed < slowRequest && !strings.HasPrefix(r.URL.Path, "/auth/") {
+		if (lookup || static) && status < http.StatusBadRequest {
 			return
 		}
 		sni := ""
@@ -222,7 +214,7 @@ func WithLogging(next http.Handler, logger *log.Logger) http.Handler {
 			sni = r.TLS.ServerName
 		}
 		logger.Printf("REQ #%d remote=%s sni=%q host=%q method=%s url=%q status=%d duration=%s headers=%s",
-			seq.Add(1), r.RemoteAddr, sni, r.Host, r.Method, logURL(r.URL), status, elapsed, FormatHeaders(r.Header))
+			seq.Add(1), r.RemoteAddr, sni, r.Host, r.Method, logURL(r.URL), status, time.Since(start), FormatHeaders(r.Header))
 	})
 }
 

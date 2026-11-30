@@ -98,13 +98,16 @@ func serveSessionConn(conn net.Conn, logger *log.Logger) {
 		logger.Printf("SESSION banner remote=%s err=%v", remote, err)
 		return
 	}
+	logger.Printf("SESSION banner remote=%s hex=%s", remote, hex.EncodeToString(sessionBanner))
 
 	hello := make([]byte, len(sessionHello))
 	if _, err := io.ReadFull(conn, hello); err != nil {
 		logger.Printf("SESSION hello remote=%s err=%v", remote, err)
 		return
 	}
-	if !bytes.Equal(hello, sessionHello) {
+	if bytes.Equal(hello, sessionHello) {
+		logger.Printf("SESSION hello remote=%s hex=%s", remote, hex.EncodeToString(hello))
+	} else {
 		logger.Printf("SESSION hello remote=%s protocol error hex=%s want=%s", remote, hex.EncodeToString(hello), hex.EncodeToString(sessionHello))
 	}
 
