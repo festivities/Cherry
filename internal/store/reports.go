@@ -477,19 +477,26 @@ func CountReportsAgainst(aid string) (int, error) {
 	return n, err
 }
 
-// SearchReports returns up to limit reports whose reporter or target is the avatar id q exactly, newest first, and whether more
-// exist. A q that is not an avatar id finds nothing.
+// SearchReports returns up to limit reports whose reporter or target is the avatar id q (or the avatar id of an Avatar
+// Code q) exactly, newest first, and whether more exist. A q that is neither an avatar id nor an Avatar Code finds nothing.
 func SearchReports(q string, limit int) ([]ReportRow, bool, error) {
 	d := attachedDB()
 	if d == nil {
 		return nil, false, ErrNoDatabase
 	}
 	out := []ReportRow{}
-	if !ValidAvatarID(q) || limit < 1 {
+	aid := q
+	if !ValidAvatarID(aid) {
+		var ok bool
+		if aid, ok = IDForAvatarCode(q); !ok || !ValidAvatarID(aid) {
+			return out, false, nil
+		}
+	}
+	if limit < 1 {
 		return out, false, nil
 	}
 	err := d.View(func(qr Querier) error {
-		rows, err := qr.Query(reportCols+` WHERE reporter_aid = ? OR target_aid = ? ORDER BY id DESC LIMIT ?`, q, q, limit+1)
+		rows, err := qr.Query(reportCols+` WHERE reporter_aid = ? OR target_aid = ? ORDER BY id DESC LIMIT ?`, aid, aid, limit+1)
 		if err != nil {
 			return err
 		}

@@ -271,16 +271,20 @@ func DeletedAvatarsOfIdentity(identity string, limit int) ([]DeletedAvatar, erro
 		WHERE identity = ? ORDER BY id DESC LIMIT ?`, identity, limit)
 }
 
-// SearchDeletedAvatars returns up to limit deleted avatars whose avatar id is q exactly or whose name contains q (any case),
-// newest first. more reports that there are more. An empty q finds nothing.
+// SearchDeletedAvatars returns up to limit deleted avatars whose avatar id is q exactly, whose Avatar Code matches q,
+// or whose name contains q (any case), newest first. more reports that there are more. An empty q finds nothing.
 func SearchDeletedAvatars(q string, limit int) (rows []DeletedAvatar, more bool, err error) {
 	q = strings.TrimSpace(q)
 	if q == "" || limit < 1 {
 		return nil, false, nil
 	}
+	aidMatch := q
+	if codeAid, ok := IDForAvatarCode(q); ok {
+		aidMatch = codeAid
+	}
 	// ponytail: the name is a scan of the table; index a lowercased name column when the table grows past a few thousand rows.
 	rows, err = deletedQuery(`SELECT id, aid, identity, name, deleted_at, restored_at, COALESCE(restored_account, 0) FROM deleted_avatars
-		WHERE aid = ? OR instr(lower(name), lower(?)) > 0 ORDER BY id DESC LIMIT ?`, q, q, limit+1)
+		WHERE aid = ? OR aid = ? OR instr(lower(name), lower(?)) > 0 ORDER BY id DESC LIMIT ?`, q, aidMatch, q, limit+1)
 	if err != nil {
 		return nil, false, err
 	}

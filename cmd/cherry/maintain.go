@@ -31,6 +31,9 @@ func maintain(ctx context.Context, logger *log.Logger, c config.Config) {
 			if err := store.FlushTokenUse(); err != nil {
 				logger.Printf("cherry: token last-use write failed: %v", err)
 			}
+			if err := store.FlushPlayerIPs(); err != nil {
+				logger.Printf("cherry: player IP write failed: %v", err)
+			}
 			if geo != nil {
 				if n, err := geo.round(ctx, lpn.Online(), time.Now()); err != nil {
 					logger.Printf("cherry: country lookup failed: %v", err)

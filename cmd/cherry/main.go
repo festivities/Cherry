@@ -299,6 +299,9 @@ func main() {
 	if err := store.FlushTokenUse(); err != nil { // the last-use times the batch has not written yet
 		logger.Printf("cherry: token last-use write at shutdown: %v", err)
 	}
+	if err := store.FlushPlayerIPs(); err != nil { // the last-connected IPs the batch has not written yet
+		logger.Printf("cherry: player IP write at shutdown: %v", err)
+	}
 	if err := store.CloseStore(); err != nil {
 		logger.Printf("cherry: close database: %v", err)
 	}

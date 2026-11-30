@@ -226,8 +226,11 @@ func sessionAccount(body []byte) uint64 {
 // the game on the gateway with no session (no chat, no pushes; production 2026-11-22: 240 of 271 refused players).
 func bindSession(aid uint64, c *lockedConn) {
 	sessionConnsMu.Lock()
-	defer sessionConnsMu.Unlock()
 	sessionConns[aid] = c
+	sessionConnsMu.Unlock()
+	if c != nil && c.remote != "" {
+		store.RecordPlayerIPByAid(strconv.FormatUint(aid, 10), c.remote)
+	}
 }
 
 // ServerFull reports whether the concurrent player cap (limits.max-players, live on Owner Settings) is reached: the

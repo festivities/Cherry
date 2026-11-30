@@ -67,3 +67,53 @@ func TestCountryLookupPostsOnlyUnknownPublicNetworks(t *testing.T) {
 		t.Fatalf("second round asked again (%d requests, %v)", len(asked), err)
 	}
 }
+
+func TestCountryLookupRefreshesOnNetworkChange(t *testing.T) {
+	testutil.InstallAccounts(t, map[string]*store.Account{
+		"tok-a": {AccessToken: "tok-a", Aid: "711", Name: "Traveler"},
+	})
+	t.Cleanup(func() { store.SetGeoCountriesForTest(nil) })
+
+	var mu sync.Mutex
+	var asked [][]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var addrs []string
+		if json.NewDecoder(r.Body).Decode(&addrs) != nil {
+			http.Error(w, "bad", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		asked = append(asked, addrs)
+		mu.Unlock()
+		resp := []map[string]string{}
+		for _, a := range addrs {
+			switch a {
+			case "203.0.113.0":
+				resp = append(resp, map[string]string{"ip": a, "country": "ID"})
+			case "198.51.100.0":
+				resp = append(resp, map[string]string{"ip": a, "country": "JP"})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	defer srv.Close()
+
+	g := newGeoLookup(srv.URL)
+	if n, err := g.round(context.Background(), []lpn.Connection{{Aid: 711, Listener: "session", Remote: "203.0.113.0/24"}}, time.Now()); err != nil || n != 1 {
+		t.Fatalf("round 1 = %d (%v), want 1", n, err)
+	}
+	if p := store.PlayersOfAids([]string{"711"})["711"]; p.Country != "ID" || !p.CountryByIP {
+		t.Fatalf("after round 1 = %+v, want ID by IP", p)
+	}
+
+	// Moving to a new /24 refreshes geo_countries to JP; staying on it does not re-ask.
+	if n, err := g.round(context.Background(), []lpn.Connection{{Aid: 711, Listener: "session", Remote: "198.51.100.0/24"}}, time.Now()); err != nil || n != 1 {
+		t.Fatalf("round 2 = %d (%v), want 1", n, err)
+	}
+	if p := store.PlayersOfAids([]string{"711"})["711"]; p.Country != "JP" || !p.CountryByIP {
+		t.Fatalf("after round 2 = %+v, want JP by IP", p)
+	}
+	if n, err := g.round(context.Background(), []lpn.Connection{{Aid: 711, Listener: "session", Remote: "198.51.100.0/24"}}, time.Now()); err != nil || n != 0 || len(asked) != 2 {
+		t.Fatalf("round 3 = %d (%v), asked=%d, want 0 and 2 total requests", n, err, len(asked))
+	}
+}

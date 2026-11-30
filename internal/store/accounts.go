@@ -205,6 +205,9 @@ func reloadOtherStoresLocked(d *DB) error {
 	if err := loadGeoCountries(d); err != nil {
 		return err
 	}
+	if err := loadPlayerIPs(d); err != nil {
+		return err
+	}
 	if err := loadItemNames(d); err != nil {
 		return err
 	}
@@ -238,6 +241,7 @@ func CloseStore() error {
 	database.Store(nil)
 	AccountsMu.Unlock()
 	clearItemNames()
+	clearPlayerIPs()
 	if d == nil {
 		return nil
 	}
@@ -625,6 +629,7 @@ func SwapAccountsForTest(entries map[string]*Account) (restore func(), err error
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
 	prev := captureLocked()
+	clearPlayerIPs()
 	accountsByHash, accountList, accountRows, pendingTokens = map[string]*Account{}, nil, map[*Account]*rowState{}, nil
 	for _, token := range slices.Sorted(maps.Keys(entries)) {
 		acc := entries[token]
@@ -673,6 +678,7 @@ func ClearMemoryForTest() func() {
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
 	prev := captureLocked()
+	clearPlayerIPs()
 	accountsByHash, accountList, accountRows, pendingTokens = map[string]*Account{}, nil, map[*Account]*rowState{}, nil
 	LatestAcc, savedLatest, savedNext = nil, nil, 0
 	return func() {

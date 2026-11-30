@@ -16,10 +16,10 @@ import (
 
 const searchRows = 20 // hits per group
 
-// searchPlayer is a player hit: its page, avatar id, name and identity (masked as the logs mask it).
+// searchPlayer is a player hit: its page, avatar id, avatar code, name and identity (masked as the logs mask it).
 type searchPlayer struct {
-	Href, Aid, Name, Identity string
-	ID                        int64
+	Href, Aid, AvatarCode, Name, Identity string
+	ID                                    int64
 }
 
 // searchAudit is an audit hit with the audit page filtered to its target.
@@ -74,7 +74,7 @@ func (s *Server) searchInto(page *searchPage, q string, canDocs bool) error {
 	players, more := store.SearchPlayers(q, searchRows)
 	page.PlayersMore = more
 	for _, p := range players {
-		page.Players = append(page.Players, searchPlayer{ID: p.ID, Href: playerPath(p.ID), Aid: p.Aid, Name: p.Name, Identity: auth.MaskIdentity(p.Identity)})
+		page.Players = append(page.Players, searchPlayer{ID: p.ID, Href: playerPath(p.ID), Aid: p.Aid, AvatarCode: p.AvatarCode, Name: p.Name, Identity: auth.MaskIdentity(p.Identity)})
 	}
 	deleted, deletedMore, err := store.SearchDeletedAvatars(q, searchRows)
 	if err != nil {

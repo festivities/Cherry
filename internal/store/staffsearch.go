@@ -8,8 +8,9 @@ import (
 // Global search reads (PLAN Roadmap 8, staff panel phase 5): the players and the audit rows a staff search names. Both are
 // bounded by their limit; the chat log search is ChatLogSearch (chatlog.go).
 
-// SearchPlayers returns the accounts that match q: the row id when q is a number (with or without its "#"), the avatar id exactly, or the identity or the
-// name as a case-insensitive substring. At most limit rows; more reports that the search has more. An empty q finds nothing.
+// SearchPlayers returns the accounts that match q: the row id when q is a number (with or without its "#"), the avatar id
+// exactly, the Avatar Code (hyphens and case ignored), or the identity or the name as a case-insensitive substring. At most
+// limit rows; more reports that the search has more. An empty q finds nothing.
 func SearchPlayers(q string, limit int) (rows []Player, more bool) {
 	q = strings.TrimSpace(q)
 	if q == "" || limit < 1 {
@@ -17,11 +18,17 @@ func SearchPlayers(q string, limit int) (rows []Player, more bool) {
 	}
 	id, _ := strconv.ParseInt(strings.TrimPrefix(q, "#"), 10, 64) // "#12" is the row id the player page shows
 	needle := strings.ToLower(q)
+	codeAid, hasCode := IDForAvatarCode(q)
+	codeNorm := ""
+	if hasCode {
+		codeNorm = NormalizeAvatarCode(q)
+	}
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
 	rows = []Player{}
 	for _, acc := range accountList {
-		match := (id > 0 && accountRows[acc].id == id) || acc.Aid == q ||
+		codeMatch := hasCode && (acc.Aid == codeAid || (acc.Aid != "0" && NormalizeAvatarCode(AvatarCodeForID(acc.Aid)) == codeNorm))
+		match := (id > 0 && accountRows[acc].id == id) || acc.Aid == q || codeMatch ||
 			strings.Contains(strings.ToLower(acc.Identity), needle) || strings.Contains(strings.ToLower(acc.Name), needle)
 		if !match {
 			continue

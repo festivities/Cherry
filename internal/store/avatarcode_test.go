@@ -56,3 +56,29 @@ func TestNormalizeAvatarCode(t *testing.T) {
 		}
 	}
 }
+
+func TestIDForAvatarCode(t *testing.T) {
+	for id := uint64(1); id <= 10_000; id++ {
+		aid := strconv.FormatUint(id, 10)
+		code := AvatarCodeForID(aid)
+		got, ok := IDForAvatarCode(code)
+		if !ok || got != aid {
+			t.Fatalf("IDForAvatarCode(%q) = (%q, %v), want (%q, true)", code, got, ok, aid)
+		}
+	}
+	// Example code SP-4096-1550 plus case/hyphen/whitespace variants round-trip cleanly.
+	aid, ok := IDForAvatarCode("SP-4096-1550")
+	if !ok || AvatarCodeForID(aid) != "SP-4096-1550" {
+		t.Fatalf("IDForAvatarCode(SP-4096-1550) = (%q, %v), round-trip %q", aid, ok, AvatarCodeForID(aid))
+	}
+	for _, variant := range []string{"sp-4096-1550", "SP40961550", " sp 4096 1550 "} {
+		if got, ok := IDForAvatarCode(variant); !ok || got != aid {
+			t.Errorf("IDForAvatarCode(%q) = (%q, %v), want (%q, true)", variant, got, ok, aid)
+		}
+	}
+	for _, bad := range []string{"", "1234", "SP-4096", "12-3456-7890", "SP-4096-155X", "SP-4096-15501"} {
+		if got, ok := IDForAvatarCode(bad); ok || got != "" {
+			t.Errorf("IDForAvatarCode(%q) = (%q, %v), want empty/false", bad, got, ok)
+		}
+	}
+}

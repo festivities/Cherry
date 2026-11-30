@@ -49,14 +49,16 @@ const (
 // Player is one account as the staff pages show it: ID is the row id (the key of /players/{id}), the rest is what the
 // lookup and the page show. The Ban pointer is never changed in place, only replaced.
 type Player struct {
-	ID       int64
-	Aid      string
-	Name     string
-	Identity string
-	Country  string // the client's country, else the one looked up from the network (CountryByIP)
-	Gems     int64
-	Cash     int64
-	Ban      *Ban
+	ID         int64
+	Aid        string
+	AvatarCode string // deterministic AA-DDDD-DDDD code derived from Aid ("" when Aid == "0")
+	Name       string
+	Identity   string
+	LastIP     string // last connected IP address (player_ips; "" when none recorded yet)
+	Country    string // the client's country, else the one looked up from the network (CountryByIP)
+	Gems       int64
+	Cash       int64
+	Ban        *Ban
 	// CountryByIP is true when Country was looked up from the network because the client sent none.
 	CountryByIP bool
 }
@@ -89,9 +91,21 @@ func playerLocked(id int64) *Account {
 
 // playerOf is the staff view of acc. Caller holds AccountsMu.
 func playerOf(acc *Account) Player {
+	id := accountRows[acc].id
 	country, byIP := countryOfLocked(acc)
-	return Player{ID: accountRows[acc].id, Aid: acc.Aid, Name: acc.Name, Identity: acc.Identity, Country: country, Gems: acc.Gems,
-		Cash: acc.Cash, Ban: acc.Ban, CountryByIP: byIP}
+	return Player{
+		ID:          id,
+		Aid:         acc.Aid,
+		AvatarCode:  AvatarCodeForID(acc.Aid),
+		Name:        acc.Name,
+		Identity:    acc.Identity,
+		LastIP:      lastIPOf(id),
+		Country:     country,
+		Gems:        acc.Gems,
+		Cash:        acc.Cash,
+		Ban:         acc.Ban,
+		CountryByIP: byIP,
+	}
 }
 
 // playerTarget is the audit target of an account.
@@ -121,19 +135,26 @@ func cleanReason(reason string) (string, error) {
 	return reason, nil
 }
 
-// FindPlayers returns the accounts whose avatar id is q exactly, whose Discord or dev identity is q exactly, or whose name
-// contains q (any case). At most 50 rows; more reports that the search has more. An empty q finds nothing.
+// FindPlayers returns the accounts whose avatar id is q exactly, whose Avatar Code matches q (hyphens and case ignored),
+// whose Discord or dev identity is q exactly, or whose name contains q (any case). At most 50 rows; more reports that the
+// search has more. An empty q finds nothing.
 func FindPlayers(q string) (rows []Player, more bool) {
 	q = strings.TrimSpace(q)
 	if q == "" {
 		return nil, false
 	}
 	needle := strings.ToLower(q)
+	codeAid, hasCode := IDForAvatarCode(q)
+	codeNorm := ""
+	if hasCode {
+		codeNorm = NormalizeAvatarCode(q)
+	}
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
 	rows = []Player{}
 	for _, acc := range accountList {
-		if acc.Aid != q && acc.Identity != q && !strings.Contains(strings.ToLower(acc.Name), needle) {
+		codeMatch := hasCode && (acc.Aid == codeAid || (acc.Aid != "0" && NormalizeAvatarCode(AvatarCodeForID(acc.Aid)) == codeNorm))
+		if acc.Aid != q && !codeMatch && acc.Identity != q && !strings.Contains(strings.ToLower(acc.Name), needle) {
 			continue
 		}
 		if len(rows) == playerSearchMax {

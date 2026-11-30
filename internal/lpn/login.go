@@ -47,9 +47,12 @@ var (
 // bindGatewayLogin records that conn verified a login for aid.
 func bindGatewayLogin(conn *lockedConn, aid uint64) {
 	gatewayLoginsMu.Lock()
-	defer gatewayLoginsMu.Unlock()
 	if !slices.Contains(gatewayLogins[conn], aid) {
 		gatewayLogins[conn] = append(gatewayLogins[conn], aid)
+	}
+	gatewayLoginsMu.Unlock()
+	if conn != nil && conn.remote != "" {
+		store.RecordPlayerIPByAid(strconv.FormatUint(aid, 10), conn.remote)
 	}
 }
 

@@ -10,7 +10,10 @@
 <dl class="facts">
 <dt>Name</dt><dd>{{if .Player.Name}}{{.Player.Name}}{{else}}none yet{{end}}</dd>
 <dt>Avatar id</dt><dd>{{.Player.Aid}}{{if eq .Player.Aid "0"}} (no avatar yet){{end}}</dd>
+<dt>Avatar code</dt><dd>{{with .Player.AvatarCode}}<span class="mono">{{.}}</span>{{else}}—{{end}}</dd>
 <dt>Identity</dt><dd>{{if .Player.Identity}}{{.Player.Identity}}{{else}}none (lab account){{end}}</dd>
+<dt>Last connected IP</dt><dd>{{with .Player.LastIP}}<span class="mono">{{.}}</span>{{else}}—{{end}}</dd>
+<dt>Last signed-in country</dt><dd>{{if .Page.CountryCode}}{{.Page.CountryName}}{{if ne .Page.CountryName .Page.CountryCode}} <span class="muted small mono">{{.Page.CountryCode}}</span>{{end}}{{if .Page.CountryByIP}} <span class="muted small" title="The client sent no country; looked up from the player's network">by IP</span>{{end}}{{else if .Page.CountryName}}{{.Page.CountryName}}{{else}}—{{end}}</dd>
 <dt>Created (UTC)</dt><dd>{{with .Page.Created}}{{.}}{{else}}—{{end}}</dd>
 <dt>Last seen (UTC)</dt><dd>{{with .Page.Seen}}{{.}}{{else}}—{{end}}</dd>
 <dt>Ban</dt><dd>{{with .Player.Ban}}banned on {{.At}} by {{.By}}: {{.Reason}}{{else}}not banned{{end}}</dd>

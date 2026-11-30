@@ -9,8 +9,8 @@
 
 <h2>Players ({{len .Search.Players}}{{if .Search.PlayersMore}}+{{end}})</h2>
 {{if .Search.Players}}<div class="scroll"><table>
-<thead><tr><th>Player</th><th>Avatar id</th><th>Name</th><th>Identity</th></tr></thead>
-<tbody>{{range .Search.Players}}<tr><td><a href="{{.Href}}">#{{.ID}}</a></td><td>{{.Aid}}</td><td>{{.Name}}</td><td>{{.Identity}}</td></tr>{{end}}</tbody>
+<thead><tr><th>Player</th><th>Avatar id</th><th>Avatar code</th><th>Name</th><th>Identity</th></tr></thead>
+<tbody>{{range .Search.Players}}<tr><td><a href="{{.Href}}">#{{.ID}}</a></td><td>{{.Aid}}</td><td class="mono">{{with .AvatarCode}}{{.}}{{else}}—{{end}}</td><td>{{.Name}}</td><td>{{.Identity}}</td></tr>{{end}}</tbody>
 </table></div>
 {{if .Search.PlayersMore}}<p class="flash warn">More players match. Narrow the search.</p>{{end}}
 {{else}}<p class="empty-state">No player matches.</p>{{end}}
@@ -50,6 +50,6 @@
 {{if .Search.CanDocs}}<h2>Documents ({{len .Search.Docs}})</h2>
 {{if .Search.Docs}}<ul class="codes">{{range .Search.Docs}}<li><a href="{{.Href}}" class="mono">{{.Name}}</a></li>{{end}}</ul>
 {{else}}<p class="empty-state">No document name contains this text.</p>{{end}}
-{{end}}{{else}}<p class="empty-state">Search for a player's number (#12), avatar id, Discord identity or name; a word from a chat message; or an action, target or reason from the audit trail{{if .Search.CanDocs}}; or a document's name{{end}}.</p>
+{{end}}{{else}}<p class="empty-state">Search for a player's number (#12), avatar id, avatar code, Discord identity or name; a word from a chat message; or an action, target or reason from the audit trail{{if .Search.CanDocs}}; or a document's name{{end}}.</p>
 {{end}}
 {{end}}

@@ -142,7 +142,7 @@ type Querier interface {
 }
 
 // migrations[i] takes the database from schema version i to i+1. Append only: a shipped step is never edited.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14}
 
 // migrate applies the missing steps, each in its own transaction together with its user_version bump.
 func migrate(db *sql.DB) error { return migrateTo(db, len(migrations)) }
@@ -551,6 +551,19 @@ CREATE TABLE item_names (
 	updated    TEXT NOT NULL,
 	updated_by TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;
+`
+
+// schemaV14 stores each player's last connected IP address (playerip.go; owner decision 2026-11-30, for staff moderation
+// on /players/{id}) and records the /24 or /48 network last used to look up geo_countries so IP-derived countries refresh
+// when a player connects from a different network. Additive only: every v13 row carries over.
+const schemaV14 = `
+CREATE TABLE player_ips (
+	account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+	ip         TEXT NOT NULL,
+	updated    TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+
+ALTER TABLE geo_countries ADD COLUMN network TEXT NOT NULL DEFAULT '';
 `
 
 // Path is the file the database was opened from.

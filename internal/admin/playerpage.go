@@ -65,20 +65,22 @@ var playerSections = []link{
 
 // playerPage is what the player page shows beyond the lists of the moderation part (view.Posts and the like).
 type playerPage struct {
-	Created, Seen string
-	Online        *onlineRow // the live connection of the account, nil when it is not online now
-	Friends       []link     // the accepted friends: a link to the player page when the friend has an account row
-	FriendTotal   int
-	Circle        *store.CircleMembership
-	Book          economy.PlayerBook
-	Sections      []link
-	Windows       []link // the ledger's window choices
-	WindowName    string
-	Audit         []store.AuditRow
-	Grants        []grantKind
-	Materials     []economy.GatherDrop
-	Past          []deletedRow // the deleted avatars of this identity (deleted.go), newest first
-	CanMove       bool         // the owner may move this avatar to another identity (avatarmove.go)
+	Created, Seen            string
+	CountryName, CountryCode string
+	CountryByIP              bool       // true when Country was looked up from the player's network
+	Online                   *onlineRow // the live connection of the account, nil when it is not online now
+	Friends                  []link     // the accepted friends: a link to the player page when the friend has an account row
+	FriendTotal              int
+	Circle                   *store.CircleMembership
+	Book                     economy.PlayerBook
+	Sections                 []link
+	Windows                  []link // the ledger's window choices
+	WindowName               string
+	Audit                    []store.AuditRow
+	Grants                   []grantKind
+	Materials                []economy.GatherDrop
+	Past                     []deletedRow // the deleted avatars of this identity (deleted.go), newest first
+	CanMove                  bool         // the owner may move this avatar to another identity (avatarmove.go)
 }
 
 // ledgerWindowOf reads the ledger window query value. An absent value is the default; an unknown value is refused.
@@ -154,8 +156,21 @@ func (s *Server) handlePlayer(w http.ResponseWriter, r *http.Request, sess sessi
 		return
 	}
 
-	page := playerPage{Created: rfcDate(created), Seen: rfcDate(seen), Book: book, Sections: playerSections, FriendTotal: total,
-		Audit: audit, Grants: grantKinds, Materials: economy.GatherMaterials(), WindowName: win.Name}
+	countryCode, countryName, _ := store.CountryInfo(p.Country)
+	page := playerPage{
+		Created:     rfcDate(created),
+		Seen:        rfcDate(seen),
+		CountryName: countryName,
+		CountryCode: countryCode,
+		CountryByIP: p.CountryByIP,
+		Book:        book,
+		Sections:    playerSections,
+		FriendTotal: total,
+		Audit:       audit,
+		Grants:      grantKinds,
+		Materials:   economy.GatherMaterials(),
+		WindowName:  win.Name,
+	}
 	for _, d := range past {
 		page.Past = append(page.Past, deletedRowOf(d))
 	}

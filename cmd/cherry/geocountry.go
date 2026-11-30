@@ -56,10 +56,10 @@ func publicNetwork(remote string) (string, bool) {
 	return a.String(), true
 }
 
-// round looks up the online players that have no country yet and keeps what it finds; it returns how many it placed.
+// round looks up online players that have no client-sent country and either have no looked-up country yet or
+// connected from a different /24 or /48 network than the one last looked up, and returns how many it placed/refreshed.
 func (g *geoLookup) round(ctx context.Context, conns []lpn.Connection, now time.Time) (int, error) {
 	netOf := map[string]string{} // avatar id -> network address
-	var aids []string
 	for _, c := range conns {
 		aid := strconv.FormatUint(c.Aid, 10)
 		if _, ok := netOf[aid]; ok {
@@ -67,13 +67,12 @@ func (g *geoLookup) round(ctx context.Context, conns []lpn.Connection, now time.
 		}
 		if n, ok := publicNetwork(c.Remote); ok {
 			netOf[aid] = n
-			aids = append(aids, aid)
 		}
 	}
-	unknown := store.CountryUnknownAids(aids)
+	need := store.CountryLookupAids(netOf)
 	var ask []string
 	asking := map[string]bool{}
-	for _, aid := range unknown {
+	for _, aid := range need {
 		n := netOf[aid]
 		if _, done := g.known[n]; !done && !asking[n] {
 			asking[n] = true
@@ -91,12 +90,15 @@ func (g *geoLookup) round(ctx context.Context, conns []lpn.Connection, now time.
 		}
 	}
 	found := map[string]string{}
-	for _, aid := range unknown {
-		if code := g.known[netOf[aid]]; code != "" {
+	foundNets := map[string]string{}
+	for _, aid := range need {
+		n := netOf[aid]
+		if code := g.known[n]; code != "" {
 			found[aid] = code
+			foundNets[aid] = n
 		}
 	}
-	return len(found), store.SetGeoCountries(found, now)
+	return len(found), store.SetGeoCountriesWithNetworks(found, foundNets, now)
 }
 
 // post asks the batch API for the countries of addrs and returns the ones it answered (address -> ISO code). An address

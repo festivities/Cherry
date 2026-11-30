@@ -19,6 +19,7 @@ import (
 const (
 	avatarCodeMod  uint64 = 26 * 26 * 100_000_000 // 67,600,000,000 = 2^8 * 5^8 * 13^2
 	avatarCodeMult uint64 = 23_148_917_237        // coprime to 2, 5, 13 (gcd == 1)
+	avatarCodeInv  uint64 = 67_308_014_173        // modular inverse of avatarCodeMult mod avatarCodeMod
 	avatarCodeAdd  uint64 = 14_729_381_503        // offset so small aids spread uniformly
 )
 
@@ -69,4 +70,35 @@ func IsAvatarCode(s string) bool {
 		}
 	}
 	return true
+}
+
+// IDForAvatarCode inverts AvatarCodeForID for an Avatar Code (accepting hyphens, spaces, or lowercase such as
+// "SP-4096-1550", "sp-4096-1550", or "SP40961550") and returns the decimal avatar id. Returns ("", false) when s is
+// not a 10-character AA+8-digit Avatar Code or maps to id 0.
+func IDForAvatarCode(s string) (string, bool) {
+	norm := NormalizeAvatarCode(s)
+	if len(norm) != 10 {
+		return "", false
+	}
+	if norm[0] < 'A' || norm[0] > 'Z' || norm[1] < 'A' || norm[1] > 'Z' {
+		return "", false
+	}
+	for i := 2; i < 10; i++ {
+		if norm[i] < '0' || norm[i] > '9' {
+			return "", false
+		}
+	}
+	digits, err := strconv.ParseUint(norm[2:], 10, 64)
+	if err != nil {
+		return "", false
+	}
+	letters := uint64(norm[0]-'A')*26 + uint64(norm[1]-'A')
+	v := letters*100_000_000 + digits
+	diff := (v + avatarCodeMod - avatarCodeAdd) % avatarCodeMod
+	hi, lo := bits.Mul64(diff, avatarCodeInv)
+	_, id := bits.Div64(hi, lo, avatarCodeMod)
+	if id == 0 {
+		return "", false
+	}
+	return strconv.FormatUint(id, 10), true
 }

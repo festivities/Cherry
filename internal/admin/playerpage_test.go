@@ -216,3 +216,70 @@ func TestExtendedGrantEachCurrencyAndMaterial(t *testing.T) {
 		t.Error("the material grant has no audit row with its change")
 	}
 }
+
+// TestPlayerPageAvatarCodeIPCountryAndSearch verifies that /players/{id} displays the player's Avatar Code,
+// last connected IP, and last signed-in country (both client-sent and IP-looked-up), and that both /players?q=
+// and global /search?q= find players by their Avatar Code (with or without hyphens, any case).
+func TestPlayerPageAvatarCodeIPCountryAndSearch(t *testing.T) {
+	fx := newFixture(t, devConfig())
+	c := fx.client()
+	c.signInDev("owner")
+	t.Cleanup(func() { store.SetGeoCountriesForTest(nil) })
+
+	idClient := seedPlayer(t, "dev-ac1", "6801", "Aoi", 10)
+	idGeo := seedPlayer(t, "dev-ac2", "6802", "Ren", 10)
+	store.AccountsMu.Lock()
+	store.PlayerAccountLocked(idClient).Country = "JP"
+	if err := store.SaveLocked(nil, store.PlayerAccountLocked(idClient)); err != nil {
+		store.AccountsMu.Unlock()
+		t.Fatal(err)
+	}
+	store.AccountsMu.Unlock()
+	store.SetPlayerIPForTest(idClient, "203.0.113.42:5000")
+	store.SetPlayerIPForTest(idGeo, "198.51.100.88:5000")
+	store.SetGeoCountriesForTest(map[string]string{"6802": "ID"})
+
+	codeAoi := store.AvatarCodeForID("6801")
+	codeRen := store.AvatarCodeForID("6802")
+
+	// Player page with client-sent country shows Avatar Code, full IP, and Japan (JP).
+	r1 := c.get(playerURL(idClient))
+	expect(t, r1, http.StatusOK)
+	checkPage(t, "player page Aoi", r1)
+	for _, want := range []string{
+		"<dt>Avatar code</dt><dd><span class=\"mono\">" + codeAoi + "</span></dd>",
+		"<dt>Last connected IP</dt><dd><span class=\"mono\">203.0.113.42</span></dd>",
+		"<dt>Last signed-in country</dt><dd>Japan <span class=\"muted small mono\">JP</span></dd>",
+	} {
+		if !strings.Contains(r1.body, want) {
+			t.Errorf("Aoi player page missing %q", want)
+		}
+	}
+
+	// Player page with IP-looked-up country shows Indonesia (ID) with "by IP".
+	r2 := c.get(playerURL(idGeo))
+	expect(t, r2, http.StatusOK)
+	for _, want := range []string{
+		"<dt>Avatar code</dt><dd><span class=\"mono\">" + codeRen + "</span></dd>",
+		"<dt>Last connected IP</dt><dd><span class=\"mono\">198.51.100.88</span></dd>",
+		"Indonesia", ">ID<", "by IP",
+	} {
+		if !strings.Contains(r2.body, want) {
+			t.Errorf("Ren player page missing %q", want)
+		}
+	}
+
+	// Search by Avatar Code in both /players?q= and global /search?q= (exact, lowercase, no hyphens).
+	for _, q := range []string{codeAoi, strings.ToLower(codeAoi), strings.ReplaceAll(codeAoi, "-", "")} {
+		pRes := c.get("/players?q=" + url.QueryEscape(q))
+		expect(t, pRes, http.StatusOK)
+		if !strings.Contains(pRes.body, "Aoi") || !strings.Contains(pRes.body, codeAoi) {
+			t.Errorf("/players?q=%s did not return Aoi (%s)", q, codeAoi)
+		}
+		gRes := c.get("/search?q=" + url.QueryEscape(q))
+		expect(t, gRes, http.StatusOK)
+		if !strings.Contains(gRes.body, "Aoi") || !strings.Contains(gRes.body, codeAoi) {
+			t.Errorf("/search?q=%s did not return Aoi (%s)", q, codeAoi)
+		}
+	}
+}
