@@ -140,21 +140,21 @@ func TestGMOwnerIdentityIsDiscord(t *testing.T) {
 
 // TestOfficialProfileFlags verifies GET /v4/profile/<aid> sets result.bot and result.useBrthYn according to official.json:
 // omitted booleans default to official_profile=true (showing the Homepage button), official_own_profile=true and
-// show_birthday=false.
+// show_birthday=true.
 func TestOfficialProfileFlags(t *testing.T) {
 	testutil.UseDatabase(t)
 	testutil.InstallAccounts(t, map[string]*store.Account{
 		"tok-def":    {AccessToken: "tok-def", Aid: "6001", Name: "Default Official"},
 		"tok-ownoff": {AccessToken: "tok-ownoff", Aid: "6002", Name: "Normal Own"},
 		"tok-off":    {AccessToken: "tok-off", Aid: "6003", Name: "Profile Off"},
-		"tok-bday":   {AccessToken: "tok-bday", Aid: "6004", Name: "Show Birthday"},
+		"tok-bday":   {AccessToken: "tok-bday", Aid: "6004", Name: "Hide Birthday"},
 		"tok-viewer": {AccessToken: "tok-viewer", Aid: "6010", Name: "Viewer"},
 	})
 	restore, err := economy.SetOfficialForTest(`{"origin":"cherry","note":"test","accounts":[` +
 		`{"aid":"6001","order":1,"homepage":"https://example.com/1"},` +
 		`{"aid":"6002","order":2,"homepage":"https://example.com/2","official_own_profile":false},` +
 		`{"aid":"6003","order":3,"homepage":"https://example.com/3","official_profile":false},` +
-		`{"aid":"6004","order":4,"homepage":"https://example.com/4","show_birthday":true}]}`)
+		`{"aid":"6004","order":4,"homepage":"https://example.com/4","show_birthday":false}]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,12 +175,12 @@ func TestOfficialProfileFlags(t *testing.T) {
 		return out.Result
 	}
 
-	// Default official (6001): bot=true for both other viewer and self, useBrthYn=false.
-	if p := getProfile("tok-viewer", "6001"); p["bot"] != true || p["useBrthYn"] != false {
-		t.Fatalf("other viewing default official 6001: bot=%v useBrthYn=%v, want true/false", p["bot"], p["useBrthYn"])
+	// Default official (6001): bot=true for both other viewer and self, useBrthYn=true.
+	if p := getProfile("tok-viewer", "6001"); p["bot"] != true || p["useBrthYn"] != true {
+		t.Fatalf("other viewing default official 6001: bot=%v useBrthYn=%v, want true/true", p["bot"], p["useBrthYn"])
 	}
-	if p := getProfile("tok-def", "6001"); p["bot"] != true || p["useBrthYn"] != false {
-		t.Fatalf("self viewing default official 6001: bot=%v useBrthYn=%v, want true/false", p["bot"], p["useBrthYn"])
+	if p := getProfile("tok-def", "6001"); p["bot"] != true || p["useBrthYn"] != true {
+		t.Fatalf("self viewing default official 6001: bot=%v useBrthYn=%v, want true/true", p["bot"], p["useBrthYn"])
 	}
 	// official_own_profile=false (6002): bot=true for other viewer, bot=false for self.
 	if p := getProfile("tok-viewer", "6002"); p["bot"] != true {
@@ -196,9 +196,9 @@ func TestOfficialProfileFlags(t *testing.T) {
 	if p := getProfile("tok-off", "6003"); p["bot"] != false {
 		t.Fatalf("self viewing 6003: bot=%v, want false", p["bot"])
 	}
-	// show_birthday=true (6004): bot=true and useBrthYn=true.
-	if p := getProfile("tok-viewer", "6004"); p["bot"] != true || p["useBrthYn"] != true {
-		t.Fatalf("other viewing 6004: bot=%v useBrthYn=%v, want true/true", p["bot"], p["useBrthYn"])
+	// show_birthday=false (6004): bot=true and useBrthYn=false.
+	if p := getProfile("tok-viewer", "6004"); p["bot"] != true || p["useBrthYn"] != false {
+		t.Fatalf("other viewing 6004: bot=%v useBrthYn=%v, want true/false", p["bot"], p["useBrthYn"])
 	}
 	// Ordinary account (6010): bot=false.
 	if p := getProfile("tok-def", "6010"); p["bot"] != false {

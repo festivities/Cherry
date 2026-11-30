@@ -297,7 +297,7 @@ func profileBodyFor(aid, name string, hasGarden bool, viewer store.AccountSnapsh
 	}
 	if bot {
 		// NaProfilePopup::SetBirthday (0x21de278) hides Avatar Birthday when bot=true unless useBrthYn is true.
-		body["useBrthYn"] = off.ShowBirthday
+		body["useBrthYn"] = off.ShowBirthdayEnabled()
 	}
 	for k, v := range heartProfileFields(viewer.Aid, aid) {
 		body[k] = v

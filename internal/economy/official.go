@@ -30,7 +30,7 @@ type OfficialAccount struct {
 	Homepage           string `json:"homepage"`
 	OfficialProfile    *bool  `json:"official_profile,omitempty"`     // default true: sends bot=true on /v4/profile/<aid> for viewers (required for Homepage button)
 	OfficialOwnProfile *bool  `json:"official_own_profile,omitempty"` // default true: also sends bot=true when viewing own profile (shield badge, hides own stats strip)
-	ShowBirthday       bool   `json:"show_birthday,omitempty"`        // default false: sends useBrthYn=true on /v4/profile/<aid> so Avatar Birthday stays visible when bot=true
+	ShowBirthday       *bool  `json:"show_birthday,omitempty"`        // default true: sends useBrthYn=true on /v4/profile/<aid> so Avatar Birthday stays visible when bot=true
 	AutoAccept         bool   `json:"auto_accept,omitempty"`          // default false: auto-accepts POST /v4/friend/apply/ toward this official account
 }
 
@@ -44,6 +44,12 @@ func (a OfficialAccount) OfficialProfileEnabled() bool {
 // (when OfficialProfileEnabled is true). Omitted defaults to true.
 func (a OfficialAccount) OfficialOwnProfileEnabled() bool {
 	return a.OfficialOwnProfile == nil || *a.OfficialOwnProfile
+}
+
+// ShowBirthdayEnabled reports whether GET /v4/profile/<aid> sends useBrthYn=true when bot=true so Avatar Birthday stays visible.
+// Omitted defaults to true.
+func (a OfficialAccount) ShowBirthdayEnabled() bool {
+	return a.ShowBirthday == nil || *a.ShowBirthday
 }
 
 // maxOfficialAccounts bounds the list.
