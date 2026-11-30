@@ -195,11 +195,13 @@ func (s *squareSession) squareAccept(frame []byte, owner uint64) []byte {
 		s.logger.Printf("SQUARE invite accept refused aid=%d owner=%d room=%d full", s.aid, owner, targetNumber)
 		return pbVar(nil, 1, squareEnterFull)
 	}
+	s.rooms.clearReserve(s.aid)
+	s.resumePos = nil
 	s.rooms.hold(targetTheme, targetNumber, targetSecret, s.aid) // the seat stays the invitee's through its map load
 	s.bossLeave()
 	s.stopRacing()
 	if s.player != nil && (s.square.Theme != targetTheme || s.roomSecret != targetSecret || s.roomNo != targetNumber) {
-		s.close()
+		s.leaveCurrent(false)
 	}
 	sq, ok := s.rooms.roomSquare(targetTheme, targetNumber, targetSecret) // the friend's room, on its own map
 	if !ok {

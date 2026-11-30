@@ -21,9 +21,12 @@ const (
 	circleAgent = 8
 
 	circleLoginResult = 131073 // sc_login_res: the client then sends cs_room_enter_req; anything else is its error path
+	circleLoginResume = 131074 // sc_login_res: reserved spot exists; client calls ReqCircleRoomEnterResume (cs_room_enter_resume_req msgid 2) [S]
 	circleEnterResult = 196609 // sc_room_enter_res: any other result is the client's error path (12702) [S]
 	circleRelayResult = 196865 // sc_room_relaystart_res: any other result is an error (12704/12705) [S]
 	circleRefused     = 1      // ponytail: one refusal result for every member and purchase refusal; sc 52 and 53 show the network-error text for it (0x25237bc, 0x24c53bc) [S]
+
+	circleReserveTTL = 3 * time.Minute // reservation lifetime on unexpected disconnect (background/network drop)
 
 	// circlePointRefused is the sc_point_reward_res refusal: 655363, the client's "unexpected error" row (arts 5367). The
 	// table's other rows are 655361 "invalid request" (5366), 655362 "already received" (5365), 655364 "season ended" (5409).
@@ -137,10 +140,96 @@ type circleRoom struct {
 	players []*circlePlayer
 }
 
+// circleReservation holds a member's circle room and last position after an unexpected disconnect so sc_login_res
+// returns circleLoginResume (131074) and cs_room_enter_resume_req (2) restores their position. Guarded by circleRooms.mu.
+type circleReservation struct {
+	circleID int64
+	x, y, d  uint64
+	expires  time.Time
+}
+
 // circleRooms holds one room per circle. A room is made on first use and kept.
 type circleRooms struct {
-	mu    sync.Mutex
-	rooms map[int64]*circleRoom
+	mu       sync.Mutex
+	rooms    map[int64]*circleRoom
+	reserves map[uint64]circleReservation // AID -> reserved circle room after unexpected disconnect; guarded by mu
+	now      func() time.Time             // nil = time.Now; overridden by tests
+}
+
+func (rs *circleRooms) nowTime() time.Time {
+	if rs != nil && rs.now != nil {
+		return rs.now()
+	}
+	return time.Now()
+}
+
+func (rs *circleRooms) sweepReservesLocked(now time.Time) {
+	for aid, res := range rs.reserves {
+		if !now.Before(res.expires) {
+			delete(rs.reserves, aid)
+		}
+	}
+}
+
+func (rs *circleRooms) reserve(aid uint64, circleID int64, x, y, d uint64) {
+	if rs == nil || aid == 0 || circleID == 0 {
+		return
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	now := rs.nowTime()
+	rs.sweepReservesLocked(now)
+	if rs.reserves == nil {
+		rs.reserves = map[uint64]circleReservation{}
+	}
+	rs.reserves[aid] = circleReservation{
+		circleID: circleID,
+		x:        x,
+		y:        y,
+		d:        d,
+		expires:  now.Add(circleReserveTTL),
+	}
+}
+
+func (rs *circleRooms) reservation(aid uint64, circleID int64) (circleReservation, bool) {
+	if rs == nil || aid == 0 || circleID == 0 {
+		return circleReservation{}, false
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	now := rs.nowTime()
+	rs.sweepReservesLocked(now)
+	res, ok := rs.reserves[aid]
+	if !ok {
+		return circleReservation{}, false
+	}
+	if res.circleID != circleID {
+		delete(rs.reserves, aid)
+		return circleReservation{}, false
+	}
+	return res, true
+}
+
+func (rs *circleRooms) clearReserve(aid uint64) {
+	if rs == nil || aid == 0 {
+		return
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.sweepReservesLocked(rs.nowTime())
+	delete(rs.reserves, aid)
+}
+
+func (rs *circleRooms) clearReserves(aids []uint64) {
+	if rs == nil || len(aids) == 0 {
+		return
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.sweepReservesLocked(rs.nowTime())
+	for _, aid := range aids {
+		delete(rs.reserves, aid)
+	}
 }
 
 var defaultCircleRooms = &circleRooms{}
@@ -244,12 +333,12 @@ func (r *circleRoom) join(p *circlePlayer, spawnX, spawnY uint64) (roster []byte
 	return roster, index >= 0
 }
 
-// leave removes p if still registered and tells the rest (deluser). Idempotent.
-func (r *circleRoom) leave(logger *log.Logger, p *circlePlayer) {
+// leave removes p if still registered and tells the rest (deluser), returning p's last position. Idempotent.
+func (r *circleRoom) leave(logger *log.Logger, p *circlePlayer) (x, y, d uint64, found bool) {
 	r.mu.Lock()
-	found := false
 	for i, o := range r.players {
 		if o == p {
+			x, y, d = o.x, o.y, o.d
 			r.players = slices.Delete(r.players, i, i+1)
 			found = true
 			break
@@ -260,6 +349,7 @@ func (r *circleRoom) leave(logger *log.Logger, p *circlePlayer) {
 		logger.Printf("CIRCLE deluser aid=%d", p.aid)
 		r.broadcast(logger, nil, circleRcDelUser, squareDelUser(p.aid))
 	}
+	return x, y, d, found
 }
 
 // remove takes the players with these aids out of the room (no message) and returns them.
@@ -358,17 +448,18 @@ func (cc *circleChats) page(id, serial int64) (uint64, []circleChatMsg) {
 
 // circleSession is the per-connection agent-8 state, used from the single handler goroutine of that connection.
 type circleSession struct {
-	rooms    *circleRooms
-	chats    *circleChats
-	conn     *lockedConn
-	logger   *log.Logger
-	aid      uint64
-	loggedIn bool
-	circleID int64       // the circle entered last (0 before the first enter)
-	entered  bool        // cs_room_enter_req was accepted and no exit or drop followed
-	room     *circleRoom // the room of the player, nil outside it
-	player   *circlePlayer
-	moves    int
+	rooms     *circleRooms
+	chats     *circleChats
+	conn      *lockedConn
+	logger    *log.Logger
+	aid       uint64
+	loggedIn  bool
+	circleID  int64       // the circle entered last (0 before the first enter)
+	entered   bool        // cs_room_enter_req was accepted and no exit or drop followed
+	resumePos *[3]uint64  // saved (x, y, d) from cs_room_enter_resume_req, applied once at relayStart
+	room      *circleRoom // the room of the player, nil outside it
+	player    *circlePlayer
+	moves     int
 }
 
 func (s *circleSession) aidText() string { return strconv.FormatUint(s.aid, 10) }
@@ -390,13 +481,28 @@ func (s *circleSession) reply(frame []byte, msgid uint16, body []byte) error {
 	return err
 }
 
-// close ends the room presence of this connection (exit, EOF or error). Idempotent.
+// close ends the room presence of this connection on unexpected disconnect (EOF/error), reserving the circle spot and
+// position for circleReserveTTL unless administratively disconnected (CloseAid) or no longer a member. Idempotent.
 func (s *circleSession) close() {
 	if s.player != nil {
-		s.logger.Printf("CIRCLE leave aid=%d moves=%d", s.aid, s.moves)
+		reserve := (s.conn == nil || !s.conn.noReserve.Load()) && s.isMember()
+		s.logger.Printf("CIRCLE leave aid=%d moves=%d reserve=%v", s.aid, s.moves, reserve)
+		x, y, d, found := s.room.leave(s.logger, s.player)
+		if found && reserve {
+			s.rooms.reserve(s.aid, s.circleID, x, y, d)
+		}
+	}
+	s.player, s.room, s.entered, s.resumePos = nil, nil, false, nil
+}
+
+// leaveExplicit ends the room presence on an explicit exit, kick or circle change, clearing any reservation.
+func (s *circleSession) leaveExplicit() {
+	if s.player != nil {
+		s.logger.Printf("CIRCLE leave aid=%d moves=%d reserve=false", s.aid, s.moves)
 		s.room.leave(s.logger, s.player)
 	}
-	s.player, s.room, s.entered = nil, nil, false
+	s.rooms.clearReserve(s.aid)
+	s.player, s.room, s.entered, s.resumePos = nil, nil, false, nil
 }
 
 // myCircle is the circle this session's avatar is in now, from the book (a member acts from the circle's screens too,
@@ -422,7 +528,7 @@ func (s *circleSession) inRoom() bool {
 		return true
 	}
 	s.logger.Printf("CIRCLE drop aid=%d circle=%d: no longer a member", s.aid, s.circleID)
-	s.close()
+	s.leaveExplicit()
 	return false
 }
 
@@ -439,8 +545,10 @@ func (s *circleSession) handleData(frame []byte) error {
 		return nil
 	}
 	switch msgid {
-	case circleCsRoomEnter, circleCsRoomEnterResume:
-		return s.enter(frame)
+	case circleCsRoomEnter:
+		return s.enter(frame, false)
+	case circleCsRoomEnterResume:
+		return s.enter(frame, true)
 	case circleCsRoomExit:
 		return s.exit(frame)
 	case circleCsRelayStart:
@@ -491,24 +599,49 @@ func (s *circleSession) login(frame, data []byte) error {
 	}
 	s.aid, s.loggedIn = aid, true
 	bindGatewayLogin(s.conn, aid)
-	s.logger.Printf("CIRCLE login aid=%d result=%d", aid, circleLoginResult)
-	return s.reply(frame, circleRcLogin, pbVar(nil, 1, circleLoginResult))
+	res := uint64(circleLoginResult)
+	if id, _, member := economy.CircleOf(s.aidText()); member {
+		if _, reserved := s.rooms.reservation(aid, id); reserved {
+			res = circleLoginResume
+		}
+	} else {
+		s.rooms.clearReserve(aid)
+	}
+	s.logger.Printf("CIRCLE login aid=%d result=%d", aid, res)
+	return s.reply(frame, circleRcLogin, pbVar(nil, 1, res))
 }
 
-// enter answers cs_room_enter_req (msgid 1) with sc_room_enter_res: the circle room's map, the caller's role and the
-// members. Only members enter; anyone else gets result 0 (the client's error path).
-func (s *circleSession) enter(frame []byte) error {
+// enter answers cs_room_enter_req (msgid 1) and cs_room_enter_resume_req (msgid 2) with sc_room_enter_res: the circle
+// room's map, the caller's role and the members. Only members enter; anyone else gets result 0 (the client's error path).
+func (s *circleSession) enter(frame []byte, resume bool) error {
 	id, role, ok := economy.CircleOf(s.aidText())
 	if !ok {
+		s.rooms.clearReserve(s.aid)
+		s.resumePos = nil
 		s.logger.Printf("CIRCLE enter aid=%d refused: not a member", s.aid)
 		return s.reply(frame, circleRcRoomEnter, pbVar(nil, 1, 0))
 	}
 	if s.player != nil && id != s.circleID {
-		s.close() // another circle's room
+		s.leaveExplicit() // another circle's room
 	}
 	members, _, ok := economy.CircleMembersOf(id)
 	if !ok {
 		return s.reply(frame, circleRcRoomEnter, pbVar(nil, 1, 0))
+	}
+	if resume {
+		if res, reserved := s.rooms.reservation(s.aid, id); reserved {
+			s.rooms.reserve(s.aid, id, res.x, res.y, res.d)
+			if res.x != 0 || res.y != 0 {
+				s.resumePos = &[3]uint64{res.x, res.y, res.d}
+			} else {
+				s.resumePos = nil
+			}
+		} else {
+			s.resumePos = nil
+		}
+	} else {
+		s.rooms.clearReserve(s.aid)
+		s.resumePos = nil
 	}
 	s.circleID, s.entered = id, true
 	online := s.rooms.presence(id)
@@ -520,7 +653,7 @@ func (s *circleSession) enter(frame []byte) error {
 	for _, m := range members {
 		body = pbLen(body, 6, circleMemberInfo(m, online, true))
 	}
-	s.logger.Printf("CIRCLE enter aid=%d circle=%d members=%d map=%s", s.aid, id, len(members), mapData.Map)
+	s.logger.Printf("CIRCLE enter aid=%d circle=%d resume=%v members=%d map=%s", s.aid, id, resume, len(members), mapData.Map)
 	return s.reply(frame, circleRcRoomEnter, body)
 }
 
@@ -533,7 +666,7 @@ func (s *circleSession) enter(frame []byte) error {
 func (s *circleSession) exit(frame []byte) error {
 	err := s.reply(frame, circleRcRoomExit, nil)
 	s.logger.Printf("CIRCLE exit aid=%d", s.aid)
-	s.close()
+	s.leaveExplicit()
 	if err != nil {
 		return err
 	}
@@ -566,8 +699,13 @@ func (s *circleSession) relayStart(frame []byte) error {
 	copy(p.sid[:], frame[2:10])
 	mapData := economy.ActiveCircleData().Room
 	spawnX, spawnY := tilePx(mapData.MapSize, Tile{X: mapData.Spawn.X, Y: mapData.Spawn.Y})
+	if s.resumePos != nil && (s.resumePos[0] != 0 || s.resumePos[1] != 0) {
+		spawnX, spawnY, p.d = s.resumePos[0], s.resumePos[1], s.resumePos[2]
+	}
+	s.resumePos = nil
 	roster, rejoined := room.join(p, spawnX, spawnY)
 	s.room, s.player = room, p
+	s.rooms.clearReserve(s.aid)
 	s.logger.Printf("CIRCLE relaystart aid=%d circle=%d rejoined=%v", s.aid, s.circleID, rejoined)
 	// ButtonList (f6) is dispatched only when PointInfo's SessionState (f8) is not 0, and the point UI is re-run only from
 	// sc 48 (the relay does not post it), so the same PointInfo follows the reply at once (room-buttons.md 1.3, 3.2).
@@ -810,6 +948,7 @@ func (s *circleSession) fire(frame, data []byte) error {
 	if len(gone) == 0 {
 		return nil
 	}
+	s.rooms.clearReserves(gone)
 	if room := s.rooms.find(id); room != nil {
 		var list []byte
 		for _, n := range gone {
@@ -1010,18 +1149,21 @@ func boolUint(v bool) uint64 {
 // are taken out of the room, and the rest get deluser), and the member count (35). A closed circle has no members left
 // to count. Nothing happens for a circle nobody has entered.
 func pushCircleEvent(rooms *circleRooms, logger *log.Logger, ev economy.CircleRoomEvent) {
+	var gone []uint64
+	var list []byte
+	for _, a := range ev.Left {
+		n := aidNum(a)
+		gone = append(gone, n)
+		list = pbVar(list, 1, n)
+	}
+	if len(gone) > 0 {
+		rooms.clearReserves(gone)
+	}
 	room := rooms.find(ev.Circle)
 	if room == nil {
 		return
 	}
-	if len(ev.Left) > 0 {
-		var gone []uint64
-		var list []byte
-		for _, a := range ev.Left {
-			n := aidNum(a)
-			gone = append(gone, n)
-			list = pbVar(list, 1, n)
-		}
+	if len(gone) > 0 {
 		room.broadcast(logger, nil, circleRcMemberDelete, list)
 		for _, p := range room.remove(gone) {
 			logger.Printf("CIRCLE removed aid=%d from the room (HTTP)", p.aid)

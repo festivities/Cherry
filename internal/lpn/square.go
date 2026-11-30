@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -25,6 +26,7 @@ const (
 	squareMaxChatLen = 512
 
 	squareLoginResult      = 131073
+	squareLoginResume      = 131074 // rc_login_res: reserved Square spot exists; client prompts ArtsString 9043 ("Return to the square you visited last?")
 	squareEnterResult      = 196609
 	squareEnterFull        = 196617 // ArtsString 9245: "There are too many avatars in this square."
 	squareEnterNotInSquare = 196629 // ArtsString 9267: "The avatar who invited you isn't in the square."
@@ -143,10 +145,11 @@ type lockedConn struct {
 	mu sync.Mutex
 	// listener, remote and since are set when the connection is accepted and never change: the staff Online page reads them
 	// (online.go). listener is "session" (:10123) or "gateway" (:10000).
-	listener string
-	remote   string
-	since    time.Time
-	broken   error // the first write error; guarded by mu
+	listener  string
+	remote    string
+	since     time.Time
+	broken    error       // the first write error; guarded by mu
+	noReserve atomic.Bool // set by CloseAid before Close so administrative/takeover disconnects do not reserve rooms
 }
 
 // Write sends b within squareWriteTTL. The first failed write closes the connection and every later write fails at
@@ -210,8 +213,24 @@ type squareRoom struct {
 	square Square
 }
 
-// squareHoldTTL bounds an invitee's seat hold: a first load of a big Square map can take minutes (TESTING "First entry").
-const squareHoldTTL = 3 * time.Minute
+// squareHoldTTL bounds an invitee's seat hold and an unexpected disconnect's Square reservation: a first load of a big
+// Square map can take minutes (TESTING "First entry"), and players returning from a brief drop get 3 minutes to resume.
+const (
+	squareHoldTTL    = 3 * time.Minute
+	squareReserveTTL = 3 * time.Minute
+)
+
+// squareReservation holds a player's reserved spot in a specific Square instance after an unexpected disconnect so the
+// next login returns squareLoginResume (131074) and cr_room_enter_resume_req (3) puts them back in that exact room and
+// position. Guarded by squareRooms.mu.
+type squareReservation struct {
+	theme   uint64
+	roomNo  uint64
+	secret  bool
+	square  Square
+	x, y, d uint64
+	expires time.Time
+}
 
 // occupancyLocked is the seats taken in r for aid: its players plus live holds of other AIDs (expired holds are dropped).
 // The caller holds r.mu.
@@ -234,11 +253,7 @@ func (r *squareRoom) occupancyLocked(aid uint64, now time.Time) uint64 {
 func (rs *squareRooms) hold(theme, number uint64, secret bool, aid uint64) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	list := rs.rooms[theme]
-	if secret {
-		list = rs.secretRooms[theme]
-	}
-	r := findRoomLocked(list, number)
+	r := rs.findLocked(theme, number, secret)
 	if r == nil {
 		return
 	}
@@ -246,18 +261,118 @@ func (rs *squareRooms) hold(theme, number uint64, secret bool, aid uint64) {
 	if r.holds == nil {
 		r.holds = map[uint64]time.Time{}
 	}
-	r.holds[aid] = time.Now().Add(squareHoldTTL)
+	r.holds[aid] = rs.nowTime().Add(squareHoldTTL)
 	r.mu.Unlock()
 }
 
 // squareRooms holds the public and private secret/code rooms of each Square (world type), each sorted by number,
 // lowest first. Players in different rooms (or in public vs secret rooms with the same number) do not see each other.
-// A room is made when a player is placed in it and removed once its last player has left and no boss lobby is open in it,
-// so its number is free again.
+// A room is made when a player is placed in it and removed once its last player has left, no boss lobby is open in it,
+// and no live seat hold/reservation remains, so its number is free again.
 type squareRooms struct {
 	mu          sync.Mutex
 	rooms       map[uint64][]*squareRoom
 	secretRooms map[uint64][]*squareRoom
+	reserves    map[uint64]squareReservation // AID -> reserved room after unexpected disconnect; guarded by mu
+	now         func() time.Time             // nil = time.Now; overridden by tests
+}
+
+func (rs *squareRooms) nowTime() time.Time {
+	if rs != nil && rs.now != nil {
+		return rs.now()
+	}
+	return time.Now()
+}
+
+func (rs *squareRooms) findLocked(theme, number uint64, secret bool) *squareRoom {
+	list := rs.rooms[theme]
+	if secret {
+		list = rs.secretRooms[theme]
+	}
+	return findRoomLocked(list, number)
+}
+
+// sweepReservesLocked drops expired reservations, clears their room holds, and prunes any emptied rooms.
+// The caller holds rs.mu.
+func (rs *squareRooms) sweepReservesLocked(now time.Time) {
+	for aid, res := range rs.reserves {
+		if now.Before(res.expires) {
+			continue
+		}
+		delete(rs.reserves, aid)
+		if r := rs.findLocked(res.theme, res.roomNo, res.secret); r != nil {
+			r.mu.Lock()
+			if until, ok := r.holds[aid]; ok && !now.Before(until) {
+				delete(r.holds, aid)
+			}
+			r.mu.Unlock()
+			rs.pruneLocked(r)
+		}
+	}
+}
+
+// reservation returns aid's unexpired Square reservation, if any.
+func (rs *squareRooms) reservation(aid uint64) (squareReservation, bool) {
+	if rs == nil || aid == 0 {
+		return squareReservation{}, false
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	now := rs.nowTime()
+	rs.sweepReservesLocked(now)
+	res, ok := rs.reserves[aid]
+	if !ok {
+		return squareReservation{}, false
+	}
+	return res, true
+}
+
+// refreshReserve extends aid's reservation and seat hold for the map load after cr_room_enter_resume_req.
+func (rs *squareRooms) refreshReserve(aid uint64) (squareReservation, bool) {
+	if rs == nil || aid == 0 {
+		return squareReservation{}, false
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	now := rs.nowTime()
+	rs.sweepReservesLocked(now)
+	res, ok := rs.reserves[aid]
+	if !ok {
+		return squareReservation{}, false
+	}
+	res.expires = now.Add(squareReserveTTL)
+	rs.reserves[aid] = res
+	if r := rs.findLocked(res.theme, res.roomNo, res.secret); r != nil {
+		r.mu.Lock()
+		if r.holds == nil {
+			r.holds = map[uint64]time.Time{}
+		}
+		r.holds[aid] = res.expires
+		r.mu.Unlock()
+	}
+	return res, true
+}
+
+// clearReserve removes any Square reservation for aid, releases its room hold, and prunes the room if now empty.
+func (rs *squareRooms) clearReserve(aid uint64) {
+	if rs == nil || aid == 0 {
+		return
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	now := rs.nowTime()
+	rs.sweepReservesLocked(now)
+	res, ok := rs.reserves[aid]
+	if !ok {
+		return
+	}
+	delete(rs.reserves, aid)
+	if r := rs.findLocked(res.theme, res.roomNo, res.secret); r != nil {
+		r.mu.Lock()
+		delete(r.holds, aid)
+		r.mu.Unlock()
+		rs.pruneLocked(r)
+	}
 }
 
 var defaultSquares = &squareRooms{}
@@ -323,9 +438,10 @@ func firstAvailableLocked(rooms []*squareRoom, counts []uint64, limit uint64) ui
 // A room on another map than mapStem (a season started or ended since it opened) counts as full for newcomers, so they
 // go to a room on today's map; "" matches every room. aid 0 never matches a room. The caller holds rs.mu.
 func (rs *squareRooms) chooseLocked(theme, aid, want, limit uint64, mapStem string) uint64 {
+	now := rs.nowTime()
+	rs.sweepReservesLocked(now)
 	rooms := rs.rooms[theme]
 	counts := make([]uint64, len(rooms))
-	now := time.Now()
 	for i, r := range rooms {
 		r.mu.Lock()
 		counts[i] = r.occupancyLocked(aid, now)
@@ -353,18 +469,15 @@ func (rs *squareRooms) chooseLocked(theme, aid, want, limit uint64, mapStem stri
 func (rs *squareRooms) roomStateFor(theme, aid, number, limit uint64, secret bool) (exists, full bool) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	list := rs.rooms[theme]
-	if secret {
-		list = rs.secretRooms[theme]
-	}
-	i, found := slices.BinarySearchFunc(list, number, func(r *squareRoom, n uint64) int { return cmp.Compare(r.number, n) })
-	if !found {
+	now := rs.nowTime()
+	rs.sweepReservesLocked(now)
+	r := rs.findLocked(theme, number, secret)
+	if r == nil {
 		return false, false
 	}
-	r := list[i]
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.occupancyLocked(aid, time.Now()) < limit {
+	if r.occupancyLocked(aid, now) < limit {
 		return true, false
 	}
 	return true, aid == 0 || !slices.ContainsFunc(r.players, func(p *squarePlayer) bool { return p.aid == aid })
@@ -436,11 +549,24 @@ func (rs *squareRooms) joinSecret(theme uint64, p *squarePlayer, number, spawnX,
 
 // leave removes p from r if still there and tells the rest of r. Idempotent. An emptied room is removed.
 func (rs *squareRooms) leave(logger *log.Logger, r *squareRoom, p *squarePlayer) {
+	rs.leaveMaybeReserve(logger, r, p, Square{}, false)
+}
+
+// leaveAndReserve removes p from r like leave, and when p was still in r, records a squareReserveTTL reservation and
+// seat hold so the player can return to this exact room and position after an unexpected disconnect.
+func (rs *squareRooms) leaveAndReserve(logger *log.Logger, r *squareRoom, p *squarePlayer, sq Square) {
+	rs.leaveMaybeReserve(logger, r, p, sq, true)
+}
+
+func (rs *squareRooms) leaveMaybeReserve(logger *log.Logger, r *squareRoom, p *squarePlayer, sq Square, reserve bool) {
 	rs.mu.Lock()
+	now := rs.nowTime()
 	r.mu.Lock()
 	found := false
+	var px, py, pd uint64
 	for i, o := range r.players {
 		if o == p {
+			px, py, pd = o.x, o.y, o.d
 			r.players = append(r.players[:i], r.players[i+1:]...)
 			found = true
 			break
@@ -449,17 +575,51 @@ func (rs *squareRooms) leave(logger *log.Logger, r *squareRoom, p *squarePlayer)
 	if found {
 		r.clearWhisperLocked(p)
 		delete(r.invites, p.aid)
+		if reserve {
+			if r.holds == nil {
+				r.holds = map[uint64]time.Time{}
+			}
+			r.holds[p.aid] = now.Add(squareReserveTTL)
+		}
 	}
 	r.mu.Unlock()
+	if found && reserve {
+		if rs.reserves == nil {
+			rs.reserves = map[uint64]squareReservation{}
+		}
+		// Release any older reservation for a different room before storing this one.
+		if old, ok := rs.reserves[p.aid]; ok && (old.theme != r.theme || old.roomNo != r.number || old.secret != r.secret) {
+			if oldRoom := rs.findLocked(old.theme, old.roomNo, old.secret); oldRoom != nil {
+				oldRoom.mu.Lock()
+				delete(oldRoom.holds, p.aid)
+				oldRoom.mu.Unlock()
+				rs.pruneLocked(oldRoom)
+			}
+		}
+		roomSq := r.square
+		if roomSq.Map == "" {
+			roomSq = sq
+		}
+		rs.reserves[p.aid] = squareReservation{
+			theme:   r.theme,
+			roomNo:  r.number,
+			secret:  r.secret,
+			square:  roomSq,
+			x:       px,
+			y:       py,
+			d:       pd,
+			expires: now.Add(squareReserveTTL),
+		}
+	}
 	rs.pruneLocked(r)
 	rs.mu.Unlock()
 	if found {
-		logger.Printf("SQUARE deluser aid=%d room=%d", p.aid, r.number)
+		logger.Printf("SQUARE deluser aid=%d room=%d reserved=%v", p.aid, r.number, reserve)
 		r.broadcast(logger, nil, 3, squareDelUser(p.aid))
 	}
 }
 
-// prune removes r when it is empty (no player, no boss lobby). A boss lobby that has just left its room calls it.
+// prune removes r when it is empty (no player, no boss lobby, no live seat hold). A boss lobby that has just left its room calls it.
 func (rs *squareRooms) prune(r *squareRoom) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
@@ -468,8 +628,14 @@ func (rs *squareRooms) prune(r *squareRoom) {
 
 // pruneLocked is prune for a caller that holds rs.mu.
 func (rs *squareRooms) pruneLocked(r *squareRoom) {
+	now := rs.nowTime()
 	r.mu.Lock()
-	empty := len(r.players) == 0 && len(r.bosses) == 0
+	for a, until := range r.holds {
+		if !now.Before(until) {
+			delete(r.holds, a)
+		}
+	}
+	empty := len(r.players) == 0 && len(r.bosses) == 0 && len(r.holds) == 0
 	if empty {
 		r.stopSoccerLocked()
 	}
@@ -770,6 +936,7 @@ type squareSession struct {
 	aid              uint64
 	loggedIn         bool
 	entered          bool
+	resumePos        *[3]uint64 // saved (x, y, d) from cr_room_enter_resume_req, applied once at relaystart
 	player           *squarePlayer
 	moves            int
 	fish             *squareFish     // catch chosen at the last fishing start, paid once by its finish
@@ -807,8 +974,23 @@ func (s *squareSession) reply(frame []byte, msgid uint16, body []byte) error {
 	return err
 }
 
-// close unregisters this connection's membership (exit/EOF/error).
+// close unregisters this connection's membership on unexpected disconnect (EOF/error), reserving the Square spot for
+// squareReserveTTL unless the player was in a minigame or administratively disconnected (CloseAid).
 func (s *squareSession) close() {
+	inMinigame := s.boss != nil || s.racing != nil
+	reserve := !inMinigame && (s.conn == nil || !s.conn.noReserve.Load())
+	s.leaveCurrent(reserve)
+}
+
+// leaveExplicit unregisters this connection's membership on an explicit exit or room switch, never reserving and
+// clearing any prior Square reservation.
+func (s *squareSession) leaveExplicit() {
+	s.leaveCurrent(false)
+	s.rooms.clearReserve(s.aid)
+	s.resumePos = nil
+}
+
+func (s *squareSession) leaveCurrent(reserve bool) {
 	if s.badWhisperSuppr > 0 {
 		s.logger.Printf("SQUARE whisper bad target aid=%d suppressed=%d (on close)", s.aid, s.badWhisperSuppr)
 		s.badWhisperSuppr = 0
@@ -820,8 +1002,12 @@ func (s *squareSession) close() {
 			s.room.broadcast(s.logger, s.player, squareRcPlayerStatus, squareBusyStatus(s.aid, squareStatusIdle))
 			s.fish, s.fishing = nil, false
 		}
-		s.logger.Printf("SQUARE leave aid=%d moves=%d", s.aid, s.moves)
-		s.rooms.leave(s.logger, s.room, s.player)
+		s.logger.Printf("SQUARE leave aid=%d moves=%d reserve=%v", s.aid, s.moves, reserve)
+		if reserve && s.room != nil && s.room.theme != squareBossThemeID && s.room.theme != squareRacingTheme {
+			s.rooms.leaveAndReserve(s.logger, s.room, s.player, s.square)
+		} else {
+			s.rooms.leave(s.logger, s.room, s.player)
+		}
 		s.player = nil
 	}
 }
@@ -840,8 +1026,12 @@ func (s *squareSession) handleData(frame []byte) error {
 		}
 		s.aid, s.loggedIn = aid, true
 		bindGatewayLogin(s.conn, aid)
-		s.logger.Printf("SQUARE login aid=%d result=%d", aid, squareLoginResult)
-		return s.reply(frame, 0, pbVar(nil, 1, squareLoginResult))
+		res := uint64(squareLoginResult)
+		if _, reserved := s.rooms.reservation(aid); reserved {
+			res = squareLoginResume
+		}
+		s.logger.Printf("SQUARE login aid=%d result=%d", aid, res)
+		return s.reply(frame, 0, pbVar(nil, 1, res))
 	}
 	if !s.loggedIn {
 		s.logger.Printf("SQUARE msgid=%d before login ignored", msgid)
@@ -875,11 +1065,13 @@ func (s *squareSession) handleData(frame []byte) error {
 			s.bossLeave() // back from a boss lobby or battle: the Square is entered again
 			s.stopRacing()
 			if s.player != nil && (s.square.Theme != sq.Theme || !s.roomSecret || s.roomNo != want) {
-				s.close()
+				s.leaveCurrent(false)
 			}
 			if roomSq, ok := s.rooms.roomSquare(sq.Theme, want, true); ok { // an open code room keeps its map
 				sq = roomSq
 			}
+			s.rooms.clearReserve(s.aid)
+			s.resumePos = nil
 			s.roomNo, s.roomSecret, s.square, s.entered = want, true, sq, true
 			s.logger.Printf("SQUARE enter aid=%d theme=%d room=%d secret=true map=%s", s.aid, sq.Theme, s.roomNo, sq.Map)
 			MarkQuest(s.aid, "square")
@@ -888,13 +1080,50 @@ func (s *squareSession) handleData(frame []byte) error {
 		s.bossLeave() // back from a boss lobby or battle: the Square is entered again
 		s.stopRacing()
 		if s.player != nil && (s.square.Theme != sq.Theme || s.roomSecret) {
-			s.close()
+			s.leaveCurrent(false)
 		}
+		s.rooms.clearReserve(s.aid)
+		s.resumePos = nil
 		s.roomNo, sq = s.rooms.pick(sq.Theme, s.aid, 0, squareRoomCap(), sq)
 		s.roomSecret, s.square, s.entered = false, sq, true
 		s.logger.Printf("SQUARE enter aid=%d theme=%d room=%d map=%s", s.aid, sq.Theme, s.roomNo, sq.Map)
 		MarkQuest(s.aid, "square")
 		return s.reply(frame, 6, squareRoomEnter(s.rooms.npcList(sq.Theme, s.roomNo, false), 0, sq.Theme, sq.Map))
+	case 3: // cr_room_enter_resume_req -> rc_room_enter_res (idx6): return to the reserved Square instance
+		res, ok := s.rooms.refreshReserve(s.aid)
+		if !ok {
+			s.logger.Printf("SQUARE resume refused aid=%d: no reservation", s.aid)
+			return s.reply(frame, 6, pbVar(nil, 1, squareEnterUnavailable))
+		}
+		if _, full := s.rooms.roomStateFor(res.theme, s.aid, res.roomNo, squareRoomCap(), res.secret); full {
+			s.logger.Printf("SQUARE resume refused aid=%d theme=%d room=%d secret=%v full", s.aid, res.theme, res.roomNo, res.secret)
+			s.rooms.clearReserve(s.aid)
+			return s.reply(frame, 6, pbVar(nil, 1, squareEnterFull))
+		}
+		s.bossLeave()
+		s.stopRacing()
+		if s.player != nil && (s.square.Theme != res.theme || s.roomSecret != res.secret || s.roomNo != res.roomNo) {
+			s.leaveCurrent(false)
+		}
+		sq := res.square
+		if roomSq, ok := s.rooms.roomSquare(res.theme, res.roomNo, res.secret); ok {
+			sq = roomSq
+		} else if sq.Map == "" {
+			sq = squaresFile.Get().current(res.theme)
+		}
+		s.roomNo, s.roomSecret, s.square, s.entered = res.roomNo, res.secret, sq, true
+		if res.x != 0 || res.y != 0 {
+			s.resumePos = &[3]uint64{res.x, res.y, res.d}
+		} else {
+			s.resumePos = nil
+		}
+		s.logger.Printf("SQUARE resume aid=%d theme=%d room=%d secret=%v map=%s", s.aid, sq.Theme, s.roomNo, s.roomSecret, sq.Map)
+		MarkQuest(s.aid, "square")
+		code := uint64(0)
+		if s.roomSecret {
+			code = s.roomNo
+		}
+		return s.reply(frame, 6, squareRoomEnter(s.rooms.npcList(sq.Theme, s.roomNo, s.roomSecret), code, sq.Theme, sq.Map))
 	case 5: // cr_room_relaystart_req -> rc_room_relaystart_res + adduser_all
 		if !s.entered {
 			s.logger.Printf("SQUARE relaystart before enter ignored")
@@ -903,6 +1132,10 @@ func (s *squareSession) handleData(frame []byte) error {
 		p := &squarePlayer{aid: s.aid, conn: s.conn, b1: frame[1], avatar: squareAvatarInfo(s.aid)}
 		copy(p.sid[:], frame[2:10])
 		spawnX, spawnY := s.square.spawnPx()
+		if s.resumePos != nil && (s.resumePos[0] != 0 || s.resumePos[1] != 0) {
+			spawnX, spawnY, p.d = s.resumePos[0], s.resumePos[1], s.resumePos[2]
+		}
+		s.resumePos = nil
 		var (
 			room                *squareRoom
 			roster              []byte
@@ -917,6 +1150,7 @@ func (s *squareSession) handleData(frame []byte) error {
 			}
 		}
 		s.room, s.roomNo, s.player = room, room.number, p
+		s.rooms.clearReserve(s.aid)
 		room.mu.Lock()
 		n := len(room.players)
 		room.mu.Unlock()
@@ -943,7 +1177,7 @@ func (s *squareSession) handleData(frame []byte) error {
 	case 4: // cr_room_exit_req -> rc_room_exit_res
 		err := s.reply(frame, 4, pbVar(nil, 1, 0))
 		s.logger.Printf("SQUARE exit aid=%d", s.aid)
-		s.close()
+		s.leaveExplicit()
 		s.entered = false
 		return err
 	case 12: // cr_report_chat: stored, no reply (report.go)

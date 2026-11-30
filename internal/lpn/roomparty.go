@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,13 +26,23 @@ import (
 // idx0 result 0.
 const roomPartyAgent = 4
 
+// LPNP::LOGIN_RESULT (LP_rc_login_res @0x1fbd35c).
+const (
+	partyLoginOK     = 0 // normal login; if client is in scene (3,303), returns to Garden
+	partyLoginResume = 1 // reserved spot exists; client in (3,303) auto-sends cr_room_enter_resume_req (2), else cr_room_exit_req (3)
+)
+
 // LPNP::ENTER_RESULT (LP_rc_room_enter_res @0x1f08374, NaRoomPartyExpirePopup::InitUI @0x19f7cec).
 const (
-	partyEnterOK      = 0
-	partyEnterInvalid = 1 // string 1106: invitation invalid / blocked / banished / full
-	partyEnterExpired = 2 // string 1133: invitation period ended
-	partyEnterEnded   = 3 // string 1134: room party has already ended
+	partyEnterOK       = 0
+	partyEnterInvalid  = 1 // string 1106: invitation invalid / blocked / banished / full
+	partyEnterExpired  = 2 // string 1133: invitation period ended
+	partyEnterEnded    = 3 // string 1134: room party has already ended
+	partyEnterResumeOK = 6 // ENTER_RESULT_RESUME: client restores FormerFloor (#6) instead of forcing 1F
 )
+
+// partyReserveTTL bounds a Room Party spot reserved on unexpected disconnect (background/network drop).
+const partyReserveTTL = 3 * time.Minute
 
 // LPNP::EXIT_REASON (LP_rc_room_deluser_all @0x1f0810c, NaRoomPartyLayer::MsgProc case 12645 @0x1fc2460).
 const (
@@ -169,13 +180,109 @@ type partyRoom struct {
 	chatSerial uint64
 }
 
+// partyReservation holds a member's reserved Room Party spot (host, floor and last position) after an unexpected
+// disconnect so rc_login_res returns partyLoginResume (1) and cr_room_enter_resume_req (2) restores the exact floor.
+// Guarded by partyHub.mu.
+type partyReservation struct {
+	host    uint64
+	floor   int
+	move    []byte
+	expires time.Time
+}
+
 type partyHub struct {
 	mu       sync.Mutex
 	sessions map[uint64]*partyMember
 	rooms    map[uint64]*partyRoom
-	bows     map[uint64]partyBows // ponytail: in memory, resets on restart; no per-day bow cap
-	ticking  bool                 // status loop running, guarded by mu
-	every    time.Duration        // status refresh period; 0 = partyStatusEvery
+	reserves map[uint64]partyReservation // AID -> reserved party spot after unexpected disconnect; guarded by mu
+	bows     map[uint64]partyBows        // ponytail: in memory, resets on restart; no per-day bow cap
+	ticking  bool                        // status loop running, guarded by mu
+	every    time.Duration               // status refresh period; 0 = partyStatusEvery
+	now      func() time.Time            // nil = time.Now; overridden by tests
+}
+
+func (h *partyHub) nowTime() time.Time {
+	if h != nil && h.now != nil {
+		return h.now()
+	}
+	return time.Now()
+}
+
+// hasRoomReserveLocked reports whether any unexpired reservation points at host's room. Caller holds h.mu.
+func (h *partyHub) hasRoomReserveLocked(host uint64, now time.Time) bool {
+	for _, res := range h.reserves {
+		if res.host == host && now.Before(res.expires) {
+			return true
+		}
+	}
+	return false
+}
+
+// reservedVisitorsLocked counts unexpired non-host reservations targeting host's room, excluding excludeAid and any
+// member already back in the room. Caller holds h.mu.
+func (h *partyHub) reservedVisitorsLocked(host, excludeAid uint64, now time.Time) int {
+	r := h.rooms[host]
+	n := 0
+	for aid, res := range h.reserves {
+		if res.host != host || aid == host || aid == excludeAid || !now.Before(res.expires) {
+			continue
+		}
+		if r != nil && r.has(aid) {
+			continue
+		}
+		n++
+	}
+	return n
+}
+
+// pruneRoomLocked removes host's room when it has no live members, no connected host session, and no live reservation.
+// Caller holds h.mu.
+func (h *partyHub) pruneRoomLocked(host uint64, now time.Time) {
+	if r := h.rooms[host]; r != nil && len(r.members) == 0 && h.sessions[host] == nil && !h.hasRoomReserveLocked(host, now) {
+		delete(h.rooms, host)
+	}
+}
+
+// sweepReservesLocked drops expired reservations and prunes rooms that only those reservations were keeping alive.
+// Caller holds h.mu.
+func (h *partyHub) sweepReservesLocked(now time.Time) {
+	var hosts []uint64
+	for aid, res := range h.reserves {
+		if now.Before(res.expires) {
+			continue
+		}
+		delete(h.reserves, aid)
+		hosts = append(hosts, res.host)
+	}
+	for _, host := range hosts {
+		h.pruneRoomLocked(host, now)
+	}
+}
+
+// clearRoomReservesLocked drops every reservation pointing at host's room (used on Explode). Caller holds h.mu.
+func (h *partyHub) clearRoomReservesLocked(host uint64) {
+	for aid, res := range h.reserves {
+		if res.host == host {
+			delete(h.reserves, aid)
+		}
+	}
+}
+
+// clearReserve removes aid's Room Party reservation and prunes its room if it is now empty.
+func (h *partyHub) clearReserve(aid uint64) {
+	if h == nil || aid == 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := h.nowTime()
+	h.sweepReservesLocked(now)
+	res, ok := h.reserves[aid]
+	if !ok {
+		return
+	}
+	delete(h.reserves, aid)
+	h.pruneRoomLocked(res.host, now)
 }
 
 // partyBows is one source's bow count on game day day (economy.AttendDayKey), guarded by hub.mu.
@@ -185,8 +292,8 @@ type partyBows struct{ day, n int64 }
 // (the client keeps MyRoomAlive for 2*Timeout s, so this must stay below 1200 s).
 const partyStatusEvery = 5 * time.Minute
 
-// startStatusLoop refreshes idx23 for every open room (members present or invites
-// outstanding) whose host is connected. It exits once no room is left and is restarted
+// startStatusLoop refreshes idx23 for every open room (members present, invites
+// outstanding, or live reservations) whose host is connected. It exits once no room is left and is restarted
 // by the next host enter.
 func (h *partyHub) startStatusLoop(logger *log.Logger) {
 	h.mu.Lock()
@@ -204,6 +311,8 @@ func (h *partyHub) startStatusLoop(logger *log.Logger) {
 		defer t.Stop()
 		for range t.C {
 			h.mu.Lock()
+			now := h.nowTime()
+			h.sweepReservesLocked(now)
 			if len(h.rooms) == 0 {
 				h.ticking = false
 				h.mu.Unlock()
@@ -211,7 +320,7 @@ func (h *partyHub) startStatusLoop(logger *log.Logger) {
 			}
 			var hosts []*partyMember
 			for aid, r := range h.rooms {
-				if m := h.sessions[aid]; m != nil && (len(r.members) > 0 || len(r.invited) > 0) {
+				if m := h.sessions[aid]; m != nil && (len(r.members) > 0 || len(r.invited) > 0 || h.hasRoomReserveLocked(aid, now)) {
 					hosts = append(hosts, m)
 				}
 			}
@@ -367,25 +476,44 @@ func (r *partyRoom) floorRosterLocked(floor int) []partyFloorSnap {
 	return out
 }
 
-// leave removes m (if still registered) and sends deluser to the others.
-func (h *partyHub) leave(logger *log.Logger, r *partyRoom, m *partyMember) {
+// leave removes m (if still registered) and sends deluser to the others. When reserve is true (unexpected disconnect),
+// m's room, floor and last position are reserved for partyReserveTTL before pruning is checked so the room stays alive.
+func (h *partyHub) leave(logger *log.Logger, r *partyRoom, m *partyMember, reserve bool) {
 	h.mu.Lock()
+	now := h.nowTime()
+	h.sweepReservesLocked(now)
 	i := r.index(m)
 	floor := m.floor
 	if i >= 0 {
+		move := slices.Clone(m.move)
 		r.members = append(r.members[:i], r.members[i+1:]...)
+		if reserve {
+			if h.reserves == nil {
+				h.reserves = map[uint64]partyReservation{}
+			}
+			old, hadOld := h.reserves[m.aid]
+			h.reserves[m.aid] = partyReservation{
+				host:    r.host,
+				floor:   floor,
+				move:    move,
+				expires: now.Add(partyReserveTTL),
+			}
+			if hadOld && old.host != r.host {
+				h.pruneRoomLocked(old.host, now)
+			}
+		}
 	}
 	rest := r.others(nil)
 	sameFloor := map[*partyMember]bool{}
 	for _, o := range r.onFloor(nil, floor) {
 		sameFloor[o] = true
 	}
-	if len(rest) == 0 && h.sessions[r.host] == nil && h.rooms[r.host] == r {
+	if len(rest) == 0 && h.sessions[r.host] == nil && !h.hasRoomReserveLocked(r.host, now) && h.rooms[r.host] == r {
 		delete(h.rooms, r.host)
 	}
 	h.mu.Unlock()
 	if i >= 0 {
-		logger.Printf("ROOMPARTY deluser aid=%d host=%d to=%d", m.aid, r.host, len(rest))
+		logger.Printf("ROOMPARTY deluser aid=%d host=%d to=%d reserved=%v", m.aid, r.host, len(rest), reserve)
 		body := pbVar(pbVar(nil, 1, m.aid), 2, 0)
 		// idx2 only drops chat info; avatars are removed by idx31 rc_floor_deluser_all.
 		floorDel := pbVar(nil, 1, m.aid)
@@ -401,15 +529,17 @@ func (h *partyHub) leave(logger *log.Logger, r *partyRoom, m *partyMember) {
 // roomPartySession is the per-connection agent-4 state, used from the single
 // handler goroutine of that connection.
 type roomPartySession struct {
-	conn     *lockedConn
-	logger   *log.Logger
-	hub      *partyHub // nil = defaultParty
-	tlup     *[8]byte  // the connection's latest TLUP session; the observer writes it on this goroutine, nil in tests
-	aid      uint64
-	loggedIn bool
-	pm       *partyMember
-	host     uint64     // room last entered (0 = none)
-	joined   *partyRoom // room this session is a member of
+	conn        *lockedConn
+	logger      *log.Logger
+	hub         *partyHub // nil = defaultParty
+	tlup        *[8]byte  // the connection's latest TLUP session; the observer writes it on this goroutine, nil in tests
+	aid         uint64
+	loggedIn    bool
+	pm          *partyMember
+	host        uint64     // room last entered (0 = none)
+	joined      *partyRoom // room this session is a member of
+	resumeFloor int        // floor saved by cr_room_enter_resume_req, used to restore resumeMove on relayStart
+	resumeMove  []byte     // last _player_move saved by cr_room_enter_resume_req, applied once on relayStart
 }
 
 func (s *roomPartySession) h() *partyHub {
@@ -419,28 +549,40 @@ func (s *roomPartySession) h() *partyHub {
 	return s.hub
 }
 
-// close unregisters the session and leaves its room (exit/EOF/error).
+// close unregisters the session and leaves its room on unexpected disconnect (EOF/error), reserving the spot for
+// partyReserveTTL unless administratively disconnected (CloseAid).
 func (s *roomPartySession) close() {
+	s.closeConn(s.conn == nil || !s.conn.noReserve.Load())
+}
+
+// closeExplicit unregisters the session without reserving (used on same-socket re-login).
+func (s *roomPartySession) closeExplicit() {
+	s.closeConn(false)
+}
+
+func (s *roomPartySession) closeConn(reserve bool) {
 	if s.pm == nil {
 		return
 	}
 	h := s.h()
-	s.leaveRoom()
+	if s.joined != nil {
+		h.leave(s.logger, s.joined, s.pm, reserve)
+		s.joined = nil
+	}
 	h.mu.Lock()
+	now := h.nowTime()
 	if h.sessions[s.aid] == s.pm {
 		delete(h.sessions, s.aid)
-		if r := h.rooms[s.aid]; r != nil && len(r.members) == 0 {
-			delete(h.rooms, s.aid)
-		}
+		h.pruneRoomLocked(s.aid, now)
 	}
 	h.mu.Unlock()
-	s.logger.Printf("ROOMPARTY close aid=%d", s.aid)
-	s.pm, s.host = nil, 0
+	s.logger.Printf("ROOMPARTY close aid=%d reserve=%v", s.aid, reserve)
+	s.pm, s.host, s.resumeFloor, s.resumeMove = nil, 0, 0, nil
 }
 
 func (s *roomPartySession) leaveRoom() {
 	if s.joined != nil {
-		s.h().leave(s.logger, s.joined, s.pm)
+		s.h().leave(s.logger, s.joined, s.pm, false)
 		s.joined = nil
 	}
 }
@@ -502,6 +644,21 @@ func partyEnterBody(result, host uint64) []byte {
 	return b
 }
 
+// partyEnterResumeBody encodes rc_room_enter_res (idx5) for ENTER_RESULT_RESUME (6): ExtendFloors#5 plus FormerFloor#6
+// so LP_rc_room_enter_res (@0x1f08374) restores the exact floor the member was on instead of forcing 1F.
+func partyEnterResumeBody(host uint64, formerFloor int) []byte {
+	maxF := room.HostMaxFloor(host)
+	if formerFloor < 1 {
+		formerFloor = 1
+	}
+	if formerFloor > maxF {
+		formerFloor = maxF
+	}
+	b := pbVar(pbVar(nil, 1, partyEnterResumeOK), 2, host)
+	b = pbVar(b, 5, uint64(maxF))
+	return pbVar(b, 6, uint64(formerFloor))
+}
+
 // enter answers cr_room_enter_req for host. Success when the requester is the
 // host (room created/kept) or the room exists, the requester is not blocked or
 // banished, the room is below visitor capacity, and the requester is the host's
@@ -516,6 +673,8 @@ func (s *roomPartySession) enter(frame []byte, host uint64) error {
 		friend := !blocked && partyAccepted(s.aid, host) // socialMu never nests inside hub.mu
 		maxVis := partyMaxVisitors(host)
 		h.mu.Lock()
+		now := h.nowTime()
+		h.sweepReservesLocked(now)
 		r := h.rooms[host]
 		switch {
 		case r == nil:
@@ -524,7 +683,7 @@ func (s *roomPartySession) enter(frame []byte, host uint64) error {
 			result = partyEnterInvalid
 		case !friend && !r.invited[s.aid]:
 			result = partyEnterInvalid
-		case !r.has(s.aid) && r.visitorCountLocked() >= maxVis:
+		case !r.has(s.aid) && r.visitorCountLocked()+h.reservedVisitorsLocked(host, s.aid, now) >= maxVis:
 			result = partyEnterInvalid
 		}
 		h.mu.Unlock()
@@ -534,15 +693,94 @@ func (s *roomPartySession) enter(frame []byte, host uint64) error {
 			s.leaveRoom()
 		}
 		h.mu.Lock()
+		now := h.nowTime()
 		h.room(host)
+		if old, ok := h.reserves[s.aid]; ok {
+			delete(h.reserves, s.aid)
+			if old.host != host {
+				h.pruneRoomLocked(old.host, now)
+			}
+		}
 		h.mu.Unlock()
 		s.host = host
+		s.resumeFloor, s.resumeMove = 0, nil
 	}
 	s.logger.Printf("ROOMPARTY enter aid=%d host=%d result=%d", s.aid, host, result)
 	if err := s.reply(frame, 5, partyEnterBody(result, host)); err != nil {
 		return err
 	}
 	if result == partyEnterOK && host == s.aid { // lets the host's My Room menu rejoin this party
+		s.pm.send(s.logger, 23, partyStatusBody())
+		h.startStatusLoop(s.logger)
+	}
+	return nil
+}
+
+// resume answers cr_room_enter_resume_req (idx2) after a reconnect where rc_login_res returned partyLoginResume (1):
+// validates the reserved room is still alive and accessible, replies with ENTER_RESULT_RESUME (6) + FormerFloor so the
+// client reloads the exact floor, and saves the member's last position for relayStart.
+func (s *roomPartySession) resume(frame []byte) error {
+	h := s.h()
+	h.mu.Lock()
+	now := h.nowTime()
+	h.sweepReservesLocked(now)
+	res, hasRes := h.reserves[s.aid]
+	h.mu.Unlock()
+	if !hasRes {
+		if s.host != 0 {
+			return s.enter(frame, s.host)
+		}
+		s.logger.Printf("ROOMPARTY resume aid=%d no reservation", s.aid)
+		return s.reply(frame, 5, partyEnterBody(partyEnterInvalid, s.aid))
+	}
+	host := res.host
+	result := uint64(partyEnterResumeOK)
+	var blocked bool
+	var maxVis int
+	if host != s.aid {
+		blocked = store.BlockedBetween(strconv.FormatUint(s.aid, 10), strconv.FormatUint(host, 10))
+		maxVis = partyMaxVisitors(host)
+	}
+	h.mu.Lock()
+	now = h.nowTime()
+	h.sweepReservesLocked(now)
+	r := h.rooms[host]
+	switch {
+	case r == nil:
+		result = partyEnterEnded
+	case host != s.aid && (blocked || r.banished[s.aid]):
+		result = partyEnterInvalid
+	case host != s.aid && !r.has(s.aid) && r.visitorCountLocked()+h.reservedVisitorsLocked(host, s.aid, now) >= maxVis:
+		result = partyEnterInvalid
+	default:
+		res.expires = now.Add(partyReserveTTL)
+		h.reserves[s.aid] = res
+	}
+	h.mu.Unlock()
+	if result != partyEnterResumeOK {
+		h.clearReserve(s.aid)
+		s.logger.Printf("ROOMPARTY resume aid=%d host=%d refused result=%d", s.aid, host, result)
+		return s.reply(frame, 5, partyEnterBody(result, host))
+	}
+	if s.joined != nil && s.joined.host != host {
+		s.leaveRoom()
+	}
+	maxF := room.HostMaxFloor(host)
+	formerFloor := res.floor
+	if formerFloor < 1 {
+		formerFloor = 1
+	}
+	if formerFloor > maxF {
+		formerFloor = maxF
+	}
+	s.host = host
+	s.resumeFloor = formerFloor
+	s.resumeMove = slices.Clone(res.move)
+	s.logger.Printf("ROOMPARTY resume aid=%d host=%d floor=%d", s.aid, host, formerFloor)
+	if err := s.reply(frame, 5, partyEnterResumeBody(host, formerFloor)); err != nil {
+		return err
+	}
+	if host == s.aid {
 		s.pm.send(s.logger, 23, partyStatusBody())
 		h.startStatusLoop(s.logger)
 	}
@@ -560,25 +798,47 @@ func (s *roomPartySession) handleData(frame []byte) error {
 			s.logger.Printf("ROOMPARTY login refused: no verified login")
 			return nil
 		}
-		s.close()
+		s.closeExplicit()
 		s.aid, s.loggedIn = aid, true
 		bindGatewayLogin(s.conn, aid)
 		s.pm = &partyMember{aid: aid, conn: s.conn, b1: frame[1]}
 		copy(s.pm.sid[:], frame[2:10])
 		h := s.h()
 		h.mu.Lock()
+		now := h.nowTime()
+		h.sweepReservesLocked(now)
 		if h.sessions == nil {
 			h.sessions = map[uint64]*partyMember{}
 		}
 		h.sessions[aid] = s.pm
-		h.mu.Unlock()
-		body := []byte{0x08, 0x00}
-		h.mu.Lock()
-		if r := h.rooms[aid]; r != nil && (len(r.members) > 0 || len(r.invited) > 0) {
-			body = pbVar(pbVar(body, 2, 1), 3, partyStatusTimeout) // MyroomExist, MyroomTimeout
+		res, hasRes := h.reserves[aid]
+		if hasRes {
+			r := h.rooms[res.host]
+			if r == nil || (res.host != aid && r.banished[aid]) {
+				delete(h.reserves, aid)
+				h.pruneRoomLocked(res.host, now)
+				hasRes = false
+			}
 		}
 		h.mu.Unlock()
-		s.logger.Printf("ROOMPARTY login aid=%d result=0 myroom=%v", aid, len(body) > 2)
+		if hasRes && res.host != aid && store.BlockedBetween(strconv.FormatUint(aid, 10), strconv.FormatUint(res.host, 10)) {
+			h.clearReserve(aid)
+			hasRes = false
+		}
+		loginResult := uint64(partyLoginOK)
+		if hasRes {
+			loginResult = partyLoginResume
+		}
+		body := pbVar(nil, 1, loginResult)
+		myroom := false
+		h.mu.Lock()
+		now = h.nowTime()
+		if r := h.rooms[aid]; r != nil && (len(r.members) > 0 || len(r.invited) > 0 || h.hasRoomReserveLocked(aid, now)) {
+			body = pbVar(pbVar(body, 2, 1), 3, partyStatusTimeout) // MyroomExist, MyroomTimeout
+			myroom = true
+		}
+		h.mu.Unlock()
+		s.logger.Printf("ROOMPARTY login aid=%d result=%d myroom=%v", aid, loginResult, myroom)
 		return s.reply(frame, 0, body)
 	}
 	if !s.loggedIn {
@@ -589,17 +849,14 @@ func (s *roomPartySession) handleData(frame []byte) error {
 	case 1: // cr_room_enter_req -> rc_room_enter_res idx5
 		host, _ := protobufUintField(data, 1)
 		return s.enter(frame, host)
-	case 2: // cr_room_enter_resume_req: same as re-entering the current room
-		if s.host == 0 {
-			s.logger.Printf("ROOMPARTY resume aid=%d no room", s.aid)
-			return s.reply(frame, 5, partyEnterBody(1, s.aid))
-		}
-		return s.enter(frame, s.host)
+	case 2: // cr_room_enter_resume_req -> rc_room_enter_res idx5 (Result=6 + FormerFloor)
+		return s.resume(frame)
 	case 3: // cr_room_exit_req -> rc_room_exit_res + deluser to others
 		err := s.reply(frame, 3, nil)
 		s.logger.Printf("ROOMPARTY exit aid=%d", s.aid)
 		s.leaveRoom()
-		s.host = 0
+		s.h().clearReserve(s.aid)
+		s.host, s.resumeFloor, s.resumeMove = 0, 0, nil
 		return err
 	case 4: // cr_room_banish_req (AidList#1, Explode#2) -> rc_room_banish_res idx4 + deluser/status
 		return s.banish(frame, data)
@@ -734,6 +991,7 @@ func (s *roomPartySession) relayStart(frame, data []byte) error {
 	h.mu.Lock()
 	r := h.room(s.host)
 	delete(r.invited, s.aid) // invite consumed; a later leave must not show "Waiting"
+	delete(h.reserves, s.aid)
 	m := s.pm
 	idx := -1
 	for i, o := range r.members {
@@ -749,6 +1007,10 @@ func (s *roomPartySession) relayStart(frame, data []byte) error {
 			assigned = r.members[idx].move
 		}
 	}
+	if assigned == nil && len(s.resumeMove) > 0 && floor == s.resumeFloor {
+		assigned = s.resumeMove
+	}
+	s.resumeMove, s.resumeFloor = nil, 0
 	tx, ty := -1, -1
 	if assigned == nil {
 		assigned, tx, ty = r.spawnLocked(move)
@@ -1042,6 +1304,7 @@ func (s *roomPartySession) banish(frame, data []byte) error {
 			r.banished = nil
 			delete(h.rooms, s.aid)
 		}
+		h.clearRoomReservesLocked(s.aid)
 		h.mu.Unlock()
 		if s.joined != nil && s.joined.host == s.aid {
 			s.joined = nil
@@ -1069,6 +1332,9 @@ func (s *roomPartySession) banish(frame, data []byte) error {
 				continue
 			}
 			delete(r.invited, target)
+			if res, ok := h.reserves[target]; ok && res.host == s.aid {
+				delete(h.reserves, target)
+			}
 			if r.banished == nil {
 				r.banished = map[uint64]bool{}
 			}

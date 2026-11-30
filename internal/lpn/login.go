@@ -83,8 +83,12 @@ func CloseAid(aid string) {
 	}
 	gatewayLoginsMu.Unlock()
 	for _, c := range conns {
+		c.noReserve.Store(true)
 		_ = c.Close()
 	}
+	defaultSquares.clearReserve(n)
+	defaultParty.clearReserve(n)
+	defaultCircleRooms.clearReserve(n)
 }
 
 // kickPayload is the 0x1F frame's JSON. parseBan reads these keys without requiring any; the client shows nothing of them.

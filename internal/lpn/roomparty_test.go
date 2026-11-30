@@ -318,8 +318,10 @@ func TestPartySilentRejoinAndFriendEntered(t *testing.T) {
 	b.expect(30, partyFloorAdd(partySnap{11, wa}, 11, 1)) // guest sees the host avatar and its pets
 	a.expect(1, pbLen(nil, 1, partyPlayerInfo(12, wb)))
 	a.expect(29, partyFloorRes([]partySnap{{11, wa}, {12, wb}}, 11, 1)) // host roster: self + guest
-	// guest reconnects: new session takes over silently
-	b.s.close() // old connection EOF would deluser; emulate takeover instead
+	// guest exits explicitly and reconnects: new session re-enters cleanly, then a second start rejoins silently
+	b.send(3, nil)
+	b.expect(3, nil)
+	b.s.close()
 	a.expect(2, []byte{0x08, 12, 0x10, 0})
 	a.expect(31, []byte{0x08, 12})
 	host := partyFloorRes([]partySnap{{11, wa}, {12, wb}}, 11, 1) // roster incl. the joiner itself

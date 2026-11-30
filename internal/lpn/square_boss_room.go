@@ -556,8 +556,10 @@ func (s *squareSession) bossAccept(frame []byte, owner uint64) []byte {
 		}
 	}
 	if s.player != nil && (s.square.Theme != squareThemeID || s.roomSecret != targetSecret || number != s.roomNo) {
-		s.close()
+		s.leaveCurrent(false)
 	}
+	s.rooms.clearReserve(s.aid)
+	s.resumePos = nil
 	s.roomNo, s.roomSecret, s.square, s.entered = number, targetSecret, squaresFile.Get().entry(squareThemeID), true
 	s.boss = seat
 	s.logger.Printf("SQUARE fishing boss accept aid=%d owner=%d members=%d left=%d", s.aid, owner, len(others)+1, left)
