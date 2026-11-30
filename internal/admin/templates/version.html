@@ -1,6 +1,7 @@
 {{define "page"}}<h1>{{.DocName}} v{{.Version.Version}}</h1>
 <p class="muted">State: {{.Version.State}}. Author: {{.Version.Author}}. Created {{.Version.Created}}{{if .Version.Published}}, published {{.Version.Published}}{{end}}. SHA-256 <span class="mono">{{.Version.SHA256}}</span>.</p>
 {{if .Version.Note}}<p>Note: {{.Version.Note}}</p>{{end}}
+{{if eq .DocName "pets.json"}}<p class="flash warn">Pet summoning items are also changed on the Item names page. Publishing an older draft puts its items back and moves players' items to match — check the diff first.</p>{{end}}
 {{with .Check}}{{if .Valid}}<p class="flash ok">Valid.{{if .ArtSkipped}} The art checks were skipped: this process has no asset store.{{end}}</p>{{else}}<div class="error-box" role="alert">
 <p class="strong">Not valid.</p>
 <pre class="error-msg">{{.Message}}</pre>

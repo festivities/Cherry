@@ -3,7 +3,6 @@ package economy
 import (
 	"encoding/json"
 	"hash/fnv"
-	"log"
 	"maps"
 	"math/rand/v2"
 	"net/http"
@@ -1113,97 +1112,4 @@ func miniPetCollectionList(w http.ResponseWriter, r *http.Request, category stri
 		}
 	})
 	writeMiniPetResult(w, rows)
-}
-
-// MigrateOwnedPetItems grants the paired RUPI room item (marked store.GiftPaid so it cannot be recycled
-// for Gems) to every account that already owns a paired PUPE pet without its room item (e.g. pets bought
-// before the Minipet placement loop). Idempotent: accounts that already hold their paired room items are
-// untouched. cmd/cherry calls it once at startup after operator data loads.
-func MigrateOwnedPetItems() error {
-	store.AccountsMu.Lock()
-	defer store.AccountsMu.Unlock()
-	var needRoom []*store.Account
-	var affected []*store.Account
-	seen := map[*store.Account]bool{}
-	for _, acc := range store.AllAccountsLocked() {
-		if seen[acc] || len(acc.Pets) == 0 {
-			seen[acc] = true
-			continue
-		}
-		seen[acc] = true
-		owned := ownedRoomItemSet(acc)
-		missing := false
-		for _, p := range acc.Pets {
-			if item, paired := MiniPetItem(p.Cd); paired && !owned[item] {
-				missing = true
-				break
-			}
-		}
-		if !missing {
-			continue
-		}
-		affected = append(affected, acc)
-		if len(acc.RoomItems) == 0 {
-			needRoom = append(needRoom, acc)
-		}
-	}
-	if len(affected) == 0 {
-		return nil
-	}
-	// Pass 1: seed starter room kits on affected accounts whose RoomItems are still empty before adding
-	// paired RUPI items (EnsureRoomLocked only seeds when len(acc.RoomItems) == 0).
-	for _, acc := range needRoom {
-		if err := room.EnsureRoomLocked(acc); err != nil {
-			return err
-		}
-	}
-	type change struct {
-		acc  *store.Account
-		prev store.Account
-	}
-	var changes []change
-	var grantedTotal int
-	restore := func() {
-		for _, c := range changes {
-			*c.acc = c.prev
-		}
-	}
-	for _, acc := range affected {
-		owned := ownedRoomItemSet(acc)
-		var missing []string
-		for _, p := range acc.Pets {
-			if item, paired := MiniPetItem(p.Cd); paired && !owned[item] {
-				owned[item] = true
-				missing = append(missing, item)
-			}
-		}
-		if len(missing) == 0 {
-			continue
-		}
-		changes = append(changes, change{acc, *acc})
-		items := slices.Clone(acc.RoomItems)
-		seq := max(acc.NextRoomSeq, store.FirstRoomSeq)
-		for _, it := range items {
-			seq = max(seq, it.Seq+1)
-		}
-		for _, code := range missing {
-			items = append(items, store.RoomItem{Seq: seq, Cd: code, Paid: store.GiftPaid})
-			seq++
-		}
-		acc.RoomItems, acc.NextRoomSeq = items, seq
-		grantedTotal += len(missing)
-	}
-	if len(changes) == 0 {
-		return nil
-	}
-	named := make([]*store.Account, 0, len(changes))
-	for _, c := range changes {
-		named = append(named, c.acc)
-	}
-	if err := store.SaveLocked(nil, named...); err != nil {
-		restore()
-		return err
-	}
-	log.Printf("cherry: pet room item migration: granted %d paired room items across %d accounts", grantedTotal, len(changes))
-	return nil
 }

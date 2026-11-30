@@ -57,6 +57,25 @@ type itemRow struct {
 	Updated       string
 	UpdatedBy     string
 	PreviewHref   string
+	PetItem       *petItemBlock // pets: the summoning item block (pet cards)
+	IsMinipetItem bool          // a RUPI room item: what it summons
+	SummonsCode   string        // the pet a Minipet item places ("" when none)
+	SummonsName   string
+}
+
+// petItemBlock is the summoning item of one pet: the RUPI room item pets.json pairs with it (economy.MiniPetItem).
+type petItemBlock struct {
+	Pet      string
+	Item     string // "" when the pet has no item
+	ItemName string
+	Preview  string
+	Editable bool
+}
+
+// petPickRow is one Minipet item in the picker: its code and the name of the pet that uses it ("" when unused).
+type petPickRow struct {
+	Code   string
+	UsedBy string
 }
 
 type itemsPage struct {
@@ -83,6 +102,8 @@ type itemsPage struct {
 	ReturnURL   string
 	CanExport   bool
 	ShowActor   bool
+	CanEditPets bool         // Owner and Moderator may change a pet's summoning item
+	PetPicker   []petPickRow // the picker and datalist of the pet cards (empty when the page has none or cannot edit)
 	Rows        []itemRow
 }
 
@@ -342,6 +363,8 @@ func (s *Server) handleItems(w http.ResponseWriter, r *http.Request, sess sessio
 	startIdx := (pageNum - 1) * itemsPerPage
 	endIdx := min(startIdx+itemsPerPage, totalFiltered)
 
+	canEditPets := role >= roleModerator
+	hasPetRows := false
 	rows := make([]itemRow, 0, endIdx-startIdx)
 	for _, m := range matched[startIdx:endIdx] {
 		updated := ""
@@ -352,7 +375,7 @@ func (s *Server) handleItems(w http.ResponseWriter, r *http.Request, sess sessio
 				updatedBy = auth.MaskIdentity(m.rec.UpdatedBy)
 			}
 		}
-		rows = append(rows, itemRow{
+		row := itemRow{
 			Code:          m.it.Code,
 			ID:            m.it.ID,
 			Group:         m.it.Group,
@@ -367,7 +390,28 @@ func (s *Server) handleItems(w http.ResponseWriter, r *http.Request, sess sessio
 			Updated:       updated,
 			UpdatedBy:     updatedBy,
 			PreviewHref:   "/items/" + m.it.Code + "/preview",
-		})
+		}
+		if m.it.Group == "pets" {
+			hasPetRows = true
+			row.PetItem = petItemBlockOf(m.it.Code, canEditPets)
+		}
+		if m.it.Category == "RUPI" {
+			row.IsMinipetItem = true
+			if pet, ok := economy.MiniPetOfItem(m.it.Code); ok {
+				row.SummonsCode, row.SummonsName = pet, economy.PetDisplayName(pet)
+			}
+		}
+		rows = append(rows, row)
+	}
+	var petPicker []petPickRow
+	if hasPetRows && canEditPets {
+		for _, code := range economy.MiniPetItemCodes() {
+			p := petPickRow{Code: code}
+			if pet, ok := economy.MiniPetOfItem(code); ok {
+				p.UsedBy = economy.PetDisplayName(pet)
+			}
+			petPicker = append(petPicker, p)
+		}
 	}
 
 	curFilter := f
@@ -416,9 +460,20 @@ func (s *Server) handleItems(w http.ResponseWriter, r *http.Request, sess sessio
 		ReturnURL:   itemsHref(curFilter),
 		CanExport:   role >= roleModerator,
 		ShowActor:   showActor,
+		CanEditPets: canEditPets,
+		PetPicker:   petPicker,
 		Rows:        rows,
 	}
 	s.render(w, http.StatusOK, "items", v)
+}
+
+// petItemBlockOf is the summoning item block of pet: its RUPI item from pets.json, if it has one.
+func petItemBlockOf(pet string, editable bool) *petItemBlock {
+	b := &petItemBlock{Pet: pet, Editable: editable}
+	if item, ok := economy.MiniPetItem(pet); ok {
+		b.Item, b.ItemName, b.Preview = item, economy.ItemName(item), "/items/"+item+"/preview"
+	}
+	return b
 }
 
 // handleItemPreview: GET /items/{code}/preview. Serves the item's PNG preview directly from Cherry's asset store /
@@ -451,6 +506,8 @@ func (s *Server) itemJSONError(w http.ResponseWriter, err error) {
 		respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "The database is not available."})
 	case errors.Is(err, store.ErrBadInput):
 		respondJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+	case errors.Is(err, store.ErrDocumentState):
+		respondJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	default:
 		s.logger.Printf("cherry: staff item name failed: %v", err)
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "Something went wrong."})
@@ -558,6 +615,27 @@ func (s *Server) handleItemNameReset(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 	redirect(w, http.StatusSeeOther, safeItemsReturn(r.PostFormValue("return"), "item-name-reset"))
+}
+
+// handlePetItemSet: POST /items/{code}/pet-item (Moderator and Owner). Makes the form's item the summoning item of the pet
+// (economy.SetPetItem: a new pets.json version, live at once). JSON (items.js) gets the version and the pets whose item
+// changed; a plain POST goes back to the page with a notice.
+func (s *Server) handlePetItemSet(w http.ResponseWriter, r *http.Request, sess session) {
+	pet := strings.TrimSpace(r.PathValue("code"))
+	res, err := economy.SetPetItem(pet, strings.TrimSpace(r.PostFormValue("item")), sess.identity)
+	if err != nil {
+		if wantsJSON(r) {
+			s.itemJSONError(w, err)
+			return
+		}
+		s.storeError(w, err)
+		return
+	}
+	if wantsJSON(r) {
+		respondJSON(w, http.StatusOK, res)
+		return
+	}
+	redirect(w, http.StatusSeeOther, safeItemsReturn(r.PostFormValue("return"), "pet-item-saved"))
 }
 
 // handleItemsExport: GET /items/export.json (Moderator and Owner). Downloads the merged data/item_names.json file

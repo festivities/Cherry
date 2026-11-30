@@ -25,10 +25,11 @@ func TestMiniPetShopRowsAndBuy(t *testing.T) {
 	testutil.SetLab(t, "7005", false)
 
 	c := loadCatalog()
-	if len(c.minipets) == 0 {
+	pairs := c.miniPetPairs()
+	if len(pairs) == 0 {
 		t.Fatal("no Minipet with its item and art in the archive")
 	}
-	mp := c.minipets[0]
+	mp := pairs[0]
 	item := mp.item.Code
 	pet := mp.pet.Code
 	price, _ := miniPetPrice(pet)

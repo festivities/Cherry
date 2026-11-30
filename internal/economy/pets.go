@@ -1,7 +1,10 @@
 package economy
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 	"strings"
@@ -18,8 +21,8 @@ import (
 // Minipet loop's tuning (minipet.go).
 type PetCatalog struct {
 	opdata.Provenance
-	Minipet MiniPetRules       `json:"minipet"`
 	Pets    map[string]PetSpec `json:"pets"`
+	Minipet MiniPetRules       `json:"minipet"`
 }
 
 // MiniPetRules is the tuning of the Minipet loop (minipet.go): friendship per petting, the free call's cooldown, the
@@ -43,10 +46,32 @@ type PetSpec struct {
 	Stats    *RacingPetStat `json:"stats,omitempty"`
 }
 
-var petsFile = opdata.New("pets.json", data.PetsJSON, checkPets, nil)
+// petsFile is hot: a publish or rollback of pets.json is live at once, and the players' items follow it (petitems.go).
+var petsFile = opdata.NewHot("pets.json", data.PetsJSON, checkPets, nil)
+
+func init() {
+	opdata.AfterSwap("pets.json", func() {
+		if err := SyncMiniPetItems(); err != nil {
+			log.Printf("cherry: pet items not moved after pets.json changed (retried at the next start): %v", err)
+		}
+	})
+}
 
 // ActivePets is the pet catalog in use.
 func ActivePets() *PetCatalog { return petsFile.Get() }
+
+// EncodePetCatalog is the pets.json body of c in the layout of data/pets.json (two-space indent, a trailing newline, no
+// HTML escaping): a catalog decoded from the file encodes back to the same bytes.
+func EncodePetCatalog(c *PetCatalog) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(c); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
 
 func checkPets(c *PetCatalog) error {
 	if err := c.CheckOrigin("mixed"); err != nil {

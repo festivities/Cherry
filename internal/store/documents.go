@@ -165,29 +165,21 @@ func SaveDraft(name string, body []byte, actor, note string) (DocVersion, error)
 	if err := checkDocName(name); err != nil {
 		return DocVersion{}, err
 	}
-	if len(body) > MaxDocumentBytes {
-		return DocVersion{}, fmt.Errorf("%w: the cap is %d bytes", ErrDocumentTooLarge, MaxDocumentBytes)
+	if err := checkDocInput(body, note); err != nil {
+		return DocVersion{}, err
 	}
-	if !json.Valid(body) {
-		return DocVersion{}, fmt.Errorf("%w: the body is not JSON", ErrBadInput)
-	}
-	if len(note) > maxDocNote {
-		return DocVersion{}, fmt.Errorf("%w: the note is longer than %d bytes", ErrBadInput, maxDocNote)
-	}
-	sum := sha256.Sum256(body)
-	hash := hex.EncodeToString(sum[:])
+	hash := docHash(body)
 	var v DocVersion
 	err = d.Update(func(tx *sql.Tx) error {
-		var next int
-		if err := tx.QueryRow("SELECT COALESCE(MAX(version), 0) + 1 FROM documents WHERE name = ?", name).Scan(&next); err != nil {
+		next, err := nextDocVersionTx(tx, name)
+		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec("INSERT INTO documents (name, version, state, body, sha256, author, note, created) VALUES (?, ?, 'draft', ?, ?, ?, ?, ?)",
 			name, next, string(body), hash, actor, note, dbNow()); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`DELETE FROM documents WHERE name = ? AND state <> 'published'
-			AND version NOT IN (SELECT version FROM documents WHERE name = ? ORDER BY version DESC LIMIT ?)`, name, name, docKeep); err != nil {
+		if err := pruneDocsTx(tx, name); err != nil {
 			return err
 		}
 		if err := auditTx(tx, actor, "draft", name, map[string]any{"version": next, "sha256": hash}); err != nil {
@@ -198,6 +190,46 @@ func SaveDraft(name string, body []byte, actor, note string) (DocVersion, error)
 		return err
 	})
 	return v, err
+}
+
+// checkDocInput is what a stored body and its note must pass before any transaction: the size cap, JSON and the note cap.
+func checkDocInput(body []byte, note string) error {
+	if len(body) > MaxDocumentBytes {
+		return fmt.Errorf("%w: the cap is %d bytes", ErrDocumentTooLarge, MaxDocumentBytes)
+	}
+	if !json.Valid(body) {
+		return fmt.Errorf("%w: the body is not JSON", ErrBadInput)
+	}
+	if len(note) > maxDocNote {
+		return fmt.Errorf("%w: the note is longer than %d bytes", ErrBadInput, maxDocNote)
+	}
+	return nil
+}
+
+// docHash is the SHA-256 of a stored body, in hex.
+func docHash(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
+}
+
+// nextDocVersionTx is the number the next stored version of name takes.
+func nextDocVersionTx(tx *sql.Tx, name string) (int, error) {
+	var next int
+	err := tx.QueryRow("SELECT COALESCE(MAX(version), 0) + 1 FROM documents WHERE name = ?", name).Scan(&next)
+	return next, err
+}
+
+// retireDocTx moves version of name out of the published state (a publish or a rollback replaces it).
+func retireDocTx(tx *sql.Tx, name string, version int) error {
+	_, err := tx.Exec("UPDATE documents SET state = 'retired' WHERE name = ? AND version = ?", name, version)
+	return err
+}
+
+// pruneDocsTx keeps the newest docKeep versions of name; the published version is never removed.
+func pruneDocsTx(tx *sql.Tx, name string) error {
+	_, err := tx.Exec(`DELETE FROM documents WHERE name = ? AND state <> 'published'
+		AND version NOT IN (SELECT version FROM documents WHERE name = ? ORDER BY version DESC LIMIT ?)`, name, name, docKeep)
+	return err
 }
 
 // DiscardDraft deletes version of document name when it is a draft: the row and its body are gone for good. A published or
@@ -283,7 +315,7 @@ func Publish(name string, version int, actor string) (DocResult, error) {
 		replaces := 0
 		if ok {
 			replaces = cur.Version
-			if _, err := tx.Exec("UPDATE documents SET state = 'retired' WHERE name = ? AND version = ?", name, replaces); err != nil {
+			if err := retireDocTx(tx, name, replaces); err != nil {
 				return err
 			}
 		}
@@ -298,6 +330,73 @@ func Publish(name string, version int, actor string) (DocResult, error) {
 		return res, err
 	}
 	return swapLive(res, []byte(body))
+}
+
+// PublishDocument stores body as a new version of document name and publishes it in one step: the body must pass the full
+// validator (refused otherwise, nothing written). base is the published version the caller started from (0 = none): when
+// another version is published by now the call is refused with ErrDocumentState, so a page loaded before a change never
+// overwrites it. In one transaction the previous published version is retired, the new one is published and remembers the
+// version it replaced (Rollback returns to it), older versions are pruned as SaveDraft does and the audit row ("publish",
+// with the note) is written. A hot document is live at once (swapLive), otherwise the result says it applies at the restart.
+func PublishDocument(name string, body []byte, actor, note string, base int) (DocResult, error) {
+	d, err := docDB()
+	if err != nil {
+		return DocResult{}, err
+	}
+	if err := checkDocName(name); err != nil {
+		return DocResult{}, err
+	}
+	if err := checkDocInput(body, note); err != nil {
+		return DocResult{}, err
+	}
+	artSkipped, err := validateBody(name, body)
+	if err != nil {
+		return DocResult{}, err
+	}
+	hash := docHash(body)
+	swapMu.Lock()
+	defer swapMu.Unlock()
+	var res DocResult
+	err = d.Update(func(tx *sql.Tx) error {
+		cur, _, ok, err := publishedRow(tx, name)
+		if err != nil {
+			return err
+		}
+		current := 0
+		if ok {
+			current = cur.Version
+		}
+		if current != base {
+			return fmt.Errorf("%w: %s changed since this page was loaded; reload and try again", ErrDocumentState, name)
+		}
+		next, err := nextDocVersionTx(tx, name)
+		if err != nil {
+			return err
+		}
+		if ok {
+			if err := retireDocTx(tx, name, current); err != nil {
+				return err
+			}
+		}
+		now := dbNow()
+		if _, err := tx.Exec("INSERT INTO documents (name, version, state, body, sha256, author, note, created, published, replaces) VALUES (?, ?, 'published', ?, ?, ?, ?, ?, ?, ?)",
+			name, next, string(body), hash, actor, note, now, now, current); err != nil {
+			return err
+		}
+		if err := pruneDocsTx(tx, name); err != nil {
+			return err
+		}
+		res = DocResult{Name: name, Version: next, Replaces: current, ArtSkipped: artSkipped, Message: applyMessage}
+		detail := map[string]any{"version": next, "replaces": current, "artSkipped": artSkipped, "sha256": hash}
+		if note != "" {
+			detail["note"] = note
+		}
+		return auditTx(tx, actor, "publish", name, detail)
+	})
+	if err != nil {
+		return res, err
+	}
+	return swapLive(res, body)
 }
 
 // swapLive makes a committed publish or rollback live when the document is hot (raw nil = nothing published now). The
@@ -364,7 +463,7 @@ func Rollback(name, actor string) (DocResult, error) {
 		if !ok || now.Version != cur.Version {
 			return fmt.Errorf("%w: %s changed while rolling back, try again", ErrDocumentState, name)
 		}
-		if _, err := tx.Exec("UPDATE documents SET state = 'retired' WHERE name = ? AND version = ?", name, cur.Version); err != nil {
+		if err := retireDocTx(tx, name, cur.Version); err != nil {
 			return err
 		}
 		if cur.Replaces != 0 {

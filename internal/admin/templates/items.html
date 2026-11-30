@@ -56,6 +56,7 @@
 <span class="pill{{if .Custom}} ok{{else if .Builtin}} builtin{{end}}" data-item-badge>{{if .Custom}}Custom{{else if .Builtin}}Built-in{{else}}Default{{end}}</span>
 </div>
 <p class="mono small muted item-code">{{.Code}}{{if .Species}} · {{.Species}}{{end}}</p>
+{{if .IsMinipetItem}}<p class="small" data-summons>{{if .SummonsCode}}Summons: {{.SummonsName}} ({{.SummonsCode}}){{else}}Summons no pet{{end}}</p>{{end}}
 <form method="post" action="/items/{{.Code}}/name" class="item-name-form">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="return" value="{{$.Items.ReturnURL}}">
@@ -63,6 +64,24 @@
 <button type="submit">Save</button>
 </form>
 <p class="item-status small" data-item-status role="status" aria-live="polite"></p>
+{{with .PetItem}}<div class="pet-item" data-pet-item>
+<p class="small muted pet-item-label">Summoning item</p>
+<div class="pet-item-head">
+<img{{if .Item}} src="{{.Preview}}"{{else}} hidden{{end}} alt="" loading="lazy" width="52" height="40" class="pet-item-img" data-pet-item-img>
+<div class="pet-item-text">
+<p class="mono small" data-pet-item-code{{if not .Item}} hidden{{end}}>{{.Item}}</p>
+<p class="small" data-pet-item-name{{if not .Item}} hidden{{end}}>{{.ItemName}}</p>
+<p class="small muted" data-pet-item-none{{if .Item}} hidden{{end}}>No item — not sold in the Minipet Shop</p>
+</div>
+</div>
+{{if .Editable}}<form method="post" action="/items/{{.Pet}}/pet-item" class="pet-item-form">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="return" value="{{$.Items.ReturnURL}}">
+<input type="text" name="item" value="{{.Item}}" list="pet-item-codes" pattern="RUPI[0-9A-Z]{5}" required autocomplete="off" spellcheck="false" aria-label="Summoning item code for {{.Pet}}" class="pet-item-input">
+<button type="submit">Save</button>
+<button type="button" class="ghost pet-item-choose" data-pet-item-choose hidden>Choose…</button>
+</form>{{end}}
+</div>{{end}}
 <div class="item-foot">
 <span class="muted small" data-item-meta>{{if .Custom}}Default: {{.DefaultName}}{{with .Updated}} · {{.}}{{end}}{{with .UpdatedBy}} · {{.}}{{end}}{{else if .Builtin}}Built-in default{{else}}Default name{{end}}</span>
 <form method="post" action="/items/{{.Code}}/reset" class="item-reset-form"{{if not .Custom}} hidden{{end}}>
@@ -74,6 +93,24 @@
 </div>
 </article>{{end}}
 </div>
+
+{{with .Items.PetPicker}}<datalist id="pet-item-codes">{{range .}}<option value="{{.Code}}">{{end}}</datalist>
+<dialog id="pet-item-picker" class="pet-picker" aria-labelledby="pet-picker-title">
+<div class="pet-picker-head">
+<h2 id="pet-picker-title">Choose a summoning item</h2>
+<form method="dialog"><button type="submit" class="ghost">Close</button></form>
+</div>
+<p class="muted small">Every Minipet room item with art. Choosing an item that another pet uses swaps the two pets' items; the players who hold the old item get the new one.</p>
+<input type="search" id="pet-picker-search" placeholder="Filter by code or pet name" aria-label="Filter Minipet items" class="pet-picker-search">
+<div class="pet-picker-grid" data-pet-picker-grid>
+{{range .}}<button type="button" class="pet-pick" data-pick-code="{{.Code}}">
+<img src="/items/{{.Code}}/preview" alt="" loading="lazy" width="78" height="60" class="pet-pick-img">
+<span class="mono small">{{.Code}}</span>
+<span class="small muted" data-pick-used>{{if .UsedBy}}used by {{.UsedBy}}{{else}}unused{{end}}</span>
+</button>{{end}}
+</div>
+<p class="empty-state" data-pet-picker-empty hidden>No item matches.</p>
+</dialog>{{end}}
 
 <nav class="pager-bar" aria-label="Pagination">
 {{with .Items.PrevHref}}<a href="{{.}}" class="button ghost">&larr; Previous</a>{{end}}

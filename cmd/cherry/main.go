@@ -149,8 +149,9 @@ func main() {
 	if err := economy.MigrateButlerRoster(time.Now()); err != nil {
 		logger.Printf("cherry: butler roster migration skipped: %v", err)
 	}
-	if err := economy.MigrateOwnedPetItems(); err != nil {
-		logger.Printf("cherry: pet room item migration skipped: %v", err)
+	// Players' room items follow the pets.json pairing in use (economy/petitems.go); a failure is retried at the next start.
+	if err := economy.SyncMiniPetItems(); err != nil {
+		logger.Printf("cherry: pet items not synced: %v", err)
 	}
 
 	certs, err := netsvc.GenerateCerts(cfg.Hostnames...)

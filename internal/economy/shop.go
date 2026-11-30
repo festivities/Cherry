@@ -254,8 +254,7 @@ type shopCatalog struct {
 	gardenDecor            []shopItem           // original complete Garden decor items (gardendecor.go)
 	gardenDecorSet         map[string]bool      // membership for complete original Garden decor items
 	gardenArchiveLoaded    bool                 // true when originals holds any static/item/garden/ folders
-	petItems               map[string]*shopItem // Minipet room items (RUPI, catIdx 29) with art and a pet: sold only in the Minipet Shop
-	minipets               []miniPetPair        // the Minipet Shop: paired pets with art whose item has art (minipet.go)
+	petItems               map[string]*shopItem // Minipet room items (RUPI, catIdx 29) with art, paired or not: sold only in the Minipet Shop (miniPetPairs)
 	byCode                 map[string]*shopItem // the same items by code
 	animated               map[string]bool      // every priced code, art or not (ItemPrice; sell-back needs it)
 	origHumanFaces         []string             // renderable original human face codes discovered from originals (sorted)
@@ -268,6 +267,20 @@ type miniPetPair struct{ pet, item shopItem }
 
 // minipetItem is the listed Minipet room item with that code, or nil.
 func (c *shopCatalog) minipetItem(code string) *shopItem { return c.petItems[code] }
+
+// miniPetPairs is the Minipet Shop: each pet with art whose pets.json item is listed, in pet code order. It is derived on
+// every call, not cached: pets.json is hot, so a publish changes the pairs at once.
+func (c *shopCatalog) miniPetPairs() []miniPetPair {
+	var out []miniPetPair
+	for _, pet := range c.pet {
+		if item, ok := MiniPetItem(pet.Code); ok {
+			if it := c.petItems[item]; it != nil {
+				out = append(out, miniPetPair{pet: pet, item: *it})
+			}
+		}
+	}
+	return out
+}
 
 var (
 	catalogMu sync.Mutex
@@ -306,8 +319,9 @@ func WarmArchive() error {
 // PetSpecies is the Minipet Shop catalog (the paired pets with art and item art) for the Pet Book.
 func PetSpecies() []room.PetSpecies {
 	c := loadCatalog()
-	out := make([]room.PetSpecies, 0, len(c.minipets))
-	for _, mp := range c.minipets {
+	pairs := c.miniPetPairs()
+	out := make([]room.PetSpecies, 0, len(pairs))
+	for _, mp := range pairs {
 		out = append(out, room.PetSpecies{
 			Code: mp.pet.Code, ID: mp.pet.ID, Catg: mp.pet.Catg, Item: mp.item.Code,
 			Name: PetDisplayName(mp.pet.Code), MaxExp: miniPetMaxExp(mp.pet.Code),
@@ -375,13 +389,6 @@ func scanCatalog(archive *assets.Store) *shopCatalog {
 	slices.Sort(c.origHumanFaces)
 	slices.Sort(c.origAnimalFaces)
 	c.classifyPets()
-	for _, pet := range c.pet {
-		if item, ok := MiniPetItem(pet.Code); ok {
-			if it := c.petItems[item]; it != nil {
-				c.minipets = append(c.minipets, miniPetPair{pet: pet, item: *it})
-			}
-		}
-	}
 	return c
 }
 
@@ -435,8 +442,9 @@ func (c *shopCatalog) add(sub string, n int64, original bool) {
 	// Priced whether or not it has art, so an owned copy sells back at its real price.
 	c.animated[code] = it.Animated
 	if kind == kindInterior && code[2:4] == "PI" {
-		// A Minipet room item is sold only in the Minipet Shop, with its pet (minipet.go); no other shop lists it.
-		if _, paired := MiniPetOfItem(code); paired && (!original || thumbs.HasArt(sub, n)) {
+		// A Minipet room item is sold only in the Minipet Shop, with its pet (miniPetPairs, minipet.go); no other shop
+		// lists it. Paired or not: the Item names picker assigns unpaired items too.
+		if !original || thumbs.HasArt(sub, n) {
 			c.petItems[code] = &it
 		}
 		return
@@ -598,7 +606,7 @@ func handleShopList(kind byte) http.HandlerFunc {
 			// 101/1/46 select UDOGINT/UCATINT/URIDEINT, @0x1cf5690) list the pets of their category. UPETINT is only
 			// reachable by a link argument and lists everything. ponytail: the toys (UTOY) ride in the Dog tab.
 			owned, _, _ := requesterOwned(r)
-			for _, mp := range c.minipets {
+			for _, mp := range c.miniPetPairs() {
 				if cat == "UPETINT" || cat == "UDOGINT" && (mp.pet.Catg == "UDOG" || mp.pet.Catg == "UTOY") ||
 					cat == "UCATINT" && mp.pet.Catg == "UCAT" || cat == "URIDEINT" && mp.pet.Catg == "URIDE" {
 					rows = append(rows, miniPetRow(mp, owned[mp.item.Code], deals, now))

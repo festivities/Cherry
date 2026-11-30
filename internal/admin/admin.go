@@ -225,6 +225,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /items/{code}/preview", s.pageFor(roleHelper, s.handleItemPreview))
 	mux.HandleFunc("POST /items/{code}/name", s.actionFor(roleHelper, false, maxBodySmall, s.handleItemNameSave))
 	mux.HandleFunc("POST /items/{code}/reset", s.actionFor(roleHelper, false, maxBodySmall, s.handleItemNameReset))
+	mux.HandleFunc("POST /items/{code}/pet-item", s.actionFor(roleModerator, false, maxBodySmall, s.handlePetItemSet))
 	mux.HandleFunc("GET /docs", s.pageFor(roleOwner, s.handleDocsList))
 	mux.HandleFunc("GET /docs/{name}", s.pageFor(roleOwner, s.handleDocHistory))
 	mux.HandleFunc("POST /docs/{name}/draft", s.actionFor(roleOwner, false, docBodyCap, s.handleDraft))

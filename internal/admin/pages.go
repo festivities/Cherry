@@ -105,6 +105,7 @@ var notices = map[string]string{
 	"staff-removed":             "The staff member is removed. Their open sessions end now.",
 	"item-name-saved":           "The item name is saved and live in the game now.",
 	"item-name-reset":           "The item name is reset to its default.",
+	"pet-item-saved":            "The summoning item is saved and live now. The players who hold the old item get the new one.",
 	"maint-whitelist-added":     "The account is added to the maintenance whitelist. It now bypasses maintenance popups.",
 	"maint-whitelist-removed":   "The account is removed from the maintenance whitelist.",
 	"report-resolved":           "The report is resolved. The audit trail has the line and your note.",
