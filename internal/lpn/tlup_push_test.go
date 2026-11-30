@@ -198,6 +198,15 @@ func expectNoPush(t *testing.T, client net.Conn) {
 	}
 }
 
+// expectHeartSent checks the next bytes are the heart-sent quest action 105 for a counted heart to target.
+func expectHeartSent(t *testing.T, client net.Conn, target uint64) {
+	t.Helper()
+	want := tlupDFrame(heartTestSession, tlupQuestEventMsg, tlupHeartSentBody(tlupEvent{target: target}))
+	if got := readFullDeadline(t, client, len(want)); !bytes.Equal(got, want) {
+		t.Fatalf("heart-sent push = %x, want %x", got, want)
+	}
+}
+
 // rpLogin logs aid in on the gateway connection the way the client does at boot: a Room Party
 // (agent 4) login, answered before the test goes on. The TLUP quest-list request carries no aid, so
 // this login names the connection's viewer.
@@ -284,6 +293,7 @@ func TestRoomHeartButtonFlow(t *testing.T) {
 		if got := readFullDeadline(t, client, 24); !bytes.Equal(got, tlupDFrame(heartTestSession, 1, []byte{0x08, 0x2a})) {
 			t.Fatalf("ack to other = %x", got)
 		}
+		expectHeartSent(t, client, 9743)
 		expectNoPush(t, client) // a heart to someone else does not hide the button
 		host := tlupDFrame(heartTestSession, 1, tlupClientEvent(9741, 0x2b, heartEvent(9742)))
 		if _, err := client.Write(host); err != nil {
@@ -292,6 +302,7 @@ func TestRoomHeartButtonFlow(t *testing.T) {
 		if got := readFullDeadline(t, client, 24); !bytes.Equal(got, tlupDFrame(heartTestSession, 1, []byte{0x08, 0x2b})) {
 			t.Fatalf("ack to owner = %x", got)
 		}
+		expectHeartSent(t, client, 9742)
 		if got := readFullDeadline(t, client, len(wantHide)); !bytes.Equal(got, wantHide) {
 			t.Fatalf("hide push = %x, want %x", got, wantHide)
 		}

@@ -58,6 +58,23 @@ func heartButtonPush(conn *lockedConn, session [8]byte, id, viewer, owner uint64
 // tlupQuestCommandPetStroke is the QuestActionCommand Id of a petting's answer (NaQuestManager::HandleQuestCommand).
 const tlupQuestCommandPetStroke = 112
 
+// tlupQuestCommandHeartSent (0x69) answers a counted heart. NaQuestManager::HandleQuestCommand (0x2296824) needs
+// client_source (Strvalue; absent = the whole command is ignored), then sends msg 11270 to the screens: with youraid
+// and cell_idx to the ranking row (10148), the profile popups (heart count +1, happy action) and the footprint list
+// (target 0x90036, the id its rows ask heart/receivable with: NaFootStampVisitListTableCell::PlayGiveHeartAnimation
+// plays icon_effect/45_news_heart on the row of youraid); then it refetches the own profile (UpdateMyInfo). The params
+// echo the request's (NaQuestManager::ReqSendHeart writes the same names). Without it a tap only played the click.
+const tlupQuestCommandHeartSent = 105
+
+// tlupHeartSentBody is tc_questevent_push {Action #1 {Command #1 {Id 105, Param #3 youraid, cell_idx, client_source}}}.
+func tlupHeartSentBody(ev tlupEvent) []byte {
+	command := pbVar(nil, 2, tlupQuestCommandHeartSent)
+	command = pbLen(command, 3, tlupParamInt("youraid", int64(ev.target)))
+	command = pbLen(command, 3, tlupParamInt("cell_idx", int64(ev.cell)))
+	command = pbLen(command, 3, tlupParamStr("client_source", ev.source))
+	return pbLen(nil, 1, pbLen(nil, 1, command))
+}
+
 // tlupParamInt and tlupParamStr encode one ParamData: Name #1, Intvalue #2 or Strvalue #4.
 func tlupParamInt(name string, v int64) []byte {
 	return pbVar(pbLen(nil, 1, []byte(name)), 2, uint64(v))

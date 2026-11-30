@@ -146,7 +146,7 @@ func TestWebHeartNotiDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sendHeart := func(pktNo uint64, target uint64) {
+	sendHeart := func(pktNo uint64, target uint64, counted bool) {
 		t.Helper()
 		if _, err := gwConn.Write(buildTLUPHeartFrame("sk-hn-9981", 9981, pktNo, target)); err != nil {
 			t.Fatal(err)
@@ -158,10 +158,23 @@ func TestWebHeartNotiDelivery(t *testing.T) {
 		if !bytes.Equal(ack[22:], []byte{0x08, byte(pktNo)}) {
 			t.Fatalf("unexpected TLUP ack tail %x", ack)
 		}
+		if counted { // a counted heart is followed by the heart-sent quest action (agent 5, msgid 5)
+			var head [4]byte
+			if _, err := io.ReadFull(gwConn, head[:]); err != nil {
+				t.Fatal(err)
+			}
+			push := make([]byte, binary.BigEndian.Uint32(head[:]))
+			if _, err := io.ReadFull(gwConn, push); err != nil {
+				t.Fatal(err)
+			}
+			if push[0] != 'D' || push[10] != 5 || binary.BigEndian.Uint16(push[16:18]) != 5 {
+				t.Fatalf("unexpected heart-sent push %x", push)
+			}
+		}
 	}
 
 	// Self-heart must not push.
-	sendHeart(1, 9981)
+	sendHeart(1, 9981, false)
 	expectNoWebSessionPush(t, recvConn)
 
 	// Valid heart pushes catg:"heart", params.pType:"HTR".
@@ -180,16 +193,16 @@ func TestWebHeartNotiDelivery(t *testing.T) {
 			t.Fatalf("unexpected heart push: %s", payload)
 		}
 	}
-	sendHeart(2, 9982)
+	sendHeart(2, 9982, true)
 	assertHeartPush()
 
 	// Immediate repeat to the same target during cooldown must not push.
-	sendHeart(3, 9982)
+	sendHeart(3, 9982, false)
 	expectNoWebSessionPush(t, recvConn)
 
 	// After cooldown expires, hearting 9982 again pushes HTR.
 	*clock = clock.Add(economy.HeartCooldown())
-	sendHeart(4, 9982)
+	sendHeart(4, 9982, true)
 	assertHeartPush()
 
 	// Exhaust remaining daily hearts to distinct targets on the current day; over-cap heart to a fresh target must not push.
@@ -198,7 +211,7 @@ func TestWebHeartNotiDelivery(t *testing.T) {
 			t.Fatalf("heart %d refused", i+2)
 		}
 	}
-	sendHeart(99, uint64(9983+base-1))
+	sendHeart(99, uint64(9983+base-1), false)
 	expectNoWebSessionPush(t, recvConn)
 }
 

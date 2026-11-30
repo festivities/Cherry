@@ -2,9 +2,12 @@ package httpx
 
 import (
 	"bytes"
+	"compress/gzip"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -78,4 +81,49 @@ func TestAuthQueryIsRedacted(t *testing.T) {
 		}
 	}
 	t.Logf("sample line: %s", strings.SplitN(line, "\n", 2)[0])
+}
+
+// TestWriteJSONGzip: through WithLogging a large JSON reply is gzip-compressed (with its own Content-Length) when the
+// request accepts gzip, and inflates to the same body; a small reply, a request without gzip and a q=0 refusal stay plain.
+func TestWriteJSONGzip(t *testing.T) {
+	big := `{"result":{"items":[` + strings.Repeat(`{"itemCode":"CUAH0000A","price":100},`, 1000) + `{}]}}`
+	for _, c := range []struct {
+		name, accept, body string
+		gzipped            bool
+	}{
+		{"big, gzip accepted", "gzip", big, true},
+		{"big, gzip among others", "deflate, gzip;q=0.5", big, true},
+		{"big, no header", "", big, false},
+		{"big, gzip refused", "gzip;q=0", big, false},
+		{"small, gzip accepted", "gzip", `{"result":true}`, false},
+	} {
+		h := WithLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			WriteJSON(w, http.StatusOK, c.body)
+		}), log.New(io.Discard, "", 0))
+		req := httptest.NewRequest(http.MethodGet, "/v4/shop/fashion/itemlist/FACC", nil)
+		if c.accept != "" {
+			req.Header.Set("Accept-Encoding", c.accept)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		got := rec.Body.Bytes()
+		if enc := rec.Header().Get("Content-Encoding"); (enc == "gzip") != c.gzipped {
+			t.Fatalf("%s: Content-Encoding %q, want gzip=%v", c.name, enc, c.gzipped)
+		}
+		if c.gzipped {
+			if cl := rec.Header().Get("Content-Length"); cl != strconv.Itoa(len(got)) {
+				t.Fatalf("%s: Content-Length %q for %d bytes", c.name, cl, len(got))
+			}
+			zr, err := gzip.NewReader(bytes.NewReader(got))
+			if err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+			if got, err = io.ReadAll(zr); err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+		}
+		if string(got) != c.body {
+			t.Fatalf("%s: body differs (%d bytes, want %d)", c.name, len(got), len(c.body))
+		}
+	}
 }

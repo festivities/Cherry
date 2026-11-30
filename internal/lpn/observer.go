@@ -190,7 +190,8 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 			}
 			var body []byte
 			var sender uint64
-			var hearted, pets []uint64
+			var pets []uint64
+			var hearted []tlupEvent
 			var questDetails []int64
 			if msgid == 0 {
 				if viewer := gatewayLoginAid(rp, sq, gardenLoginAid); viewer != 0 {
@@ -254,12 +255,18 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 					return
 				}
 			}
-			// A counted heart notifies the recipient on :10123 and, if it is for the room the sender is
-			// visiting, hides the button.
+			// A counted heart tells the sender's screen it went out (quest action 105: the footprint list,
+			// profile and ranking rows play their heart animation), notifies the recipient on :10123 and, if it is
+			// for the room the sender is visiting, hides the button.
 			if len(hearted) > 0 {
 				senderAid := strconv.FormatUint(sender, 10)
 				senderName := accountDisplayName(senderAid)
-				for _, target := range hearted {
+				for _, ev := range hearted {
+					target := ev.target
+					if _, err := conn.Write(tlupDFrame(tlupSession, tlupQuestEventMsg, tlupHeartSentBody(ev))); err != nil {
+						logger.Printf("OBS %s heart-sent remote=%s err=%v", addr, remote, err)
+						return
+					}
 					PushHeartNoti(strconv.FormatUint(target, 10), senderAid, senderName)
 					if takeRoomVisitHide(sender, target) {
 						if err := heartButtonPush(conn, tlupSession, heartButtonHideID, sender, target, logger); err != nil {
@@ -569,6 +576,8 @@ type tlupEvent struct {
 	target             uint64   // youraid Intvalue, 0 when absent
 	pet                uint64   // target_pet Intvalue (a petting, ServiceId 101 Eventid 4), 0 when absent
 	questID            int64    // quest_id Intvalue (ServiceId 119 Eventid 1), 0 when absent
+	source             string   // client_source Strvalue, echoed by the heart-sent push (tlup_push.go)
+	cell               uint64   // cell_idx Intvalue as sent (-1 is 2^64-1), echoed by the heart-sent push
 }
 
 // tlupPetStrokes returns the pets a verified numbered TLUP request pets (ServiceId 101, Eventid 4, target_pet). sender
@@ -613,10 +622,10 @@ func (ev tlupEvent) isHeart() bool {
 }
 
 // recordTLUPEvents logs one credential-free line per event of a numbered TLUP request (sender aid,
-// ids and ParamData names) and counts its hearts. It returns the sender and the targets of the
-// counted hearts. The packetNo reply is the caller's job and goes out either way. bound is the aid the connection
+// ids and ParamData names) and counts its hearts. It returns the sender and the counted heart events. The packetNo
+// reply is the caller's job and goes out either way. bound is the aid the connection
 // logged in as (0 before any login): an event whose verified sender is another aid is refused.
-func recordTLUPEvents(logger *log.Logger, data []byte, bound uint64) (uint64, []uint64) {
+func recordTLUPEvents(logger *log.Logger, data []byte, bound uint64) (uint64, []tlupEvent) {
 	sender, events, ok := tlupClientEvents(data)
 	if !ok {
 		logger.Printf("cherry: tlup event invalid or unverified request")
@@ -626,7 +635,7 @@ func recordTLUPEvents(logger *log.Logger, data []byte, bound uint64) (uint64, []
 		logger.Printf("cherry: tlup event refused aid=%d: the connection is logged in as aid=%d", sender, bound)
 		return 0, nil
 	}
-	var hearted []uint64
+	var hearted []tlupEvent
 	for _, ev := range events {
 		logger.Printf("cherry: tlup event aid=%d service=%d event=%d params=%q", sender, ev.serviceID, ev.eventID, ev.names)
 		if !ev.isHeart() {
@@ -637,7 +646,7 @@ func recordTLUPEvents(logger *log.Logger, data []byte, bound uint64) (uint64, []
 			heartQuestNotice(sender)
 		}
 		if sent {
-			hearted = append(hearted, ev.target)
+			hearted = append(hearted, ev)
 		}
 	}
 	return sender, hearted
@@ -696,7 +705,7 @@ func tlupEventRequest(data []byte) (tlupEvent, bool) {
 		case f == 2 && d == nil:
 			ev.eventID = v
 		case f == 3 && d != nil:
-			name, value, paramOK := tlupParam(d)
+			name, value, str, paramOK := tlupParam(d)
 			bad = bad || !paramOK
 			ev.names = append(ev.names, name)
 			switch name {
@@ -706,23 +715,29 @@ func tlupEventRequest(data []byte) (tlupEvent, bool) {
 				ev.pet = value
 			case "quest_id":
 				ev.questID = int64(value)
+			case "client_source":
+				ev.source = str
+			case "cell_idx":
+				ev.cell = value
 			}
 		}
 	})
 	return ev, valid && !bad
 }
 
-// tlupParam reads one ParamData (#1 Name string, #2 Intvalue varint). ok is false when malformed.
-func tlupParam(data []byte) (name string, value uint64, ok bool) {
+// tlupParam reads one ParamData (#1 Name string, #2 Intvalue varint, #4 Strvalue string). ok is false when malformed.
+func tlupParam(data []byte) (name string, value uint64, str string, ok bool) {
 	ok = pbScan(data, func(f, v uint64, d []byte) {
 		switch {
 		case f == 1 && d != nil:
 			name = string(d)
 		case f == 2 && d == nil:
 			value = v
+		case f == 4 && d != nil:
+			str = string(d)
 		}
 	})
-	return name, value, ok
+	return name, value, str, ok
 }
 
 func protobufUintField(data []byte, field uint64) (uint64, bool) {

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -85,10 +86,43 @@ func ServeNotFound(w http.ResponseWriter) {
 	WriteJSON(w, http.StatusNotFound, NotFoundBody)
 }
 
+// gzipMinBytes is the smallest JSON reply WriteJSON compresses. The shop lists run to 2.9 MB (fashion ACC, 9,626 rows on
+// 2026-11-30); uncompressed, slow phones spent up to the 30 s write deadline on them and stayed on "loading".
+const gzipMinBytes = 16 << 10
+
+// WriteJSON writes a JSON reply. A large one goes gzip-compressed when the request asked for it (WithLogging records
+// that): the client's ADI layer sends "Accept-Encoding: gzip" itself (ADIRequest::SetGZip) and inflates a reply whose
+// headers say Content-Encoding gzip (ADIRequest::_EndCall → ADIBufferBase::UnCompressZip, zlib windowBits 47);
+// its libcurl 7.60 never decodes on its own (no CURLOPT_ACCEPT_ENCODING), so nothing is inflated twice.
 func WriteJSON(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if rec, ok := w.(*statusRecorder); ok && rec.gzip && len(body) >= gzipMinBytes {
+		var buf strings.Builder
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+		_, _ = io.WriteString(zw, body)
+		_ = zw.Close()
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
+		w.Header().Add("Vary", "Accept-Encoding")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, buf.String())
+		return
+	}
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(body))
+}
+
+// acceptsGzip reports whether r's Accept-Encoding lists gzip with a non-zero weight.
+func acceptsGzip(r *http.Request) bool {
+	for _, v := range r.Header.Values("Accept-Encoding") {
+		for _, part := range strings.Split(v, ",") {
+			coding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+			if strings.EqualFold(strings.TrimSpace(coding), "gzip") && strings.ReplaceAll(strings.TrimSpace(params), " ", "") != "q=0" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func WriteObj(w http.ResponseWriter, v any) {
@@ -99,6 +133,7 @@ func WriteObj(w http.ResponseWriter, v any) {
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
+	gzip   bool // the request accepts a gzip reply (WriteJSON)
 }
 
 func (rec *statusRecorder) WriteHeader(code int) {
@@ -165,7 +200,7 @@ func WithLogging(next http.Handler, logger *log.Logger) http.Handler {
 			metrics.StaticReads.Add(1)
 		}
 		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w}
+		rec := &statusRecorder{ResponseWriter: w, gzip: r.Method != http.MethodHead && acceptsGzip(r)}
 		next.ServeHTTP(rec, r)
 		status := rec.status
 		if status == 0 {

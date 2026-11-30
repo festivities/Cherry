@@ -182,7 +182,10 @@ func TestGatewayTLUPHeartEventAcked(t *testing.T) {
 	if banner := readFullDeadline(t, client, len(sessionBanner)); !bytes.Equal(banner, sessionBanner) {
 		t.Fatalf("gateway banner = %x", banner)
 	}
-	body := tlupClientEvent(9713, 0x2a, heartEvent(9714))
+	// The footprint list's heart (NaFootStampVisitListTableCell::SendHeart): client_source "", cell_idx -1.
+	footprintHeart := tlupEventData(102, 12, tlupParamData("youraid", 9714), tlupParamStr("client_source", ""),
+		tlupParamData("cell_idx", ^uint64(0)), tlupParamData("error_popup", 1))
+	body := tlupClientEvent(9713, 0x2a, footprintHeart)
 	frame := []byte{'D', 0, 0, 1, 0, 1, 0, 0x6f, 0, 0, 5, 0, 0, 0, 0x42, 0, 0, 1}
 	frame = append(frame, body...)
 	wire := binary.BigEndian.AppendUint32(nil, uint32(len(frame)))
@@ -196,5 +199,32 @@ func TestGatewayTLUPHeartEventAcked(t *testing.T) {
 	}
 	if got := economy.HeartsReceived("9714"); got != 1 {
 		t.Fatalf("received after gateway heart = %d, want 1", got)
+	}
+	// Then quest action 105 on the same TLUP session, echoing youraid, cell_idx and client_source.
+	head := readFullDeadline(t, client, 4)
+	push := readFullDeadline(t, client, int(binary.BigEndian.Uint32(head)))
+	if push[0] != 'D' || !bytes.Equal(push[2:10], frame[2:10]) || push[10] != 5 || binary.BigEndian.Uint16(push[16:18]) != tlupQuestEventMsg {
+		t.Fatalf("heart-sent push header = %x", push[:18])
+	}
+	action, _, _ := pbBytesField(push[18:], 1)
+	command, _, _ := pbBytesField(action, 1)
+	var id uint64
+	params := map[string]string{}
+	pbScan(command, func(f, v uint64, d []byte) {
+		switch f {
+		case 2:
+			id = v
+		case 3:
+			name, value, str, _ := tlupParam(d)
+			params[name] = strconv.FormatUint(value, 10) + "/" + str
+		}
+	})
+	want105 := map[string]string{"youraid": "9714/", "cell_idx": strconv.FormatUint(^uint64(0), 10) + "/", "client_source": "0/"}
+	if id != 105 || len(params) != 3 || params["youraid"] != want105["youraid"] || params["cell_idx"] != want105["cell_idx"] || params["client_source"] != want105["client_source"] {
+		t.Fatalf("heart-sent push id %d params %v, want 105 %v", id, params, want105)
+	}
+	// client_source must be present even when empty (HandleQuestCommand ignores 105 without it).
+	if !bytes.Contains(command, tlupParamStr("client_source", "")) {
+		t.Fatalf("heart-sent push lacks an empty client_source: %x", command)
 	}
 }

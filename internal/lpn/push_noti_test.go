@@ -203,7 +203,7 @@ func TestTLUPHeartGatewayPush(t *testing.T) {
 	gwClient, stop := heartGateway(t)
 	defer stop()
 
-	sendTLUPHeart := func(pktNo byte, target uint64) {
+	sendTLUPHeart := func(pktNo byte, target uint64, counted bool) {
 		t.Helper()
 		frame := tlupDFrame(heartTestSession, 1, tlupClientEventKey("sk-9761", 9761, uint64(pktNo), heartEvent(target)))
 		if _, err := gwClient.Write(frame); err != nil {
@@ -212,15 +212,18 @@ func TestTLUPHeartGatewayPush(t *testing.T) {
 		if got := readFullDeadline(t, gwClient, 24); !bytes.Equal(got, tlupDFrame(heartTestSession, 1, []byte{0x08, pktNo})) {
 			t.Fatalf("heart ack = %x", got)
 		}
+		if counted {
+			expectHeartSent(t, gwClient, target)
+		}
 	}
 
 	// Self-heart is rejected by HeartSend and must not push.
-	sendTLUPHeart(1, 9761)
+	sendTLUPHeart(1, 9761, false)
 	expectNoSessionPush(t, senderConn)
 	expectNoSessionPush(t, recvConn)
 
 	// Valid heart pushes to receiver.
-	sendTLUPHeart(2, 9762)
+	sendTLUPHeart(2, 9762, true)
 	op, txn, payload := readLOPush(t, recvConn)
 	if op != loOpPush || txn != 0 {
 		t.Fatalf("first heart push op=%#02x txn=%d", op, txn)
@@ -228,12 +231,12 @@ func TestTLUPHeartGatewayPush(t *testing.T) {
 	assertPushNotiJSON(t, payload, "heart", strconv.FormatInt(clock.UnixMilli(), 10), "9761", "Sender sent you a Heart!", "HTR", 1, nil)
 
 	// Immediate repeat to 9762 during cooldown is refused and must not push.
-	sendTLUPHeart(3, 9762)
+	sendTLUPHeart(3, 9762, false)
 	expectNoSessionPush(t, recvConn)
 
 	// After cooldown expires, another heart to 9762 pushes.
 	clock = clock.Add(economy.HeartCooldown())
-	sendTLUPHeart(4, 9762)
+	sendTLUPHeart(4, 9762, true)
 	op, txn, payload = readLOPush(t, recvConn)
 	if op != loOpPush || txn != 0 {
 		t.Fatalf("post-cooldown heart push op=%#02x txn=%d", op, txn)
@@ -246,6 +249,6 @@ func TestTLUPHeartGatewayPush(t *testing.T) {
 			t.Fatalf("fill heart %d refused", i+2)
 		}
 	}
-	sendTLUPHeart(99, uint64(9763+base-1))
+	sendTLUPHeart(99, uint64(9763+base-1), false)
 	expectNoSessionPush(t, recvConn)
 }
