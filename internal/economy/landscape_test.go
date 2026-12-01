@@ -3,6 +3,7 @@ package economy
 import (
 	"encoding/json"
 	"image/png"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -331,7 +332,7 @@ func TestServeLandscapeFiles(t *testing.T) {
 // originalLandscapeFolders are archive folders for every original landscape gardens.json lists: the shop lists an original
 // only when the archive has it (landscapeCatalog).
 func originalLandscapeFolders() map[string][]string {
-	out := map[string][]string{}
+	out := map[string][]string{"garden/" + strconv.Itoa(landscapeTemplateID): {"1409_iteminfo.artsitem"}}
 	for _, l := range listedLandscapes() {
 		if !l.Generated {
 			out["garden/"+strconv.FormatInt(l.ID, 10)] = []string{"1409_iteminfo.artsitem"}
@@ -340,25 +341,35 @@ func originalLandscapeFolders() map[string][]string {
 	return out
 }
 
-// An original landscape whose folder the archive lacks is not sold (a partial bucket showed it as a broken row); generated
-// landscapes stay, since Cherry serves them.
+// An original landscape whose folder the archive lacks is not sold (a partial bucket showed it as a broken row), and the
+// generated ones need the template whose item info they copy.
 func TestLandscapeShopSkipsMissingOriginals(t *testing.T) {
 	folders := originalLandscapeFolders()
+	template := "garden/" + strconv.Itoa(landscapeTemplateID)
 	var dropped string
 	for dir := range folders {
-		dropped = dir
-		break
+		if dir != template {
+			dropped = dir
+			break
+		}
 	}
-	delete(folders, dropped)
-	shopFixture(t, folders)
-	ids := map[int64]bool{}
-	for _, it := range landscapeCatalog(assets.Archive.Items()) {
-		ids[it.ID] = true
-	}
-	for _, l := range listedLandscapes() {
-		want := l.Generated || "garden/"+strconv.FormatInt(l.ID, 10) != dropped
-		if ids[l.ID] != want {
-			t.Errorf("%s (generated %v) listed = %v, want %v", l.Code, l.Generated, ids[l.ID], want)
+	for _, noTemplate := range []bool{false, true} {
+		f := maps.Clone(folders)
+		delete(f, dropped)
+		if noTemplate {
+			delete(f, template)
+		}
+		shopFixture(t, f)
+		ids := map[int64]bool{}
+		for _, it := range landscapeCatalog(assets.Archive.Items()) {
+			ids[it.ID] = true
+		}
+		for _, l := range listedLandscapes() {
+			dir := "garden/" + strconv.FormatInt(l.ID, 10)
+			want := !l.Generated && dir != dropped && !(noTemplate && dir == template) || l.Generated && !noTemplate
+			if ids[l.ID] != want {
+				t.Errorf("noTemplate=%v: %s (generated %v) listed = %v, want %v", noTemplate, l.Code, l.Generated, ids[l.ID], want)
+			}
 		}
 	}
 }

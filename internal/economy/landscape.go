@@ -93,13 +93,18 @@ func listedLandscape(code string) (Landscape, bool) {
 	return Landscape{}, false
 }
 
-// landscapeCatalog is the shop's landscape rows: every listed landscape, from the listing, without a scan. A generated one
-// has no folder and Cherry serves it; an original whose folder the original index does not list is left out
-// (a partial bucket showed it as a broken row). originals nil (no asset store) keeps every row.
+// landscapeCatalog is the shop's landscape rows: every listed landscape, from the listing, without a scan. Rows the archive
+// cannot serve are left out (a partial bucket showed them as broken rows): an original needs its own folder,
+// and a generated one, which Cherry serves, needs the template whose item info it copies. originals nil (no asset store)
+// keeps every row.
 func landscapeCatalog(originals *assets.ItemIndex) []shopItem {
 	var items []shopItem
 	for _, l := range listedLandscapes() {
-		if !l.Generated && originals != nil && !originals.Has("garden", l.ID) {
+		need := l.ID
+		if l.Generated {
+			need = landscapeTemplateID
+		}
+		if originals != nil && !originals.Has("garden", need) {
 			continue
 		}
 		items = append(items, shopItem{Code: l.Code, ID: l.ID})
