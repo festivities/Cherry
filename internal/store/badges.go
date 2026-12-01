@@ -11,18 +11,16 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
-	"io/fs"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"cherry/internal/assets"
 	"cherry/internal/httpx"
 )
 
-// Avatar badges: small PNGs staff publish and a player wears beside the avatar name (Diary profile edit, client 10.1).
+// Avatar badges: small PNGs the owner uploads and a player wears beside the avatar name (Diary profile edit, client 10.1).
 // The catalog is Cherry-made: meta key badges (the list) and badge.png.<id> (each PNG, base64). A player owns a badge
 // through Account.Badges (grant order) and wears one through Account.BadgeWorn; the client gets the worn picture as a
 // path under the static base (BadgePath), and the picture route serves it (web/badge.go).
@@ -43,26 +41,18 @@ const (
 	BadgePNGSide = 128
 )
 
-// ErrNoBadge is an unknown badge id, a grant seq the account does not own, or a badge that left the catalog (or whose
-// original picture no longer matches its hash).
+// ErrNoBadge is an unknown badge id, a grant seq the account does not own, or a badge that left the catalog.
 var ErrNoBadge = errors.New("no such badge")
 
-// ErrNoOriginal is an original badge picture the asset store cannot give (no store attached, or the file is missing).
-var ErrNoOriginal = errors.New("original picture not available")
-
-// OriginalBadgeFiles are the game's own UIImage_hd pictures a staff member may publish as a badge (Source "ui:<file>").
-// Their bytes are never copied into the database or the repository: they are read through the asset store each time.
-var OriginalBadgeFiles = []string{"profile_popup_ico_badge.png"}
-
-// Badge is one catalog entry: its id, staff name, Hash (hex SHA-256 of its PNG), when it was added (RFC 3339, UTC) and by
-// whom. Source is "" for an uploaded picture (meta badge.png.<id>) or "ui:<file>" for one of OriginalBadgeFiles.
+// Badge is one catalog entry: its id, staff name, Hash (hex SHA-256 of its PNG, stored in meta badge.png.<id>), when it was
+// added (RFC 3339, UTC) and by whom. An entry with no stored PNG (one made by the removed original-picture option of
+// 2026-12-01) serves no picture until staff remove it.
 type Badge struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	Hash    string `json:"hash"`
 	Created string `json:"created"`
 	By      string `json:"by"`
-	Source  string `json:"source,omitempty"`
 }
 
 // OwnedBadge is a badge an account was granted. Seq numbers the grant (1, 2, ...; never reused): the inventorySeq the
@@ -167,18 +157,13 @@ func BadgeForFile(file string) (Badge, bool) {
 	return Badge{}, false
 }
 
-// BadgePNG is the picture of badge id: the stored PNG of an uploaded badge, or for an original one the game's file read
-// through the asset store on each call (nothing is written). ErrNoBadge when there is none, or when an original no longer
-// matches the badge's hash.
+// BadgePNG is the stored picture of badge id. ErrNoBadge when there is none.
 func BadgePNG(id int64) ([]byte, error) {
 	AccountsMu.Lock()
-	b, ok := BadgeByIDLocked(id)
+	_, ok := BadgeByIDLocked(id)
 	AccountsMu.Unlock()
 	if !ok {
 		return nil, ErrNoBadge
-	}
-	if b.Source != "" {
-		return originalBadgeBytes(b)
 	}
 	d, err := docDB()
 	if err != nil {
@@ -197,23 +182,6 @@ func BadgePNG(id int64) ([]byte, error) {
 		return nil, ErrNoBadge
 	}
 	return base64.StdEncoding.DecodeString(v)
-}
-
-// originalBadgeBytes reads the game picture of an original badge through the asset store and returns it only while its
-// bytes still hash to b.Hash. ErrNoBadge for an unknown file, ErrNoOriginal when the store cannot give it.
-func originalBadgeBytes(b Badge) ([]byte, error) {
-	file, ok := strings.CutPrefix(b.Source, "ui:")
-	if !ok || !slices.Contains(OriginalBadgeFiles, file) {
-		return nil, ErrNoBadge
-	}
-	pic, err := fs.ReadFile(assets.DeviceFiles("UIResource/"), "UIImage_hd/"+file)
-	if err != nil {
-		return nil, ErrNoOriginal
-	}
-	if sum := sha256.Sum256(pic); hex.EncodeToString(sum[:]) != b.Hash {
-		return nil, ErrNoBadge
-	}
-	return pic, nil
 }
 
 // cleanBadgeName trims a badge name and checks it: 1 to BadgeNameMax characters of safe text.
@@ -264,36 +232,12 @@ func AddBadge(name string, pic []byte, actor string, now time.Time) (Badge, erro
 	if err := checkBadgePNG(pic); err != nil {
 		return Badge{}, err
 	}
-	return addBadge(name, pic, "", actor, now)
+	return addBadge(name, pic, actor, now)
 }
 
-// AddOriginalBadge publishes the game's own picture file (one of OriginalBadgeFiles, read through the asset store) as a
-// badge. Its bytes are not stored: the badge's Source is "ui:<file>" and BadgePNG reads the file each time. ErrBadInput for
-// a file not on the list or a bad name; ErrNoOriginal when no asset store is attached or the file cannot be read.
-func AddOriginalBadge(name, file, actor string, now time.Time) (Badge, error) {
-	name, err := cleanBadgeName(name)
-	if err != nil {
-		return Badge{}, err
-	}
-	if !slices.Contains(OriginalBadgeFiles, file) {
-		return Badge{}, fmt.Errorf("%w: %s is not an original badge picture", ErrBadInput, file)
-	}
-	if assets.Archive == nil {
-		return Badge{}, fmt.Errorf("%w: no original asset store is attached", ErrNoOriginal)
-	}
-	pic, err := fs.ReadFile(assets.DeviceFiles("UIResource/"), "UIImage_hd/"+file)
-	if err != nil {
-		return Badge{}, fmt.Errorf("%w: %s is not readable through the asset store", ErrNoOriginal, file)
-	}
-	if err := checkBadgePNG(pic); err != nil {
-		return Badge{}, err
-	}
-	return addBadge(name, pic, "ui:"+file, actor, now)
-}
-
-// addBadge writes a new catalog entry: the lowest free id, the PNG row (only for an uploaded picture, source ""), the catalog
-// and the audit row, in one transaction. Name and picture are checked by the callers.
-func addBadge(name string, pic []byte, source, actor string, now time.Time) (Badge, error) {
+// addBadge writes a new catalog entry: the lowest free id, the PNG row, the catalog and the audit row, in one transaction.
+// Name and picture are checked by the caller.
+func addBadge(name string, pic []byte, actor string, now time.Time) (Badge, error) {
 	d, err := docDB()
 	if err != nil {
 		return Badge{}, err
@@ -305,18 +249,16 @@ func addBadge(name string, pic []byte, source, actor string, now time.Time) (Bad
 		return Badge{}, fmt.Errorf("%w: all %d badge ids are in use", ErrBadInput, CherryBadgeLast-CherryBadgeFirst+1)
 	}
 	sum := sha256.Sum256(pic)
-	b := Badge{ID: id, Name: name, Hash: hex.EncodeToString(sum[:]), Created: now.UTC().Format(time.RFC3339), By: actor, Source: source}
+	b := Badge{ID: id, Name: name, Hash: hex.EncodeToString(sum[:]), Created: now.UTC().Format(time.RFC3339), By: actor}
 	list := sortedBadges(append(slices.Clone(badgeCat), b))
 	err = d.Update(func(tx *sql.Tx) error {
-		if source == "" {
-			if err := setMetaTx(tx, badgePNGKey(id), base64.StdEncoding.EncodeToString(pic)); err != nil {
-				return err
-			}
+		if err := setMetaTx(tx, badgePNGKey(id), base64.StdEncoding.EncodeToString(pic)); err != nil {
+			return err
 		}
 		if err := writeBadgesTx(tx, list); err != nil {
 			return err
 		}
-		return auditTx(tx, actor, "badge-add", "badge", map[string]any{"id": id, "name": name, "bytes": len(pic), "source": source})
+		return auditTx(tx, actor, "badge-add", "badge", map[string]any{"id": id, "name": name, "bytes": len(pic)})
 	})
 	if err != nil {
 		return Badge{}, err

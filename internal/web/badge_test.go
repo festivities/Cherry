@@ -10,13 +10,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"cherry/internal/assets"
 	"cherry/internal/store"
 	"cherry/internal/testutil"
 )
@@ -263,38 +261,5 @@ func TestBadgePictureRoute(t *testing.T) {
 	}
 	if rec := serve(t, http.MethodGet, "/cherry/badge/"+file); rec.Code != http.StatusNotFound {
 		t.Fatalf("removed badge = %d, want 404", rec.Code)
-	}
-}
-
-// TestOriginalBadgePictureIsReadThroughTheAssetStore: the game's own picture serves while its bytes hash to the badge;
-// a changed file answers 404 and nothing is written.
-func TestOriginalBadgePictureIsReadThroughTheAssetStore(t *testing.T) {
-	testutil.UseDatabase(t)
-	folder := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(folder, "UIImage_hd"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(folder, "UIImage_hd", "profile_popup_ico_badge.png")
-	original := badgeWebPNG(t, 5)
-	if err := os.WriteFile(file, original, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	testutil.SetArchive(t, map[string][]string{"static/ui/": {folder}})
-	if assets.Archive == nil {
-		t.Fatal("no asset store for the test")
-	}
-	badge, err := store.AddOriginalBadge("Official", "profile_popup_ico_badge.png", "owner", time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatalf("add original: %v", err)
-	}
-	name := strings.TrimPrefix(store.BadgePath(badge), "cherry/badge/")
-	if rec := serve(t, http.MethodGet, "/cherry/badge/"+name); rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), original) {
-		t.Fatalf("original picture = %d", rec.Code)
-	}
-	if err := os.WriteFile(file, badgeWebPNG(t, 6), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if rec := serve(t, http.MethodGet, "/cherry/badge/"+name); rec.Code != http.StatusNotFound {
-		t.Fatalf("changed original = %d, want 404", rec.Code)
 	}
 }

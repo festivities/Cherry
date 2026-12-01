@@ -276,7 +276,6 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /badges", s.pageFor(roleOwner, s.handleBadges))
 	mux.HandleFunc("GET /badges/{id}/picture", s.page(s.handleBadgePicture))
 	mux.HandleFunc("POST /badges/add", s.actionFor(roleOwner, true, badgeBodyCap, s.handleBadgeAdd))
-	mux.HandleFunc("POST /badges/official", s.actionFor(roleOwner, true, maxBodySmall, s.handleBadgeOfficial))
 	mux.HandleFunc("POST /badges/{id}/rename", s.actionFor(roleOwner, true, maxBodySmall, s.handleBadgeRename))
 	mux.HandleFunc("POST /badges/{id}/remove", s.actionFor(roleOwner, true, maxBodySmall, s.handleBadgeRemove))
 	mux.HandleFunc("GET /broadcast", s.page(s.handleBroadcast))

@@ -123,7 +123,6 @@ var notices = map[string]string{
 	"review-requested":          "The draft is sent to the owner for review. It goes live only when the owner publishes it.",
 	"review-rejected":           "The review is rejected. The draft stays in the history; its author can change it and send it again.",
 	"badge-added":               "The badge is added. Its picture is served at once; grant it to a player from the player's page.",
-	"badge-official-added":      "The game's official shield is a badge now. Its picture is the game's own file, read through the asset store each time.",
 	"badge-renamed":             "The badge is renamed. The audit trail has the line.",
 	"badge-removed":             "The badge is removed. It is taken from every player who owned it, and a worn one came off. The audit trail has the line.",
 	"badge-granted":             "The badge is granted. The audit trail has the line and your reason.",
@@ -380,8 +379,6 @@ func (s *Server) storeError(w http.ResponseWriter, err error) {
 		s.fail(w, http.StatusRequestEntityTooLarge, err.Error())
 	case errors.Is(err, store.ErrNoBadge):
 		s.fail(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, store.ErrNoOriginal):
-		s.fail(w, http.StatusConflict, err.Error())
 	case errors.Is(err, store.ErrBadInput):
 		s.fail(w, http.StatusBadRequest, err.Error())
 	default:

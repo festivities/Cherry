@@ -6,13 +6,9 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"cherry/internal/assets"
 )
 
 // badgeTestPNG is a w x h PNG whose one pixel carries shade, so two pictures of one size differ.
@@ -59,7 +55,7 @@ func TestBadgeCatalogAddRenameAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	if first.ID != CherryBadgeFirst || first.Name != "Fan" || first.By != "owner" || first.Source != "" || first.Created != "2026-12-01T09:00:00Z" {
+	if first.ID != CherryBadgeFirst || first.Name != "Fan" || first.By != "owner" || first.Created != "2026-12-01T09:00:00Z" {
 		t.Fatalf("first badge = %+v", first)
 	}
 	if len(first.Hash) != 64 {
@@ -280,65 +276,5 @@ func TestBadgeSeeOnceAndIconOf(t *testing.T) {
 	}
 	if icon := BadgeIconOf("9999"); icon != "" {
 		t.Fatalf("BadgeIconOf unknown aid = %q", icon)
-	}
-}
-
-// TestOriginalBadgeReadsTheAssetStore: an original badge stores no picture, serves the game file while its hash matches,
-// and is refused for a file off the list or with no asset store.
-func TestOriginalBadgeReadsTheAssetStore(t *testing.T) {
-	d := attachTestDB(t)
-	oldArchive := assets.Archive
-	t.Cleanup(func() { assets.Archive = oldArchive })
-
-	assets.Archive = nil
-	if _, err := AddOriginalBadge("Shield", "profile_popup_ico_badge.png", "owner", badgeNow); !errors.Is(err, ErrNoOriginal) {
-		t.Fatalf("no asset store: err = %v, want ErrNoOriginal", err)
-	}
-
-	folder := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(folder, "UIImage_hd"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(folder, "UIImage_hd", "profile_popup_ico_badge.png")
-	original := badgeTestPNG(t, 24, 28, 9)
-	if err := os.WriteFile(file, original, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	assets.Archive = assets.NewLocal(map[string][]string{"static/ui/": {folder}})
-
-	if _, err := AddOriginalBadge("Shield", "other.png", "owner", badgeNow); !errors.Is(err, ErrBadInput) {
-		t.Fatalf("file off the list: err = %v, want ErrBadInput", err)
-	}
-	b, err := AddOriginalBadge("Shield", "profile_popup_ico_badge.png", "owner", badgeNow)
-	if err != nil {
-		t.Fatalf("add original: %v", err)
-	}
-	if b.Source != "ui:profile_popup_ico_badge.png" {
-		t.Fatalf("source = %q", b.Source)
-	}
-	if n := badgeRowCount(t, d, badgePNGKey(b.ID)); n != 0 {
-		t.Fatalf("an original badge wrote %d picture rows", n)
-	}
-	if got, err := BadgePNG(b.ID); err != nil || !bytes.Equal(got, original) {
-		t.Fatalf("serve original: %v", err)
-	}
-
-	if err := os.WriteFile(file, badgeTestPNG(t, 24, 28, 10), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := BadgePNG(b.ID); !errors.Is(err, ErrNoBadge) {
-		t.Fatalf("changed original: err = %v, want ErrNoBadge", err)
-	}
-	if err := os.Remove(file); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := BadgePNG(b.ID); !errors.Is(err, ErrNoOriginal) {
-		t.Fatalf("missing original: err = %v, want ErrNoOriginal", err)
-	}
-	if err := RemoveBadge(b.ID, "owner"); err != nil {
-		t.Fatalf("remove original: %v", err)
-	}
-	if n := badgeRowCount(t, d, badgePNGKey(b.ID)); n != 0 {
-		t.Fatalf("picture rows after removal = %d", n)
 	}
 }
