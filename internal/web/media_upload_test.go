@@ -39,7 +39,12 @@ func uploadAs(t *testing.T, dir, token, userID, ctime string, data []byte) *http
 func uploadKindAs(t *testing.T, dir string, kind mediaKind, token, userID, ctime string, data []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	oid := userID + "_" + ctime
-	req := diaryUploadRequest(t, diaryParamsJSON(t, userID, ctime, oid), data, "image/png")
+	params := diaryParamsJSON(t, userID, ctime, oid)
+	req := diaryUploadRequest(t, params, data, "image/png")
+	if kind != mediaDiary {
+		// The client's own picture upload: its boundary and marks (picturecheck_test.go). data must be a client render.
+		req = pictureRequest(t, "/lineplay/pr/upload.nhn", obsBoundary, params, data)
+	}
 	if token != "" {
 		req.Header.Set("Cookie", `AV_AUTH="`+token+`"`)
 	}
@@ -86,7 +91,7 @@ func TestUploadCredentialRules(t *testing.T) {
 	roomDir := filepath.Join(t.TempDir(), "room-media")
 	const oid = "thumb-1"
 	params, _ := json.Marshal(diaryImageUploadParams{Version: "1.0", Type: "image", Name: oid, UserID: "1002", OID: oid, CTime: "1760000203"})
-	req := diaryUploadRequest(t, params, data, "image/png")
+	req := pictureRequest(t, "/lineplay/r/upload.nhn", obsBoundary, params, clientRoom(t, 3))
 	req.Header.Set("AV_AUTH", "tok2")
 	rec := httptest.NewRecorder()
 	handleMediaUpload(rec, req, roomDir, maxDiaryMediaStorage, mediaRoom)
@@ -97,7 +102,7 @@ func TestUploadCredentialRules(t *testing.T) {
 		t.Fatalf("room row = %+v found=%t", row, found)
 	}
 
-	profile := diaryUploadRequest(t, diaryParamsJSON(t, "1001", "1760000204", "1001_1760000204"), data, "image/png")
+	profile := pictureRequest(t, "/lineplay/pr/upload.nhn", obsBoundary, diaryParamsJSON(t, "1001", "1760000204", "1001_1760000204"), clientHead(t, 3))
 	rec = httptest.NewRecorder()
 	handleProfileImageUpload(rec, profile)
 	if rec.Code != http.StatusBadRequest {
@@ -125,14 +130,15 @@ func TestUploadQuotaHasNoCountLimit(t *testing.T) {
 	}
 }
 
-// TestUploadQuotaCombinesKinds: one byte total covers diary, room and profile pictures. With a quota of 2.5 pictures, an account
-// holding a diary and a profile picture is refused a room picture (the sum would pass the quota) while another account's room
-// picture is accepted, and the refused upload leaves nothing.
+// TestUploadQuotaCombinesKinds: one byte total covers diary, room and profile pictures. The quota is per account and is the
+// larger of a diary picture plus a head and one room picture: the head fits, a room picture after it does not (the sum would
+// pass the quota), another account's room picture fits, and the refused upload leaves nothing.
 func TestUploadQuotaCombinesKinds(t *testing.T) {
 	twoAccounts(t)
 	uploadConfig(t, config.Config{AuthMode: config.AuthDevFake})
 	base := t.TempDir()
 	data := diaryTestImage(t, "png", 3, 2, 16)
+	head, room := clientHead(t, 16), clientRoom(t, 16)
 	if rec := uploadKindAs(t, filepath.Join(base, "diary"), mediaDiary, "tok1", "1001", "1760000600", data); rec.Code != http.StatusOK {
 		t.Fatalf("diary upload = %d", rec.Code)
 	}
@@ -140,18 +146,18 @@ func TestUploadQuotaCombinesKinds(t *testing.T) {
 	if err != nil || one <= 0 {
 		t.Fatalf("one picture holds %d bytes (err %v)", one, err)
 	}
-	config.Activate(config.Config{AuthMode: config.AuthDevFake, UploadQuotaBytes: one * 5 / 2})
-	if rec := uploadKindAs(t, filepath.Join(base, "profile"), mediaProfile, "tok1", "1001", "1760000601", data); rec.Code != http.StatusOK {
+	config.Activate(config.Config{AuthMode: config.AuthDevFake, UploadQuotaBytes: max(one+int64(len(head)), int64(len(room)))})
+	if rec := uploadKindAs(t, filepath.Join(base, "profile"), mediaProfile, "tok1", "1001", "1760000601", head); rec.Code != http.StatusOK {
 		t.Fatalf("profile upload within the quota = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := uploadKindAs(t, filepath.Join(base, "room"), mediaRoom, "tok1", "1001", "1760000602", data); rec.Code != http.StatusInsufficientStorage || rec.Body.String() != diaryMediaQuotaBody {
+	if rec := uploadKindAs(t, filepath.Join(base, "room"), mediaRoom, "tok1", "1001", "1760000602", room); rec.Code != http.StatusInsufficientStorage || rec.Body.String() != diaryMediaQuotaBody {
 		t.Fatalf("room upload past the combined quota = %d %s, want the quota text", rec.Code, rec.Body.String())
 	}
-	if rec := uploadKindAs(t, filepath.Join(base, "room"), mediaRoom, "tok2", "1002", "1760000603", data); rec.Code != http.StatusOK {
+	if rec := uploadKindAs(t, filepath.Join(base, "room"), mediaRoom, "tok2", "1002", "1760000603", room); rec.Code != http.StatusOK {
 		t.Fatalf("another account's room upload = %d, want 200", rec.Code)
 	}
-	if got, _ := store.MediaUsage("1001"); got != 2*one {
-		t.Fatalf("account 1001 holds %d bytes after a refused upload, want %d", got, 2*one)
+	if got, _ := store.MediaUsage("1001"); got != one+int64(len(head)) {
+		t.Fatalf("account 1001 holds %d bytes after a refused upload, want %d", got, one+int64(len(head)))
 	}
 }
 
@@ -534,6 +540,12 @@ func TestUploadMaxTotalBytesConfigurable(t *testing.T) {
 				params = diaryParamsJSON(t, "1001", "1760000801", tc.oid)
 			}
 			req := diaryUploadRequest(t, params, small, "image/png")
+			switch tc.kind {
+			case store.MediaRoom:
+				req = pictureRequest(t, "/lineplay/r/upload.nhn", obsBoundary, params, clientRoom(t, 17))
+			case store.MediaProfile:
+				req = pictureRequest(t, "/lineplay/pr/upload.nhn", obsBoundary, params, clientHead(t, 17))
+			}
 			req.Header.Set("AV_AUTH", "tok1")
 			rec := httptest.NewRecorder()
 			tc.serve(rec, req)
@@ -547,7 +559,7 @@ func TestUploadMaxTotalBytesConfigurable(t *testing.T) {
 	if err := store.SetUploadMaxTotalBytes(2<<20, "dev-owner"); err != nil {
 		t.Fatal(err)
 	}
-	profReq := diaryUploadRequest(t, diaryParamsJSON(t, "1001", "1760000802", "1001_1760000802"), small, "image/png")
+	profReq := pictureRequest(t, "/lineplay/pr/upload.nhn", obsBoundary, diaryParamsJSON(t, "1001", "1760000802", "1001_1760000802"), clientHead(t, 17))
 	profReq.Header.Set("AV_AUTH", "tok1")
 	profRec := httptest.NewRecorder()
 	handleProfileImageUpload(profRec, profReq)

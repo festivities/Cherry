@@ -547,9 +547,9 @@ func TestRoomImageUploadDownload(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "room-media")
 	const userID, ctime, oid = "u1", "1760000000", "abc_def" // oid need not be userid_ctime
 	params, _ := json.Marshal(diaryImageUploadParams{Version: "1.0", Type: "image", Name: oid, UserID: userID, OID: oid, CTime: ctime})
-	data := diaryTestImage(t, "png", 3, 2, 7)
+	data := clientRoom(t, 7)
 	rec := httptest.NewRecorder()
-	handleMediaUpload(rec, diaryUploadRequest(t, params, data, "image/png"), dir, maxDiaryMediaStorage, mediaRoom)
+	handleMediaUpload(rec, pictureRequest(t, "/lineplay/r/upload.nhn", obsBoundary, params, data), dir, maxDiaryMediaStorage, mediaRoom)
 	if rec.Code != http.StatusOK || rec.Body.String() != "x-obs-oid: "+oid+"\r\n" || rec.Header()["x-obs-oid"][0] != oid {
 		t.Fatalf("upload = %d %s", rec.Code, rec.Body.String())
 	}

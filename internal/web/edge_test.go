@@ -116,9 +116,8 @@ func TestPlainListenerServesProfilePictures(t *testing.T) {
 	upload := func(ctime string, target string) (*httptest.ResponseRecorder, []byte) {
 		oid := user + "_" + ctime
 		params, _ := json.Marshal(diaryImageUploadParams{Version: "1.0", Type: "image", Name: oid, UserID: user, OID: oid, CTime: ctime})
-		data := diaryTestImage(t, "png", 4, 3, 6)
-		req := diaryUploadRequest(t, params, data, "image/png")
-		req.URL.Path = target
+		data := clientHead(t, 6)
+		req := pictureRequest(t, target, obsBoundary, params, data)
 		req.Header.Set("Cookie", `AV_AUTH="ptok"`)
 		rec := httptest.NewRecorder()
 		if target == "/img/read/lineplay/pr/upload.nhn" {

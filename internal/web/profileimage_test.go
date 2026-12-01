@@ -32,29 +32,27 @@ func TestProfilePictureFlow(t *testing.T) {
 	const user, ctime = "9601", "1760000000"
 	oid := user + "_" + ctime
 	params, _ := json.Marshal(diaryImageUploadParams{Version: "1.0", Type: "image", Name: oid, UserID: user, OID: oid, CTime: ctime})
-	upload := func(token string, shade uint8) (*httptest.ResponseRecorder, []byte) {
-		data := diaryTestImage(t, "png", 4, 3, shade)
-		req := diaryUploadRequest(t, params, data, "image/png")
-		req.URL.Path = "/lineplay/pr/upload.nhn"
+	upload := func(token string, pic []byte) (*httptest.ResponseRecorder, []byte) {
+		req := pictureRequest(t, "/lineplay/pr/upload.nhn", obsBoundary, params, pic)
 		if token != "" {
 			req.Header.Set("Cookie", `AV_AUTH="`+token+`"`)
 		}
 		rec := httptest.NewRecorder()
 		NewMux().ServeHTTP(rec, req)
-		return rec, data
+		return rec, pic
 	}
 	// Only the owner may upload: no session or another account is refused.
 	for _, tok := range []string{"", "ftok"} {
-		if rec, _ := upload(tok, 7); rec.Code != http.StatusBadRequest {
+		if rec, _ := upload(tok, clientHead(t, 7)); rec.Code != http.StatusBadRequest {
 			t.Fatalf("upload by %q = %d", tok, rec.Code)
 		}
 	}
-	rec, data := upload("ptok", 5)
+	rec, data := upload("ptok", clientHead(t, 5))
 	if rec.Code != 200 {
 		t.Fatalf("head upload = %d %s", rec.Code, rec.Body.String())
 	}
 	// The whole-body image usually shares the head's second (same oid): acknowledged, head kept.
-	if rec, _ := upload("ptok", 9); rec.Code != 200 {
+	if rec, _ := upload("ptok", clientBody(t, 9)); rec.Code != 200 {
 		t.Fatalf("same-second upload = %d %s", rec.Code, rec.Body.String())
 	}
 	for _, p := range []string{"/lineplay/pr/" + oid, "/r/lineplay/pr/" + oid} {
@@ -76,18 +74,18 @@ func TestProfilePictureFlow(t *testing.T) {
 		`{"imageUrl":"/lineplay/pr/../../x","wbImageUrl":"","bgUrl":""}`,
 		`{"imageUrl":"` + path + `","wbImageUrl":"","bgUrl":"../x.jpg"}`,
 	} {
-		if r := decorReq(t, "ptok", http.MethodPost, "/v4/avatar/profile/image", bad); r.Code != 400 {
+		if r := clientSave(t, "ptok", bad); r.Code != 400 {
 			t.Fatalf("bad save %s = %d", bad, r.Code)
 		}
 	}
-	if r := decorReq(t, "ftok", http.MethodPost, "/v4/avatar/profile/image", `{"imageUrl":"`+path+`"}`); r.Code != 400 {
+	if r := clientSave(t, "ftok", `{"imageUrl":"`+path+`"}`); r.Code != 400 {
 		t.Fatalf("saving another player's picture = %d", r.Code)
 	}
-	if r := decorReq(t, "nobody", http.MethodPost, "/v4/avatar/profile/image", `{"imageUrl":"`+path+`"}`); r.Code != 404 {
+	if r := clientSave(t, "nobody", `{"imageUrl":"`+path+`"}`); r.Code != 404 {
 		t.Fatalf("unknown session = %d", r.Code)
 	}
 	body := `{"imageUrl":"` + path + `","wbImageUrl":"` + path + `","bgUrl":"profilebg/13.jpg"}`
-	if r := decorReq(t, "ptok", http.MethodPost, "/v4/avatar/profile/image", body); r.Code != 200 || r.Body.String() != `{"result":true}` {
+	if r := clientSave(t, "ptok", body); r.Code != 200 || r.Body.String() != `{"result":true}` {
 		t.Fatalf("save = %d %s", r.Code, r.Body.String())
 	}
 	if acc.ProfileImage.Image != path || acc.ProfileImage.Bg != "profilebg/13.jpg" {
@@ -457,9 +455,8 @@ func TestProfilePictureStaleFallback(t *testing.T) {
 		t.Helper()
 		oid := "9831_" + ctime
 		params, _ := json.Marshal(diaryImageUploadParams{Version: "1.0", Type: "image", Name: oid, UserID: "9831", OID: oid, CTime: ctime})
-		data := diaryTestImage(t, "png", 4, 3, shade)
-		req := diaryUploadRequest(t, params, data, "image/png")
-		req.URL.Path = "/lineplay/pr/upload.nhn"
+		data := clientHead(t, shade)
+		req := pictureRequest(t, "/lineplay/pr/upload.nhn", obsBoundary, params, data)
 		req.Header.Set("Cookie", `AV_AUTH="swaptok"`)
 		rec := httptest.NewRecorder()
 		NewMux().ServeHTTP(rec, req)
@@ -467,7 +464,7 @@ func TestProfilePictureStaleFallback(t *testing.T) {
 			t.Fatalf("upload %s = %d %s", oid, rec.Code, rec.Body.String())
 		}
 		path := "/lineplay/pr/" + oid
-		save := decorReq(t, "swaptok", http.MethodPost, "/v4/avatar/profile/image", `{"imageUrl":"`+path+`","wbImageUrl":"`+path+`","bgUrl":"profilebg/12.jpg"}`)
+		save := clientSave(t, "swaptok", `{"imageUrl":"`+path+`","wbImageUrl":"`+path+`","bgUrl":"profilebg/12.jpg"}`)
 		if save.Code != http.StatusOK {
 			t.Fatalf("save %s = %d %s", oid, save.Code, save.Body.String())
 		}

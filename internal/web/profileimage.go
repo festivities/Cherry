@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -23,26 +24,26 @@ var (
 	profileBgRE   = regexp.MustCompile(`^profilebg/[0-9]{1,4}\.jpg$`)
 )
 
+// profileUploadStored reports whether path names a profile picture that aid uploaded and the server stored: the row of
+// its file (the name MediaFileName makes of its oid) is a profile row owned by aid.
+func profileUploadStored(aid, path string) (bool, error) {
+	file, ok := store.MediaRefFile(path)
+	if !ok {
+		return false, nil
+	}
+	row, found, err := store.MediaRowByFile(file)
+	if err != nil {
+		return false, err
+	}
+	return found && row.Kind == store.MediaProfile && row.Owner == aid, nil
+}
+
 func handleProfileImageSave(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodPut {
 		httpx.ServeNotFound(w)
 		return
 	}
-	raw, err := httpx.ReadNativeBody(r)
-	var req struct {
-		ImageURL   string `json:"imageUrl"`
-		WbImageURL string `json:"wbImageUrl"`
-		BgURL      string `json:"bgUrl"`
-	}
-	if err == nil {
-		_, err = httpx.UnmarshalNativeJSON(raw, &req)
-	}
-	if err != nil || !profilePathRE.MatchString(req.ImageURL) || strings.Contains(req.ImageURL, "..") ||
-		req.WbImageURL != "" && (!profilePathRE.MatchString(req.WbImageURL) || strings.Contains(req.WbImageURL, "..")) ||
-		req.BgURL != "" && !profileBgRE.MatchString(req.BgURL) {
-		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
-		return
-	}
+	raw, rawErr := httpx.ReadNativeBody(r)
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
 	acc := store.AccountByTokenLocked(httpx.CookieValue(r, "AV_AUTH"))
@@ -50,9 +51,45 @@ func handleProfileImageSave(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusNotFound, httpx.UnknownSessionBody)
 		return
 	}
-	// The oid is <userid>_<ctime>: only the requester's own uploads may become their picture.
+	var req struct {
+		ImageURL   string `json:"imageUrl"`
+		WbImageURL string `json:"wbImageUrl"`
+		BgURL      string `json:"bgUrl"`
+	}
+	err := rawErr
+	if err == nil {
+		_, err = httpx.UnmarshalNativeJSON(raw, &req)
+	}
+	// The stock client always sends all three paths and its own marks; the oid is <userid>_<ctime>, so only the
+	// requester's own uploads may become their picture, and only one the server stored (the head is always stored).
 	own := "/lineplay/pr/" + acc.Aid + "_"
-	if !strings.HasPrefix(req.ImageURL, own) || req.WbImageURL != "" && !strings.HasPrefix(req.WbImageURL, own) {
+	reason := ""
+	switch {
+	case err != nil:
+		reason = "body"
+	case !clientRequestOK(r):
+		reason = "request"
+	case !profilePathRE.MatchString(req.ImageURL) || strings.Contains(req.ImageURL, ".."):
+		reason = "imageUrl"
+	case !profilePathRE.MatchString(req.WbImageURL) || strings.Contains(req.WbImageURL, ".."):
+		reason = "wbImageUrl"
+	case !profileBgRE.MatchString(req.BgURL):
+		reason = "bgUrl"
+	case !strings.HasPrefix(req.ImageURL, own) || !strings.HasPrefix(req.WbImageURL, own):
+		reason = "not-own"
+	}
+	if reason == "" {
+		stored, err := profileUploadStored(acc.Aid, req.ImageURL)
+		if err != nil {
+			httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
+			return
+		}
+		if !stored {
+			reason = "not-uploaded"
+		}
+	}
+	if reason != "" {
+		log.Printf("cherry: profile picture save refused aid=%s reason=%s", acc.Aid, reason)
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 		return
 	}

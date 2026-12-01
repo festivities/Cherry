@@ -232,9 +232,19 @@ func handleMediaUploadIn(w http.ResponseWriter, r *http.Request, dir string, sto
 		return
 	}
 	signer, signed := store.AccountForUpload(r)
+	// The client renders profile and room pictures itself: only its own renders are kept (diary photos stay arbitrary).
+	picture := kind == mediaProfile || kind == mediaRoom
+	logAid := "?"
+	if signed {
+		logAid = signer.Aid
+	}
+	if picture && !clientUploadOK(r) {
+		refusePicture(w, kind, logAid, "request")
+		return
+	}
 	if !signed {
 		if kind == mediaProfile {
-			writeDiaryMediaJSON(w, http.StatusBadRequest, diaryMediaBadRequestBody)
+			refusePicture(w, kind, logAid, "no-credential")
 			return
 		}
 		if config.IdentityMode() {
@@ -300,6 +310,22 @@ func handleMediaUploadIn(w http.ResponseWriter, r *http.Request, dir string, sto
 		return
 	}
 	defer imageFile.Close()
+	if picture {
+		// On the received bytes, before any compression: a re-encoded picture would no longer look like the client's.
+		raw, err := io.ReadAll(io.LimitReader(imageFile, maxReceive+1))
+		if err != nil {
+			writeDiaryMediaJSON(w, http.StatusBadRequest, diaryMediaBadRequestBody)
+			return
+		}
+		if reason := checkClientPicture(raw, kind); reason != "" {
+			refusePicture(w, kind, logAid, reason)
+			return
+		}
+		if _, err := imageFile.Seek(0, io.SeekStart); err != nil {
+			writeDiaryMediaJSON(w, http.StatusBadRequest, diaryMediaBadRequestBody)
+			return
+		}
+	}
 	// The image must decode as JPEG or PNG within the dimension and pixel limits: the decoder registry is the magic-byte check.
 	if _, _, err := validateDiaryImage(imageFile); err != nil {
 		writeDiaryMediaJSON(w, http.StatusBadRequest, diaryMediaBadRequestBody)
