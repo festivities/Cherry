@@ -237,3 +237,8 @@ var StringsTHJSON []byte
 //
 //go:embed item_labels.json
 var ItemLabelsJSON []byte
+
+// TextI18nJSON translates Cherry's own player-facing English (the operator data files) by exact string (web/texti18n.go).
+//
+//go:embed text_i18n.json
+var TextI18nJSON []byte

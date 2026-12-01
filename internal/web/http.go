@@ -189,7 +189,7 @@ var menuFile = opdata.New("menu.json", data.MenuJSON, checkMenu, nil)
 // LoadOperatorData loads the web layer's operator data files (menu.json, dressup.json, itemconv.json) at startup.
 // The asset store is opened by assets.LoadArchive, before this.
 func LoadOperatorData() error {
-	for _, load := range []func() error{menuFile.Load, dressupFile.Load, assets.LoadItemConv} {
+	for _, load := range []func() error{menuFile.Load, dressupFile.Load, assets.LoadItemConv, installTextI18n} {
 		if err := load(); err != nil {
 			return err
 		}

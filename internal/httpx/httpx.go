@@ -96,6 +96,11 @@ const gzipMinBytes = 16 << 10
 // its libcurl 7.60 never decodes on its own (no CURLOPT_ACCEPT_ENCODING), so nothing is inflated twice.
 func WriteJSON(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if rec, ok := w.(*statusRecorder); ok && rec.lang != "" {
+		if tr := Translate; tr != nil {
+			body = tr(rec.lang, body)
+		}
+	}
 	if rec, ok := w.(*statusRecorder); ok && rec.gzip && len(body) >= gzipMinBytes {
 		var buf strings.Builder
 		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
@@ -133,8 +138,13 @@ func WriteObj(w http.ResponseWriter, v any) {
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
-	gzip   bool // the request accepts a gzip reply (WriteJSON)
+	gzip   bool   // the request accepts a gzip reply (WriteJSON)
+	lang   string // a game API request's language (ClientLang), for Translate
 }
+
+// Translate rewrites a JSON reply for a game language other than English (Cherry's own English text, see
+// web/texti18n.go). It is set once at startup; nil leaves replies as they are.
+var Translate func(lang, body string) string
 
 func (rec *statusRecorder) WriteHeader(code int) {
 	if rec.status == 0 {
@@ -201,6 +211,9 @@ func WithLogging(next http.Handler, logger *log.Logger) http.Handler {
 		}
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, gzip: r.Method != http.MethodHead && acceptsGzip(r)}
+		if strings.HasPrefix(r.URL.Path, "/v4/") { // game API replies only: never the staff pages, which edit the data files
+			rec.lang = ClientLang(r.Header.Get("Accept-Language"))
+		}
 		next.ServeHTTP(rec, r)
 		status := rec.status
 		if status == 0 {
