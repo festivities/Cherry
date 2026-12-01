@@ -834,30 +834,6 @@ func TestPartyCapacityAndBlock(t *testing.T) {
 	g6.expect(5, []byte{0x08, 0, 0x10, 11, 0x28, 2})
 }
 
-// TestPartyCapacityReadsThePanel verifies that the staff Settings override (store.SetRoomPartyCap)
-// replaces the room-size tiers in partyMaxVisitors, and clearing restores them.
-func TestPartyCapacityReadsThePanel(t *testing.T) {
-	testutil.UseDatabase(t)
-	testutil.InstallAccounts(t, map[string]*store.Account{
-		"h": {Aid: "11", Name: "Ann", SessionKey: testSessionKey},
-	})
-	if got := partyMaxVisitors(11); got != 5 {
-		t.Fatalf("unset panel cap = %d, want 12x12 tier 5", got)
-	}
-	if err := store.SetRoomPartyCap(10, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if got := partyMaxVisitors(11); got != 10 {
-		t.Fatalf("panel cap 10 = %d, want 10", got)
-	}
-	if err := store.ClearRoomPartyCap("test"); err != nil {
-		t.Fatal(err)
-	}
-	if got := partyMaxVisitors(11); got != 5 {
-		t.Fatalf("cleared panel cap = %d, want 12x12 tier 5", got)
-	}
-}
-
 // TestPartyPlayerInteraction verifies cr_player_interaction_req (14) -> rc_player_interaction_all (17),
 // late-joiner PlayerInfo field 4 persistence, and clearing on move/floor change.
 func TestPartyPlayerInteraction(t *testing.T) {

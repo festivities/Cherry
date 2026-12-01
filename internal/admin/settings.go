@@ -42,8 +42,6 @@ type settingsPage struct {
 	RoomCap                   int                 // the players a Square room holds in effect
 	RoomCapFromPanel          bool                // the room size is the panel's value (else the default)
 	RoomCapDefault            int                 // the default the reset returns to
-	PartyCap                  int                 // Room Party visitor cap shown in the input (10 default suggestion when unset)
-	PartyCapFromPanel         bool                // the Room Party cap is set in the panel (else stock tiers 5/7/10/20)
 	UploadTotalCapMiB         string              // total photo storage cap in effect, formatted in MiB
 	UploadTotalCapFromPanel   bool                // the total cap is the panel's value
 	UploadTotalCapConfigMiB   string              // server's configured total cap in MiB
@@ -129,14 +127,6 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess ses
 	if !roomSet {
 		roomCap = store.SquareRoomCapDefault
 	}
-	partyCap, partySet, err := store.RoomPartyCapSetting()
-	if err != nil {
-		s.storeError(w, err)
-		return
-	}
-	if !partySet {
-		partyCap = 10
-	}
 	totalConfig := s.cfg.EffectiveUploadMaxTotalBytes()
 	totalBytes, totalSet, err := store.UploadMaxTotalBytesSetting()
 	if err != nil {
@@ -202,7 +192,6 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess ses
 		MaintWhitelist: maintRows,
 		Allowlist:      s.cfg.StaffAllowlistFile != "", DevNames: s.cfg.AuthMode == config.AuthDevFake,
 		RoomCap: roomCap, RoomCapFromPanel: roomSet, RoomCapDefault: store.SquareRoomCapDefault,
-		PartyCap: partyCap, PartyCapFromPanel: partySet,
 		UploadTotalCapMiB: formatMiB(totalBytes), UploadTotalCapFromPanel: totalSet, UploadTotalCapConfigMiB: formatMiB(totalConfig),
 		UploadQuotaMiB: formatMiB(quotaBytes), UploadQuotaFromPanel: quotaSet, UploadQuotaConfigMiB: formatMiB(quotaConfig),
 		UploadReceiveCapMiB: formatMiB(receiveBytes), UploadReceiveCapFromPanel: receiveSet, UploadReceiveCapConfigMiB: formatMiB(receiveConfig),
@@ -270,36 +259,6 @@ func (s *Server) handleSquareRoomCapReset(w http.ResponseWriter, r *http.Request
 		return
 	}
 	redirect(w, http.StatusSeeOther, "/settings?notice=square-room-cap-reset")
-}
-
-// handleRoomPartyCap: POST /settings/room-party-cap (privileged, owner). The form: visitors, 1 to 100 (excluding the host).
-// Lowering the cap never removes anyone already inside a party.
-func (s *Server) handleRoomPartyCap(w http.ResponseWriter, r *http.Request, sess session) {
-	if !s.settingsOwner(w, sess) {
-		return
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("visitors")))
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, "A Room Party holds a whole number of visitors, from 1 to 100.")
-		return
-	}
-	if err := store.SetRoomPartyCap(n, sess.identity); err != nil {
-		s.storeError(w, err)
-		return
-	}
-	redirect(w, http.StatusSeeOther, "/settings?notice=room-party-cap-saved")
-}
-
-// handleRoomPartyCapReset: POST /settings/room-party-cap/reset (privileged, owner): stock room-size tiers apply again.
-func (s *Server) handleRoomPartyCapReset(w http.ResponseWriter, r *http.Request, sess session) {
-	if !s.settingsOwner(w, sess) {
-		return
-	}
-	if err := store.ClearRoomPartyCap(sess.identity); err != nil {
-		s.storeError(w, err)
-		return
-	}
-	redirect(w, http.StatusSeeOther, "/settings?notice=room-party-cap-reset")
 }
 
 // handleChatDays: POST /settings/chat-days (privileged, owner). The form: days, 0 to 3650.

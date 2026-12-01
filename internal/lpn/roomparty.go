@@ -79,23 +79,20 @@ func partyStatusEndedBody() []byte {
 	return pbVar(pbVar(nil, 1, 0), 2, 0)
 }
 
-// partyMaxVisitors returns the maximum number of non-host visitors for host's room.
-// When the owner sets an override in the staff panel (store.RoomPartyCap), that value applies;
-// otherwise it matches RoomPartyService::GetMaxVisitor (@0x1f08c24): <=23 -> 5, <=29 -> 7, <=35 -> 10, >=36 -> 20.
+// partyMaxVisitors returns the maximum number of non-host visitors for host's room,
+// matching RoomPartyService::GetMaxVisitor (@0x1f08c24): <=23 -> 5, <=29 -> 7, <=35 -> 10, >=36 -> 20.
 func partyMaxVisitors(host uint64) int {
 	sz := room.HostRoomTileSize(host)
-	var tier int
 	switch {
 	case sz <= 23:
-		tier = 5
+		return 5
 	case sz <= 29:
-		tier = 7
+		return 7
 	case sz <= 35:
-		tier = 10
+		return 10
 	default:
-		tier = 20
+		return 20
 	}
-	return store.RoomPartyCap(tier)
 }
 
 // Room grid: tileSize 12 -> one 12x12 sector of 80x40 px tiles (static research,

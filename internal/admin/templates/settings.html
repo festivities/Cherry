@@ -35,22 +35,6 @@
 </section>
 
 <section class="card stack">
-<h2>Room Party capacity</h2>
-<p>{{if .Settings.PartyCapFromPanel}}Set in this panel: each Room Party holds up to {{.Settings.PartyCap}} visitors (excluding the host).{{else}}The default (by room size): 5 visitors for 12×12, 7 for 24×24, 10 for 30×30, and 20 for 36×36 (excluding the host).{{end}}</p>
-<form method="post" action="/settings/room-party-cap" data-confirm="Save this Room Party capacity? New joins use it from now on; anyone already inside stays.">
-<input type="hidden" name="csrf" value="{{$.CSRF}}">
-<label><span class="label">Visitors per Room Party (excluding host)</span>
-<input type="number" name="visitors" value="{{.Settings.PartyCap}}" min="1" max="100" step="1" required>
-<small class="help">From 1 to 100 visitors. Overrides the default room-size tiers (5 / 7 / 10 / 20) for new joins; lowering it does not kick anyone already inside. Note: the client's invite picker still enforces the host's room-size tier (5 / 7 / 10 / 20), though accepted friends can join directly up to this limit.</small></label>
-<div class="actions"><button type="submit">Save Room Party capacity</button></div>
-</form>
-{{if .Settings.PartyCapFromPanel}}<form method="post" action="/settings/room-party-cap/reset" data-confirm="Use the default room-size capacities again (5 / 7 / 10 / 20 visitors)?">
-<input type="hidden" name="csrf" value="{{$.CSRF}}">
-<button type="submit" class="ghost">Reset to default (by room size: 5 / 7 / 10 / 20)</button>
-</form>{{end}}
-</section>
-
-<section class="card stack">
 <h2>Photo upload limits</h2>
 <p>Photos have no expiry. The <a href="/photos">Photos page</a> shows the pictures players have now (diary, room and profile), not a copy, so each one stays until the player or staff removes it.</p>
 
