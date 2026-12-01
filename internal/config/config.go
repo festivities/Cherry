@@ -48,6 +48,7 @@ type Config struct {
 	TLSCert, TLSKey                           string // the game listener's operator pair (tls.cert-file, tls.key-file); "" = self-signed only
 	AuthMode                                  string
 	Signup, AllowlistFile                     string // resolved by parse: Signup is never "" there (DefaultSignup)
+	Guest                                     bool   // auth.guest: offer guest sign-in (discord and dev-fake modes)
 	DiscordClientID, DiscordSecretFile        string // the secret itself is read from the file, never a setting
 	DiscordRedirect                           string
 	SessionSecretFile                         string // auth.session-secret-file: derives the session keys (store.LoadSessionSecret)
@@ -104,6 +105,7 @@ var settings = []setting{
 	{"tls.key-file", "", "PEM private key for tls.cert-file"},
 	{"auth.mode", AuthLabGuest, "lab-guest, discord or dev-fake"},
 	{"auth.signup", "", "open, allowlist or closed: who may make a new account (empty = allowlist in discord mode, open otherwise; lab-guest ignores it)"},
+	{"auth.guest", "false", "true offers guest sign-in (/auth/v1/guest/start) in discord and dev-fake modes: a new account per start, outside auth.signup; <data>/guest-cleanup deletes every guest account at the next start"},
 	{"auth.allowlist-file", "", "text file of Discord ids allowed to make a new account (auth.signup allowlist): one per line, discord:<id> or <id>, # comments"},
 	{"auth.discord.client-id", "", "Discord application client id (auth.mode discord)"},
 	{"auth.discord.secret-file", "", "file holding the Discord client secret; mode 0600 off Windows; the secret is never a value"},
@@ -269,6 +271,9 @@ func parse(args []string, lookup func(string) (string, bool)) (Config, error) {
 	}
 	if c.Signup == "" {
 		c.Signup = DefaultSignup(c.AuthMode)
+	}
+	if c.Guest, err = strconv.ParseBool(values["auth.guest"]); err != nil {
+		return Config{}, fmt.Errorf("config: auth.guest: %q is not true or false", values["auth.guest"])
 	}
 	if c.Public, err = strconv.ParseBool(values["server.public"]); err != nil {
 		return Config{}, fmt.Errorf("config: server.public: %q is not true or false", values["server.public"])

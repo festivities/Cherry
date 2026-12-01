@@ -75,6 +75,9 @@ type Service struct {
 	tickets  map[string]*ticket  // by ticket
 
 	startMinute, startHour, exchangeMinute, infoMinute, callbackMinute *Limiter
+
+	guestOn bool       // auth.guest: guest sign-in is offered (guest.go)
+	guest   guestCodes // guest sign-in codes (guest.go)
 }
 
 // attempt is one open sign-in: the client's challenge, its return address and state, and where it came from.
@@ -105,6 +108,7 @@ func New(cfg config.Config, logger *log.Logger) (*Service, error) {
 		infoMinute:     NewLimiter(infoPerMinute, time.Minute),
 		callbackMinute: NewLimiter(callbackPerMinute, time.Minute),
 		signup:         cfg.Signup,
+		guestOn:        cfg.Guest,
 	}
 	if s.signup == "" {
 		s.signup = config.DefaultSignup(cfg.AuthMode)
@@ -204,6 +208,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 		mux.HandleFunc("/auth/v1/discord/start", s.headers(s.handleStart))
 		mux.HandleFunc("/auth/v1/discord/callback", s.headers(s.handleCallback))
 		mux.HandleFunc("/auth/v1/exchange", s.headers(s.handleExchange))
+		if s.guestOn {
+			mux.HandleFunc("/auth/v1/guest/start", s.headers(s.handleGuestStart))
+		}
 	}
 }
 
@@ -412,6 +419,9 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 // mayCreate reports whether identity may make its first account under auth.signup. It depends on the identity and the
 // allowlist file only; store.MintIdentityCode makes the final decision under the store lock.
 func (s *Service) mayCreate(identity string) bool {
+	if store.IsGuestIdentity(identity) { // minted by the server only (guest.go)
+		return s.guestOn
+	}
 	switch s.signup {
 	case config.SignupOpen:
 		return true
@@ -441,6 +451,13 @@ func (s *Service) fail(w http.ResponseWriter, a *attempt, code string) {
 func (s *Service) identify(code string) (identity, failure string) {
 	if code == "" || len(code) > maxCodeLen {
 		return "", codeDenied
+	}
+	if strings.HasPrefix(code, "guest:") {
+		id, ok := s.guestIdentity(code)
+		if !ok || !s.guestOn {
+			return "", codeDenied
+		}
+		return id, ""
 	}
 	if s.mode == config.AuthDevFake {
 		name, ok := strings.CutPrefix(code, "dev:")

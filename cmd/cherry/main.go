@@ -117,6 +117,19 @@ func main() {
 	if err := openAccounts(cfg.DataDir); err != nil {
 		logger.Fatalf("cherry: load accounts: %v", err)
 	}
+	// Guest cleanup: the operator's daily timer leaves <data>/guest-cleanup and restarts the server. The purge runs
+	// here, after the stores load and before the chat registry and any listener, and the marker goes only after it succeeded.
+	if dataDir, err := config.DataDir(); err == nil && fileExists(filepath.Join(dataDir, "guest-cleanup")) {
+		marker := filepath.Join(dataDir, "guest-cleanup")
+		n, err := web.PurgeGuests()
+		if err != nil {
+			logger.Fatalf("cherry: guest cleanup: %v (after %d accounts)", err, n)
+		}
+		if err := os.Remove(marker); err != nil {
+			logger.Fatalf("cherry: guest cleanup: %v", err)
+		}
+		logger.Printf("cherry: guest cleanup removed %d guest accounts", n)
+	}
 	// The limits in effect: the panel's stored values over the configured ones (store.EffectiveLimits). The connection caps
 	// and the request buckets take them here, before any listener starts; the staff panel calls the same function on a save.
 	web.ApplyLimits(store.EffectiveLimits(cfg))
@@ -355,4 +368,10 @@ func announceRestart(logger *log.Logger) {
 	go lpn.BroadcastBanner(restartNotice)
 	logger.Printf("cherry: restart banner going to %d sessions; shutting down in %s", n, restartNoticeLead)
 	time.Sleep(restartNoticeLead)
+}
+
+// fileExists reports whether path names an existing regular file.
+func fileExists(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular()
 }
