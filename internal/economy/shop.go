@@ -378,7 +378,7 @@ func scanCatalog(archive *assets.Store) *shopCatalog {
 			c.add(sub, n, false)
 		}
 	}
-	c.landscape = landscapeCatalog()
+	c.landscape = landscapeCatalog(c.originals)
 	c.gardenDecor, c.gardenDecorSet, c.gardenArchiveLoaded = gardenDecorCatalog(archive, c.originals)
 	for _, list := range []*[]shopItem{&c.fashion, &c.interior, &c.pet, &c.landscape, &c.gardenDecor} {
 		sort.Slice(*list, func(i, j int) bool { return (*list)[i].Code < (*list)[j].Code })

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"cherry/data"
+	"cherry/internal/assets"
 	"cherry/internal/store"
 	"cherry/internal/testutil"
 	"cherry/internal/thumbs"
@@ -125,7 +126,7 @@ func landscapeRows(t *testing.T, rec *httptest.ResponseRecorder) map[string]map[
 // TestLandscapeShopRows: the Interior Shop's default tab lists the configured landscapes the account does
 // not own, at 30 Cash; the default map's landscape (owned for free) is left out; other tabs list none.
 func TestLandscapeShopRows(t *testing.T) {
-	shopFixture(t, nil)
+	shopFixture(t, originalLandscapeFolders())
 	phaseEAccount(t, 0, nil)
 	list := func(cat string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/v4/shop/interior/itemlist/"+cat, nil)
@@ -157,7 +158,7 @@ func TestLandscapeShopRows(t *testing.T) {
 // TestLandscapeBuy: a landscape costs 30 Cash once, the ledger records one Cash line, and the landscape
 // joins the account. Owned, unlisted, short-of-Cash and wrong-price buys are refused, Gems never pay.
 func TestLandscapeBuy(t *testing.T) {
-	shopFixture(t, nil)
+	shopFixture(t, originalLandscapeFolders())
 	acc, dir := phaseEAccount(t, 0, nil)
 	acc.Cash = 60
 	buy := handleShopBuy(kindInterior)
@@ -324,5 +325,40 @@ func TestServeLandscapeFiles(t *testing.T) {
 	}
 	if _, ok := get(http.MethodPost, "/arts_item_garden_428499999/dp.png"); ok {
 		t.Error("POST answered by the landscape route")
+	}
+}
+
+// originalLandscapeFolders are archive folders for every original landscape gardens.json lists: the shop lists an original
+// only when the archive has it (landscapeCatalog).
+func originalLandscapeFolders() map[string][]string {
+	out := map[string][]string{}
+	for _, l := range listedLandscapes() {
+		if !l.Generated {
+			out["garden/"+strconv.FormatInt(l.ID, 10)] = []string{"1409_iteminfo.artsitem"}
+		}
+	}
+	return out
+}
+
+// An original landscape whose folder the archive lacks is not sold (a partial bucket showed it as a broken row); generated
+// landscapes stay, since Cherry serves them.
+func TestLandscapeShopSkipsMissingOriginals(t *testing.T) {
+	folders := originalLandscapeFolders()
+	var dropped string
+	for dir := range folders {
+		dropped = dir
+		break
+	}
+	delete(folders, dropped)
+	shopFixture(t, folders)
+	ids := map[int64]bool{}
+	for _, it := range landscapeCatalog(assets.Archive.Items()) {
+		ids[it.ID] = true
+	}
+	for _, l := range listedLandscapes() {
+		want := l.Generated || "garden/"+strconv.FormatInt(l.ID, 10) != dropped
+		if ids[l.ID] != want {
+			t.Errorf("%s (generated %v) listed = %v, want %v", l.Code, l.Generated, ids[l.ID], want)
+		}
 	}
 }
