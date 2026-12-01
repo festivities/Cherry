@@ -12,7 +12,6 @@ import (
 
 	"cherry/internal/config"
 	"cherry/internal/economy"
-	"cherry/internal/lpn"
 	"cherry/internal/store"
 	"cherry/internal/testutil"
 )
@@ -83,7 +82,7 @@ func TestBrandListEmptyIsArray(t *testing.T) {
 	}
 }
 
-// TestGMAvatarListLabGuestIsEmpty: lab-guest accounts have no identities, so the GM list is an empty array.
+// TestGMAvatarListLabGuestIsEmpty: the GM list is always the empty array, and only GET is served.
 func TestGMAvatarListLabGuestIsEmpty(t *testing.T) {
 	rec := serve(t, http.MethodGet, "/v4/avatar/gmAvatarList")
 	if rec.Code != http.StatusOK || rec.Body.String() != `{"result":[]}` {
@@ -94,9 +93,9 @@ func TestGMAvatarListLabGuestIsEmpty(t *testing.T) {
 	}
 }
 
-// TestGMAvatarListStaffRoles: the GM list is the owner, the moderators, and the staff allowlist: not helpers, not banned or
-// aid-0 accounts, in that order, as decimal strings.
-func TestGMAvatarListStaffRoles(t *testing.T) {
+// TestGMAvatarListStaffIsNotListed: in identity mode the owner, the moderators and the allowlisted staff have live accounts,
+// yet the GM list stays the empty array (owner decision 2026-12-01: staff are not tagged).
+func TestGMAvatarListStaffIsNotListed(t *testing.T) {
 	testutil.UseDatabase(t)
 	allow := filepath.Join(t.TempDir(), "staff-allow.txt")
 	if err := os.WriteFile(allow, []byte("# the allowlist\ndev-allow\n"), 0o600); err != nil {
@@ -119,22 +118,21 @@ func TestGMAvatarListStaffRoles(t *testing.T) {
 		}
 	}
 	rec := serve(t, http.MethodGet, "/v4/avatar/gmAvatarList")
-	if want := `{"result":["5001","5002","5004"]}`; rec.Body.String() != want {
-		t.Fatalf("gmAvatarList = %s, want %s", rec.Body.String(), want)
+	if rec.Code != http.StatusOK || rec.Body.String() != `{"result":[]}` {
+		t.Fatalf("gmAvatarList = %d %s, want the empty array", rec.Code, rec.Body.String())
 	}
 }
 
-// TestGMOwnerIdentityIsDiscord: the owner is configured as a Discord id and the account carries discord:<id>, the form the
-// staff panel and the sign-in use; the GM list matches them.
-func TestGMOwnerIdentityIsDiscord(t *testing.T) {
+// TestGMOwnerIdentityIsDiscordNotListed: the owner configured as a Discord id, with a live account, is not on the GM list.
+func TestGMOwnerIdentityIsDiscordNotListed(t *testing.T) {
 	testutil.UseDatabase(t)
 	config.Activate(config.Config{AuthMode: config.AuthDiscord, StaffOwner: "123456789012345678"})
 	t.Cleanup(func() { config.Activate(config.Config{}) })
 	testutil.InstallAccounts(t, map[string]*store.Account{
 		"tok-owner": {AccessToken: "tok-owner", Aid: "5101", Name: "Owner", Identity: "discord:123456789012345678"},
 	})
-	if got := strings.Join(lpn.GMAids(), ","); got != "5101" {
-		t.Fatalf("GM list = %s, want the owner's account 5101", got)
+	if rec := serve(t, http.MethodGet, "/v4/avatar/gmAvatarList"); rec.Body.String() != `{"result":[]}` {
+		t.Fatalf("gmAvatarList = %s, want the empty array", rec.Body.String())
 	}
 }
 

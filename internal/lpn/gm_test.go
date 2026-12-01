@@ -11,9 +11,10 @@ import (
 	"cherry/internal/testutil"
 )
 
-// gmKickFixture: a database, the dev-fake owner dev-owner, and six accounts. Host 11 (dev-host) is friends with everyone.
-// 12 is the owner and 15 a moderator, so both are on the GM list; 16 is an official account; 13 and 14 are ordinary guests.
-func gmKickFixture(t *testing.T) *partyHub {
+// kickFixture: a database, the dev-fake owner dev-owner, and seven accounts. Host 11 (dev-host) is friends with everyone.
+// 12 is the owner and 15 a moderator: staff are not official (owner decision 2026-12-01), so neither may kick from another
+// host's party. 16 and 17 are official accounts (official.json) and may. 13 and 14 are ordinary guests.
+func kickFixture(t *testing.T) *partyHub {
 	t.Helper()
 	testutil.UseDatabase(t)
 	config.Activate(config.Config{AuthMode: config.AuthDevFake, StaffOwner: "dev-owner"})
@@ -25,6 +26,7 @@ func gmKickFixture(t *testing.T) *partyHub {
 		"d": {Aid: "14", Name: "Di", SessionKey: testSessionKey},
 		"e": {Aid: "15", Name: "Mo", Identity: "dev-mod", SessionKey: testSessionKey},
 		"f": {Aid: "16", Name: "Off", Identity: "dev-off", SessionKey: testSessionKey},
+		"g": {Aid: "17", Name: "Off Two", Identity: "dev-off2", SessionKey: testSessionKey},
 	})
 	if err := store.AddStaffMember("dev-mod", store.StaffRoleModerator, "", "dev-owner", time.Now(), true); err != nil {
 		t.Fatal(err)
@@ -33,11 +35,11 @@ func gmKickFixture(t *testing.T) *partyHub {
 	oldFriends := store.Friendships
 	store.Friendships = []store.Friendship{
 		{A: "11", B: "12", State: "accepted"}, {A: "11", B: "13", State: "accepted"}, {A: "11", B: "14", State: "accepted"},
-		{A: "11", B: "15", State: "accepted"}, {A: "11", B: "16", State: "accepted"},
+		{A: "11", B: "15", State: "accepted"}, {A: "11", B: "16", State: "accepted"}, {A: "11", B: "17", State: "accepted"},
 	}
 	store.SocialMu.Unlock()
 	t.Cleanup(func() { store.SocialMu.Lock(); store.Friendships = oldFriends; store.SocialMu.Unlock() })
-	restore, err := economy.SetOfficialForTest(`{"origin":"cherry","note":"test","accounts":[{"aid":"16","order":1,"homepage":""}]}`)
+	restore, err := economy.SetOfficialForTest(`{"origin":"cherry","note":"test","accounts":[{"aid":"16","order":1,"homepage":""},{"aid":"17","order":2,"homepage":""}]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +47,8 @@ func gmKickFixture(t *testing.T) *partyHub {
 	return &partyHub{}
 }
 
-// gmKickParty logs the six accounts in and seats the guests in the host's party on floor 1.
-func gmKickParty(t *testing.T, h *partyHub) (a, b, c, d, e, f *pc) {
+// kickParty logs the six accounts of the fixture in and seats the guests in the host's party on floor 1.
+func kickParty(t *testing.T, h *partyHub) (a, b, c, d, e, f *pc) {
 	t.Helper()
 	a = partyLogin(t, h, 11, 1)
 	b = partyLogin(t, h, 12, 2)
@@ -91,41 +93,32 @@ func kickAudits(t *testing.T) []store.AuditRow {
 	return out
 }
 
-// TestPartyGMKickFromGuest: a GM-list account that is a guest removes an ordinary guest; the kicked guest is told, the
-// rest of the room sees it leave, and one audit row names the actor, the host, the kicked aid and the role.
-func TestPartyGMKickFromGuest(t *testing.T) {
-	h := gmKickFixture(t)
-	a, b, c, d, _, _ := gmKickParty(t, h)
-	b.send(4, pbVar(pbVar(nil, 1, 13), 2, 0))
-	b.expect(4, nil)
-	c.expect(2, pbVar(pbVar(nil, 1, 13), 2, partyExitEnded))
-	for _, p := range []*pc{a, b, c, d} {
+// TestPartyStaffKickFromGuestRefused: the owner and a moderator are only guests in another host's party, so their kicks get
+// an empty reply, remove nobody and write no audit row.
+func TestPartyStaffKickFromGuestRefused(t *testing.T) {
+	h := kickFixture(t)
+	a, b, c, d, e, _ := kickParty(t, h)
+	for _, p := range []*pc{b, e} {
+		p.send(4, pbVar(pbVar(nil, 1, 13), 2, 0))
+		p.expect(4, nil)
+	}
+	for _, p := range []*pc{a, b, c, d, e} {
 		for p.drain() {
 		}
 	}
-	if roomHas(h, 11, 13) {
-		t.Fatal("GM kick left the guest in the room")
+	if !roomHas(h, 11, 13) {
+		t.Fatal("a staff guest's kick removed another guest")
 	}
-	rows := kickAudits(t)
-	if len(rows) != 1 {
-		t.Fatalf("room-kick audit rows = %d, want 1", len(rows))
-	}
-	r := rows[0]
-	if r.Actor != "dev-owner" || !strings.HasPrefix(r.Target, "player:") {
-		t.Fatalf("audit actor %q target %q, want dev-owner and player:<id>", r.Actor, r.Target)
-	}
-	for _, want := range []string{`"role":"gm"`, `"kicked":"13"`, `"requester":"12"`, `"host":"11"`} {
-		if !strings.Contains(r.Detail, want) {
-			t.Fatalf("audit detail %s lacks %s", r.Detail, want)
-		}
+	if rows := kickAudits(t); len(rows) != 0 {
+		t.Fatalf("refused staff kicks wrote audit rows: %+v", rows)
 	}
 }
 
-// TestPartyOfficialKickFromGuest: an official account may do the same, and its audit row has role official and the
-// identity as actor.
+// TestPartyOfficialKickFromGuest: an official account removes an ordinary guest; the kicked guest is told, the rest of the
+// room sees it leave, and one audit row names the actor, the host, the kicked aid and the role.
 func TestPartyOfficialKickFromGuest(t *testing.T) {
-	h := gmKickFixture(t)
-	a, _, _, d, _, f := gmKickParty(t, h)
+	h := kickFixture(t)
+	a, _, _, d, _, f := kickParty(t, h)
 	f.send(4, pbVar(pbVar(nil, 1, 14), 2, 0))
 	f.expect(4, nil)
 	d.expect(2, pbVar(pbVar(nil, 1, 14), 2, partyExitEnded))
@@ -140,13 +133,18 @@ func TestPartyOfficialKickFromGuest(t *testing.T) {
 	if len(rows) != 1 || rows[0].Actor != "dev-off" || !strings.Contains(rows[0].Detail, `"role":"official"`) {
 		t.Fatalf("audit rows = %+v, want one official kick by dev-off", rows)
 	}
+	for _, want := range []string{`"kicked":"14"`, `"requester":"16"`, `"host":"11"`} {
+		if !strings.Contains(rows[0].Detail, want) {
+			t.Fatalf("audit detail %s lacks %s", rows[0].Detail, want)
+		}
+	}
 }
 
-// TestPartyOrdinaryGuestKickIgnored: a guest that is neither on the GM list nor official gets an empty reply and removes
-// nobody, and no audit row is written.
+// TestPartyOrdinaryGuestKickIgnored: a guest that is not an official account gets an empty reply and removes nobody, and no
+// audit row is written.
 func TestPartyOrdinaryGuestKickIgnored(t *testing.T) {
-	h := gmKickFixture(t)
-	_, _, c, d, _, _ := gmKickParty(t, h)
+	h := kickFixture(t)
+	_, _, c, d, _, _ := kickParty(t, h)
 	c.send(4, pbVar(pbVar(nil, 1, 14), 2, 0))
 	c.expect(4, nil)
 	for _, p := range []*pc{c, d} {
@@ -161,13 +159,13 @@ func TestPartyOrdinaryGuestKickIgnored(t *testing.T) {
 	}
 }
 
-// TestPartyGuestBanishAllIgnored: banishAll (end party) from a GM guest is the host's alone: the party stays.
-func TestPartyGuestBanishAllIgnored(t *testing.T) {
-	h := gmKickFixture(t)
-	a, b, _, _, _, _ := gmKickParty(t, h)
-	b.send(4, pbVar(nil, 2, 1))
-	b.expect(4, nil)
-	for _, p := range []*pc{a, b} {
+// TestPartyOfficialBanishAllIgnored: banishAll (end party) from an official guest is the host's alone: the party stays.
+func TestPartyOfficialBanishAllIgnored(t *testing.T) {
+	h := kickFixture(t)
+	a, _, _, _, _, f := kickParty(t, h)
+	f.send(4, pbVar(nil, 2, 1))
+	f.expect(4, nil)
+	for _, p := range []*pc{a, f} {
 		for p.drain() {
 		}
 	}
@@ -176,38 +174,53 @@ func TestPartyGuestBanishAllIgnored(t *testing.T) {
 	open := r != nil && len(r.members) == 6
 	h.mu.Unlock()
 	if !open {
-		t.Fatal("a guest's banishAll ended the party")
+		t.Fatal("an official guest's banishAll ended the party")
 	}
 	if rows := kickAudits(t); len(rows) != 0 {
 		t.Fatalf("banishAll wrote audit rows: %+v", rows)
 	}
 }
 
-// TestPartyGMKickProtectedTargets: the host, the requester, another GM-list account and an official account are never
-// kicked by a GM guest; nothing is removed and nothing is audited.
-func TestPartyGMKickProtectedTargets(t *testing.T) {
-	h := gmKickFixture(t)
-	a, b, _, _, e, f := gmKickParty(t, h)
-	b.send(4, pbVar(pbVar(pbVar(pbVar(nil, 1, 11), 1, 12), 1, 15), 1, 16))
-	b.expect(4, nil)
+// TestPartyOfficialKickProtectedTargets: an official guest never kicks the host, itself or another official account. Account
+// 17 is official but not seated (the party is full at five visitors), so only the audit rows show it was skipped: an
+// unprotected aid would be audited before the kick. The owner and the moderator are ordinary targets: kicked, as official.
+func TestPartyOfficialKickProtectedTargets(t *testing.T) {
+	h := kickFixture(t)
+	a, b, _, _, e, f := kickParty(t, h)
+	f.send(4, pbVar(pbVar(pbVar(pbVar(pbVar(nil, 1, 11), 1, 16), 1, 17), 1, 12), 1, 15))
+	f.expect(4, nil)
 	for _, p := range []*pc{a, b, e, f} {
 		for p.drain() {
 		}
 	}
-	for _, aid := range []uint64{11, 12, 15, 16} {
+	for _, aid := range []uint64{11, 16} {
 		if !roomHas(h, 11, aid) {
 			t.Fatalf("protected aid %d was removed", aid)
 		}
 	}
-	if rows := kickAudits(t); len(rows) != 0 {
-		t.Fatalf("protected kicks wrote audit rows: %+v", rows)
+	for _, aid := range []uint64{12, 15} {
+		if roomHas(h, 11, aid) {
+			t.Fatalf("unprotected aid %d was not removed", aid)
+		}
+	}
+	rows := kickAudits(t)
+	if len(rows) != 2 {
+		t.Fatalf("official kick audit rows = %+v, want the two unprotected kicks", rows)
+	}
+	for _, r := range rows {
+		if r.Actor != "dev-off" || !strings.Contains(r.Detail, `"role":"official"`) {
+			t.Fatalf("audit row %+v, want an official kick by dev-off", r)
+		}
+		if !strings.Contains(r.Detail, `"kicked":"12"`) && !strings.Contains(r.Detail, `"kicked":"15"`) {
+			t.Fatalf("audit row %s names a protected aid", r.Detail)
+		}
 	}
 }
 
-// TestPartyHostKickUnchangedWithGMs: the host's own kick still removes a GM-list guest.
-func TestPartyHostKickUnchangedWithGMs(t *testing.T) {
-	h := gmKickFixture(t)
-	a, b, _, _, _, _ := gmKickParty(t, h)
+// TestPartyHostKickUnchanged: the host's own kick still removes any guest, the owner included.
+func TestPartyHostKickUnchanged(t *testing.T) {
+	h := kickFixture(t)
+	a, b, _, _, _, _ := kickParty(t, h)
 	a.send(4, pbVar(pbVar(nil, 1, 12), 2, 0))
 	a.expect(4, nil)
 	b.expect(2, pbVar(pbVar(nil, 1, 12), 2, partyExitEnded))

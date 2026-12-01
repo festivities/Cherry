@@ -8,7 +8,6 @@ import (
 
 	"cherry/internal/economy"
 	"cherry/internal/httpx"
-	"cherry/internal/lpn"
 	"cherry/internal/store"
 )
 
@@ -71,16 +70,12 @@ func handleBrandList(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, string(body))
 }
 
-// handleGMAvatarList serves the GM list: {"result": ["<aid>", ...]}, decimal avatar id strings, [] when there are none.
+// handleGMAvatarList serves the GM list, always empty: {"result":[]}. Staff (owner, moderators, helpers, allowlist) are not
+// tagged automatically (owner decision 2026-12-01); only the official accounts of official.json are official.
 func handleGMAvatarList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		httpx.ServeNotFound(w)
 		return
 	}
-	body, err := json.Marshal(map[string]any{"result": lpn.GMAids()})
-	if err != nil {
-		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
-		return
-	}
-	httpx.WriteJSON(w, http.StatusOK, string(body))
+	httpx.WriteJSON(w, http.StatusOK, `{"result":[]}`)
 }

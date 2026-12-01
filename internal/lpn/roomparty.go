@@ -1384,25 +1384,22 @@ func sendKicks(logger *log.Logger, kicked []partyKick) {
 	}
 }
 
-// guestKick is a banish from a party the requester is not hosting. Only a GM-list account (gm.go) or an official account
-// may do it, and only from a party it is a member of: each aid is kicked as the host's kick does, except the host, the
-// requester and another GM-list or official account. banishAll (explode) stays the host's alone. Each kick is recorded in
-// the audit log before it happens, so a kick that cannot be recorded does not happen. The client's flags are not trusted.
+// guestKick is a banish from a party the requester is not hosting. Only an official account (official.json) may do it,
+// and only from a party it is a member of: each aid is kicked as the host's kick does, except the host, the requester and
+// another official account. Staff are not official, so a staff guest is refused like any guest. banishAll (explode) stays
+// the host's alone. Each kick is recorded in the audit log before it happens, so a kick that cannot be recorded does not
+// happen. The client's flags are not trusted.
 func (s *roomPartySession) guestKick(host uint64, aids []uint64, explode bool) {
 	if explode {
 		s.logger.Printf("ROOMPARTY banish ignored aid=%d: banishAll is the host's alone (room %d)", s.aid, host)
 		return
 	}
-	gm, official := gmRoles()
-	role := "gm"
-	switch {
-	case gm[s.aid]:
-	case official[s.aid]:
-		role = "official"
-	default:
+	official := economy.OfficialAidSet()
+	if !official[strconv.FormatUint(s.aid, 10)] {
 		s.logger.Printf("ROOMPARTY banish refused aid=%d: not the host of room %d", s.aid, host)
 		return
 	}
+	const role = "official"
 	h := s.h()
 	h.mu.Lock()
 	r := h.rooms[host]
@@ -1414,7 +1411,7 @@ func (s *roomPartySession) guestKick(host uint64, aids []uint64, explode bool) {
 	}
 	var kickable []uint64
 	for _, t := range aids {
-		if t == host || t == s.aid || gm[t] || official[t] {
+		if t == host || t == s.aid || official[strconv.FormatUint(t, 10)] {
 			s.logger.Printf("ROOMPARTY kick skipped aid=%d target=%d: protected", s.aid, t)
 			continue
 		}

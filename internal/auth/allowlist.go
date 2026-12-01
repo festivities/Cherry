@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -61,26 +60,6 @@ func (a *Allowlist) Has(identity string) bool {
 		a.logger.Printf("cherry: allowlist: %v; no new identity is admitted until it is fixed", err)
 	}
 	return a.ids[identity]
-}
-
-// Identities returns the identities on the list now, sorted (the same refresh rule as Has). A nil list holds nobody.
-func (a *Allowlist) Identities() []string {
-	if a == nil {
-		return nil
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if info, err := os.Stat(a.path); err != nil || !info.ModTime().Equal(a.mod) || info.Size() != a.size {
-		if err := a.reload(); err != nil {
-			a.logger.Printf("cherry: allowlist: %v; no identity is listed until it is fixed", err)
-		}
-	}
-	out := make([]string, 0, len(a.ids))
-	for id := range a.ids {
-		out = append(out, id)
-	}
-	slices.Sort(out)
-	return out
 }
 
 // reload reads the file now and keeps its stat, so the same change is not read again. On an error no identity is admitted.
