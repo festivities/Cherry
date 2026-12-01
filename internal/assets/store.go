@@ -226,7 +226,11 @@ func (s *Store) ServeRoute(w http.ResponseWriter, r *http.Request) bool {
 		return s.streamFile(w, r, key)
 	}
 	if key, ok := fileKey(r.URL.Path); ok {
-		return s.streamFile(w, r, key)
+		if s.streamFile(w, r, key) {
+			return true
+		}
+		pk, ok := s.placeholderKey(key)
+		return ok && s.serve(w, r, pk)
 	}
 	return false
 }
