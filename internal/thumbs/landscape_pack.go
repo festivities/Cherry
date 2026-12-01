@@ -134,6 +134,7 @@ func (pk *mapPack) floorAtlas() ([]byte, error) {
 
 // lsObject is a placed object: its item code and its tile, rounded to two decimals as the generator reads it.
 type lsObject struct {
+	idx    uint32 // the object's per-map number, the high half of a fish spot's link key
 	code   string
 	tx, ty float64
 }
@@ -169,6 +170,7 @@ func sectorObjects(d []byte) ([]lsObject, error) {
 		if o+38 > len(d) {
 			return nil, errors.New("msector record past its end")
 		}
+		idx := binary.LittleEndian.Uint32(d[o:])
 		ln := int(binary.LittleEndian.Uint32(d[o+8:]))
 		code := d[o+12 : min(o+12+ln, len(d))]
 		if i := bytes.IndexByte(code, 0); i >= 0 {
@@ -176,7 +178,7 @@ func sectorObjects(d []byte) ([]lsObject, error) {
 		}
 		tx := float64(math.Float32frombits(binary.LittleEndian.Uint32(d[o+30:])))
 		ty := float64(math.Float32frombits(binary.LittleEndian.Uint32(d[o+34:])))
-		out = append(out, lsObject{code: string(code), tx: roundPy(tx, 2), ty: roundPy(ty, 2)})
+		out = append(out, lsObject{idx: idx, code: string(code), tx: roundPy(tx, 2), ty: roundPy(ty, 2)})
 	}
 	return out, nil
 }

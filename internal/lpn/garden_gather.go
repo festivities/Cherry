@@ -44,10 +44,7 @@ func gardenSpotsFor(ownerAid, stem string) []gardenSpot {
 			spots = append(spots, gardenSpot{serial: n.Serial, npcIndex: n.NPCIndex, kind: economy.GatherOre, action: 42, host: n.Item, itemSeq: uint64(n.ItemID), x: n.X, y: n.Y})
 		}
 	}
-	if f, ok := economy.GardenFishSpot(stem); ok {
-		spots = append(spots, gardenSpot{serial: 103, npcIndex: 0x3020005, kind: economy.GatherFish, action: 40, host: f.Host, hostIdx: f.Idx, x: f.X, y: f.Y})
-	}
-	return spots
+	return append(spots, gardenFishSpots(stem)...)
 }
 
 // gardenNPCListFor is every Garden NPC of ownerAid on map stem: all 15 layout NPCs from gardens.json
@@ -65,8 +62,21 @@ func gardenNPCListFor(ownerAid, stem string) []gardenSpot {
 		}
 		out = append(out, s)
 	}
-	if f, ok := economy.GardenFishSpot(stem); ok {
-		out = append(out, gardenSpot{serial: 103, npcIndex: 0x3020005, kind: economy.GatherFish, action: 40, host: f.Host, hostIdx: f.Idx, x: f.X, y: f.Y})
+	return append(out, gardenFishSpots(stem)...)
+}
+
+// gardenFishSerialMore is the serial of a map's second fish spot; the rest follow it. 103 stays the first spot's.
+const gardenFishSerialMore = 120
+
+// gardenFishSpots is the fish spots of map stem (gardens.json fish, then moreFish), serials 103, 120, 121...
+func gardenFishSpots(stem string) []gardenSpot {
+	var out []gardenSpot
+	for i, f := range economy.GardenFishSpots(stem) {
+		serial := uint64(103)
+		if i > 0 {
+			serial = gardenFishSerialMore + uint64(i-1)
+		}
+		out = append(out, gardenSpot{serial: serial, npcIndex: 0x3020005, kind: economy.GatherFish, action: 40, host: f.Host, hostIdx: f.Idx, x: f.X, y: f.Y})
 	}
 	return out
 }

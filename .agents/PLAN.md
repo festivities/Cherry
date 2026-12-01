@@ -44,7 +44,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 6. Guestbook freeze ("Get-Boot"): waiting for the reporter's details.
 7. Raspberry follow-ups (owner relays): whisper `EndWhisperChat` recursion patch, the 5 s map-load timeout (CONTRACT §10, 2026-11-30), and the 2026-12-01 note to keep the picture-upload marks. Raspberry "Requests to Cherry": not re-read this session.
 8. **Deferred by the owner 2026-12-01:** official-account "brand home" and its fixture tap markers (`GET /v4/brand/v2/<aid>`).
-9. Carried: Garden follow-ups (refund 99 buyers of 10 hidden incomplete decor items?; wire `POST /v4/inven/recycle/garden`); device check of 12 lake fish spots; LINE Stadium soccer super shots; goalkeeper NPC (deferred); seasonal winter Squares device check; Circle crash re-measure after `1ab9bc2`; volunteer `/items` name promotion; R2 Class B / OCI outbound watch.
+9. Carried: Garden follow-ups (refund 99 buyers of 10 hidden incomplete decor items?; wire `POST /v4/inven/recycle/garden`); device check of the new fish spots (2026-12-01: 195 on 18 maps, owner-picked on https://claude.ai/artifact/33AFfmXwuPztxb2K3CZyZy; a cast from a few water tiles on two or three maps, a catch needs a human: 3 s HIT window); LINE Stadium soccer super shots; goalkeeper NPC (deferred); seasonal winter Squares device check; Circle crash re-measure after `1ab9bc2`; volunteer `/items` name promotion; R2 Class B / OCI outbound watch.
 10. **Disk:** 146 GB of 193 GB used (76 %, 47 GB free) on 2026-12-01 15:10. Kept on purpose as before (rollback point `backup-pre-09995ac-20261130`, `/var/cache/cherry`, the Go build cache; the shared journal and `/var/log/syslog*` by the owner's choice).
 
 **User instructions and decisions in force:**

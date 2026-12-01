@@ -106,12 +106,25 @@ func TestGardenSpotNpcWireBytes(t *testing.T) {
 // Essence and ore (101, 102) are on every map. A map without a fish spot sends two gathering spots,
 // and a begin on spot 103 or on a non-gather decor serial is refused.
 func TestGardenSpotsPerMap(t *testing.T) {
-	fish, ok := economy.GardenFishSpot(fishMap)
+	fishes := economy.GardenFishSpots(fishMap)
+	ok := len(fishes) > 0
+	var fish economy.GardenFish
+	if ok {
+		fish = fishes[0]
+	}
 	if !ok || fish.Host != "RUPL0018L" || fish.Idx != 21 || fish.X != 33 || fish.Y != 54 {
 		t.Fatalf("fish map %s spot = %+v, %v", fishMap, fish, ok)
 	}
-	if got := gardenSpotsFor("0", fishMap); len(got) != 3 || got[2].serial != 103 || got[2].host != "RUPL0018L" || got[2].hostIdx != 21 {
+	got := gardenSpotsFor("0", fishMap)
+	if len(got) != 2+len(fishes) || got[2].serial != 103 || got[2].host != "RUPL0018L" || got[2].hostIdx != 21 {
 		t.Fatalf("fish map spots = %+v", got)
+	}
+	// Every other water object is a fish spot of its own, serials 120 on, each linked to its object.
+	for i, f := range fishes[1:] {
+		s, ok := gardenSpotBySerial("0", fishMap, gardenFishSerialMore+uint64(i))
+		if !ok || s.kind != economy.GatherFish || s.action != 40 || s.host != f.Host || s.hostIdx != f.Idx {
+			t.Fatalf("fish spot %d = %+v, %v, want %+v", gardenFishSerialMore+i, s, ok, f)
+		}
 	}
 	if got := gardenSpotsFor("0", noFishMap); len(got) != 2 || got[0].serial != 101 || got[1].serial != 102 {
 		t.Fatalf("no-fish map spots = %+v, want essence and ore only", got)

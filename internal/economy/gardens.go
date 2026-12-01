@@ -68,6 +68,7 @@ type GardenEntry struct {
 	Landscape string              `json:"landscape,omitempty"`
 	Generated bool                `json:"generated,omitempty"`
 	Fish      *GardenFish         `json:"fish,omitempty"`
+	MoreFish  []GardenFish        `json:"moreFish,omitempty"`
 	Sky       *GardenSky          `json:"sky,omitempty"`
 	NPCs      []GardenNPCOverride `json:"npcs,omitempty"`
 }
@@ -165,6 +166,22 @@ type GardenFish struct {
 	Y    int    `json:"y"`
 }
 
+// MaxMoreFish caps a map's extra fish spots; lpn gives them the GardenNpc serials after the layout NPCs'.
+const MaxMoreFish = 40
+
+func (f GardenFish) valid() bool {
+	return f.Host != "" && f.Idx > 0 && f.X >= 0 && f.X <= 59 && f.Y >= 0 && f.Y <= 59
+}
+
+// FishSpots is the map's fish spots: fish, then moreFish. Each links to its own water object, so a tap on
+// any of them casts.
+func (e GardenEntry) FishSpots() []GardenFish {
+	if e.Fish == nil {
+		return nil
+	}
+	return append([]GardenFish{*e.Fish}, e.MoreFish...)
+}
+
 var gardensFile = opdata.New("gardens.json", data.GardensJSON, checkGardens, nil)
 
 // checkGardens: every map is digits only and listed once, a landscape is a landscape item code listed
@@ -212,8 +229,24 @@ func checkGardens(g *Gardens) error {
 		if id, _ := landscapeItemID(e.Landscape); e.Landscape != "" && e.Generated != assets.IsCherryItem(id) {
 			return fmt.Errorf("gardens[%d]: landscape %s: generated items use ids %d..%d, originals never do", i+1, e.Landscape, assets.CherryItemFirst, assets.CherryItemLast)
 		}
-		if f := e.Fish; f != nil && (f.Host == "" || f.Idx == 0 || f.X < 0 || f.X > 59 || f.Y < 0 || f.Y > 59) {
+		if f := e.Fish; f != nil && !f.valid() {
 			return fmt.Errorf("gardens[%d]: fish needs a host, an idx above 0 and a tile in 0..59", i+1)
+		}
+		if len(e.MoreFish) > 0 && e.Fish == nil {
+			return fmt.Errorf("gardens[%d]: moreFish needs fish", i+1)
+		}
+		if len(e.MoreFish) > MaxMoreFish {
+			return fmt.Errorf("gardens[%d]: at most %d moreFish", i+1, MaxMoreFish)
+		}
+		links := map[GardenFish]bool{}
+		for j, f := range e.FishSpots() {
+			if !f.valid() {
+				return fmt.Errorf("gardens[%d]: moreFish[%d] needs a host, an idx above 0 and a tile in 0..59", i+1, j)
+			}
+			if links[GardenFish{Host: f.Host, Idx: f.Idx}] {
+				return fmt.Errorf("gardens[%d]: fish spot %s idx %d is listed twice", i+1, f.Host, f.Idx)
+			}
+			links[GardenFish{Host: f.Host, Idx: f.Idx}] = true
 		}
 	}
 	if !seen[g.Default] {
@@ -347,14 +380,14 @@ func gardenSky(stem string) (thumbs.Sky, error) {
 	return g.Gardens[i].Sky.thumbSky()
 }
 
-// GardenFishSpot is the fish spot of map stem; ok is false when the map has none (or is not listed).
-func GardenFishSpot(stem string) (fish GardenFish, ok bool) {
+// GardenFishSpots is the fish spots of map stem (GardenEntry.FishSpots); none when the map has none or is not listed.
+func GardenFishSpots(stem string) []GardenFish {
 	g := gardensFile.Get()
 	i := slices.IndexFunc(g.Gardens, func(e GardenEntry) bool { return e.Map == stem })
-	if i < 0 || g.Gardens[i].Fish == nil {
-		return GardenFish{}, false
+	if i < 0 {
+		return nil
 	}
-	return *g.Gardens[i].Fish, true
+	return g.Gardens[i].FishSpots()
 }
 
 // DefaultGardenMap is the map stem a Garden shows without an override.
