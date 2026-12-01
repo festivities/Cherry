@@ -44,11 +44,16 @@ func gachaCardURL(code string) string {
 	return "cherry/gacha/" + gachaCardName(code)
 }
 
-// gachaPoolHas reports whether code is a gacha item of either tier (any requester's pool is a part of it).
+// gachaPoolHas reports whether code is an item of either tier of any gacha (any requester's pool is a part of it).
 func gachaPoolHas(code string) bool {
-	p := gachaPoolNow()
-	return slices.ContainsFunc(p.normal, func(e gachaEntry) bool { return e.code == code }) ||
-		slices.ContainsFunc(p.rare, func(e gachaEntry) bool { return e.code == code })
+	for _, d := range gachaDefs() {
+		p := d.poolNow()
+		if slices.ContainsFunc(p.normal, func(e gachaEntry) bool { return e.code == code }) ||
+			slices.ContainsFunc(p.rare, func(e gachaEntry) bool { return e.code == code }) {
+			return true
+		}
+	}
+	return false
 }
 
 // gachaCard draws the card for code: the item's dp.png fitted into the middle of the panel. An item with no picture
