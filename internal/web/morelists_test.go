@@ -235,3 +235,36 @@ func TestSessionStatusEchoesAidsInOrder(t *testing.T) {
 		t.Fatalf("GET status %d, want 404", rec.Code)
 	}
 }
+
+// More Shop and More Games carry the home menu's labels in the game language and its pictures.
+func TestMoreListsLanguageAndPictures(t *testing.T) {
+	get := func(target, lang string) []map[string]json.RawMessage {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Header.Set("Accept-Language", lang)
+		rec := httptest.NewRecorder()
+		NewMux().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", target, rec.Code)
+		}
+		return moreRows(t, rec.Body.Bytes())
+	}
+	str := func(m json.RawMessage) string {
+		var s string
+		_ = json.Unmarshal(m, &s)
+		return s
+	}
+	shops := get("/v4/home/sublist/shop/10.1.0/iPhone.nhn?parentIconId=", "zh-Hant, en-US")
+	if n, img := str(shops[0]["name"]), str(shops[0]["image"]); n != "家具小舖" || img != "cherry/menu/armchair-2.png" {
+		t.Errorf("zh-Hant shop row 0 = %q %q, want 家具小舖 cherry/menu/armchair-2.png", n, img)
+	}
+	if n := str(get("/v4/home/sublist/shop/10.1.0/iPhone.nhn?parentIconId=", "en-US")[0]["name"]); n != "Interior Shop" {
+		t.Errorf("English shop row 0 = %q", n)
+	}
+	games := get("/v4/home/sublist/game/iPhone", "ja-JP")
+	if n, img := str(games[1]["name"]), str(games[1]["image"]); n != "ルームパーティー" || img != "cherry/menu/confetti.png" {
+		t.Errorf("ja game row 1 = %q %q", n, img)
+	}
+	if img := str(games[0]["image"]); img != "cherry/menu/map-2.png" {
+		t.Errorf("Square picture = %q", img)
+	}
+}

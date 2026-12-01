@@ -195,8 +195,9 @@ func TestItemsSome(t *testing.T) {
 	for _, path := range paths {
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`["CUTO00164","RUCH00001","bad","CUHA-0000"]`+"\x00"))
 		rec := serveRequest(t, req)
-		const want = `{"result":[{"cd":"CUTO00164","isRare":false,"names":{"en":"Top 00164","ja":"Top 00164"}},` +
-			`{"cd":"RUCH00001","isRare":false,"names":{"en":"Chair 00001","ja":"Chair 00001"}}]}`
+		// No Accept-Language: en is English; ja is the Japanese placeholder (economy/itemlabels.go).
+		const want = `{"result":[{"cd":"CUTO00164","isRare":false,"names":{"en":"Top 00164","ja":"トップス 00164"}},` +
+			`{"cd":"RUCH00001","isRare":false,"names":{"en":"Chair 00001","ja":"椅子 00001"}}]}`
 		if rec.Code != http.StatusOK || rec.Body.String() != want {
 			t.Fatalf("POST %s: status = %d, body = %q", path, rec.Code, rec.Body.String())
 		}

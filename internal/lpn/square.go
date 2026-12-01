@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"cherry/internal/economy"
+	"cherry/internal/i18n"
 	"cherry/internal/store"
 )
 
@@ -108,19 +109,19 @@ func squareRoomEnter(npcs []byte, number, theme uint64, mapFile string) []byte {
 // ThemeVisibled, UserCount, ThemeListName and ThemeCountryCodeList "ALL", and IconPath (field 7, the list picture: a
 // files/-relative path the client loads only when the file exists, square-thumbs-spec 2026-11-16). The invite picker
 // lists only friends whose country is in the theme's country list, and "ALL" matches every one (AddFriendCellDatas
-// 0x1cd4230; boss-mp-addendum 6).
-func squareThemeInfo(sq Square, count uint64) []byte {
+// 0x1cd4230; boss-mp-addendum 6). The names are in the account's game language (i18n).
+func squareThemeInfo(sq Square, count uint64, lang string) []byte {
 	theme := pbVar(nil, 1, sq.Theme)
 	theme = pbVar(theme, 2, 1)               // CodeSquredEnabled: shows BTN_SECRET key icon next to GO in NaWorldEnterThemeCell
 	theme = pbLen(theme, 7, []byte(sq.Icon)) // IconPath: the list picture (files/-relative; "" = the client default)
 	theme = pbVar(theme, 8, sq.Index)
-	theme = pbLen(theme, 9, []byte(sq.Name))
+	theme = pbLen(theme, 9, []byte(i18n.Text(lang, sq.Name)))
 	theme = pbLen(theme, 10, nil)
 	theme = pbVar(theme, 11, 1)
 	theme = pbVar(theme, 12, sq.Theme)
 	theme = pbVar(theme, 14, 1)
 	theme = pbVar(theme, 16, count)
-	theme = pbLen(theme, 17, []byte(sq.ListName))
+	theme = pbLen(theme, 17, []byte(i18n.Text(lang, sq.ListName)))
 	return pbLen(theme, 19, []byte("ALL"))
 }
 
@@ -1047,7 +1048,7 @@ func (s *squareSession) handleData(frame []byte) error {
 	case 1: // cr_themelist_req -> rc_themelist_res: every visible Square with its user count
 		var body []byte
 		for _, sq := range squaresFile.Get().listed() {
-			body = pbLen(body, 1, squareThemeInfo(sq, s.rooms.population(sq.Theme)))
+			body = pbLen(body, 1, squareThemeInfo(sq, s.rooms.population(sq.Theme), i18n.AccountLang(strconv.FormatUint(s.aid, 10))))
 		}
 		body = pbVar(body, 3, 0) // result=0 [I]
 		s.logger.Printf("SQUARE themelist squares=%d", len(squaresFile.Get().listed()))

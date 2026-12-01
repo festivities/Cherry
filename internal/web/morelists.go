@@ -26,8 +26,11 @@ const timemagicCountBody = `{"result":{"magicPowderCount":0,"stampCount":0}}`
 // moreEventBody has no event rows. An event row would open a WebView on the NAVER event host, which is sunk here.
 const moreEventBody = `{"result":[]}`
 
-// roomPartyGameName is the More Games name of lp_rmchat. No home menu row carries that label.
-const roomPartyGameName = "Room Party"
+// roomPartyGameNames are the More Games name of lp_rmchat by game language (menuLangs keys, "" English). No home menu row
+// carries that label; its picture is the Room Party invite row's.
+var roomPartyGameNames = map[string]string{"": "Room Party", "zh-Hant": "房間派對", "ja": "ルームパーティー", "ko": "룸 파티", "th": "รูมปาร์ตี้"}
+
+const roomPartyInviteLink = "goSomewhere(roompartyInvite)"
 
 // moreShopLinks are the shops More Shop opens. Each is also a home menu row, entered with an empty link and extra
 // as the home rows enter it. These five are the shops verified working in the lab.
@@ -40,7 +43,7 @@ var moreShopLinks = []string{
 }
 
 // moreGame is one More Games row. id is a JSON string: the client hashes it and sends it back as the playhome/games
-// link. fileSize is a JSON number. Pictures and descriptions stay empty.
+// link. fileSize is a JSON number. Descriptions stay empty.
 type moreGame struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
@@ -67,12 +70,18 @@ type moreShop struct {
 	Desc           string `json:"desc"`
 }
 
-// moreGameRows lists the games Cherry serves. Square takes its label from the home menu; the game id is the link.
-func moreGameRows() []moreGame {
-	labels := menuFile.Get().Labels
+// moreGameRows lists the games Cherry serves in lang. Square takes its label and picture from the home menu; the game id
+// is the link.
+func moreGameRows(lang string) []moreGame {
+	sqName, sqImage := menuRow("goSomewhere(square)", lang)
+	rpName, ok := roomPartyGameNames[lang]
+	if !ok {
+		rpName = roomPartyGameNames[""]
+	}
+	_, rpImage := menuRow(roomPartyInviteLink, lang)
 	return []moreGame{
-		{ID: "lp_sq", Name: labels["goSomewhere(square)"], GameType: "gamelink"},
-		{ID: "lp_rmchat", Name: roomPartyGameName, GameType: "gamelink"},
+		{ID: "lp_sq", Name: sqName, Image: sqImage, GameType: "gamelink"},
+		{ID: "lp_rmchat", Name: rpName, Image: rpImage, GameType: "gamelink"},
 	}
 }
 
@@ -84,19 +93,21 @@ func handleMoreGameList(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteObj(w, struct {
 		Result []moreGame `json:"result"`
-	}{moreGameRows()})
+	}{moreGameRows(clientLang(r.Header.Get("Accept-Language")))})
 }
 
-// handleMoreShopList serves GET /v4/home/sublist/shop/10.1.0.0/Android.nhn?parentIconId= with the labels of the home rows.
+// handleMoreShopList serves GET /v4/home/sublist/shop/10.1.0.0/Android.nhn?parentIconId= with the labels (in the game
+// language) and pictures of the home rows.
 func handleMoreShopList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		httpx.ServeNotFound(w)
 		return
 	}
-	labels := menuFile.Get().Labels
+	lang := clientLang(r.Header.Get("Accept-Language"))
 	rows := make([]moreShop, len(moreShopLinks))
 	for i, link := range moreShopLinks {
-		rows[i] = moreShop{ID: i + 1, Name: labels[link], LinkType: link}
+		name, image := menuRow(link, lang)
+		rows[i] = moreShop{ID: i + 1, Name: name, Image: image, LinkType: link}
 	}
 	httpx.WriteObj(w, struct {
 		Result []moreShop `json:"result"`

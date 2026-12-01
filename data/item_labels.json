@@ -1,0 +1,288 @@
+{
+ "origin": "cherry",
+ "note": "Cherry-made: translations of the category words of Cherry's placeholder item names (FallbackItemName: '<category> <code tail>', for items with no original name). Keyed by the English word as prices.json and the Garden decor specs spell it; a word missing here stays English. 2026-12-01.",
+ "labels": {
+  "Hair": {
+   "zh-Hant": "髮型",
+   "ja": "ヘア",
+   "ko": "헤어",
+   "th": "ทรงผม"
+  },
+  "Outfit": {
+   "zh-Hant": "套裝",
+   "ja": "ワンピース",
+   "ko": "원피스",
+   "th": "ชุด"
+  },
+  "Top": {
+   "zh-Hant": "上衣",
+   "ja": "トップス",
+   "ko": "상의",
+   "th": "เสื้อ"
+  },
+  "Bottoms": {
+   "zh-Hant": "下身",
+   "ja": "ボトムス",
+   "ko": "하의",
+   "th": "กางเกง"
+  },
+  "Shoes": {
+   "zh-Hant": "鞋子",
+   "ja": "シューズ",
+   "ko": "신발",
+   "th": "รองเท้า"
+  },
+  "Accessory": {
+   "zh-Hant": "配件",
+   "ja": "アクセサリー",
+   "ko": "액세서리",
+   "th": "เครื่องประดับ"
+  },
+  "Face": {
+   "zh-Hant": "臉型",
+   "ja": "顔",
+   "ko": "얼굴",
+   "th": "ใบหน้า"
+  },
+  "Eyebrows": {
+   "zh-Hant": "眉毛",
+   "ja": "眉",
+   "ko": "눈썹",
+   "th": "คิ้ว"
+  },
+  "Eyes": {
+   "zh-Hant": "眼睛",
+   "ja": "目",
+   "ko": "눈",
+   "th": "ตา"
+  },
+  "Nose": {
+   "zh-Hant": "鼻子",
+   "ja": "鼻",
+   "ko": "코",
+   "th": "จมูก"
+  },
+  "Mouth": {
+   "zh-Hant": "嘴巴",
+   "ja": "口",
+   "ko": "입",
+   "th": "ปาก"
+  },
+  "Wallpaper": {
+   "zh-Hant": "壁紙",
+   "ja": "壁紙",
+   "ko": "벽지",
+   "th": "วอลเปเปอร์"
+  },
+  "Flooring": {
+   "zh-Hant": "地板",
+   "ja": "床材",
+   "ko": "바닥재",
+   "th": "พื้น"
+  },
+  "Table": {
+   "zh-Hant": "桌子",
+   "ja": "テーブル",
+   "ko": "테이블",
+   "th": "โต๊ะ"
+  },
+  "Chair": {
+   "zh-Hant": "椅子",
+   "ja": "椅子",
+   "ko": "의자",
+   "th": "เก้าอี้"
+  },
+  "Dresser": {
+   "zh-Hant": "衣櫃",
+   "ja": "タンス",
+   "ko": "서랍장",
+   "th": "ตู้"
+  },
+  "Bed": {
+   "zh-Hant": "床",
+   "ja": "ベッド",
+   "ko": "침대",
+   "th": "เตียง"
+  },
+  "Kitchen Item": {
+   "zh-Hant": "廚房用品",
+   "ja": "キッチン用品",
+   "ko": "주방용품",
+   "th": "ของใช้ในครัว"
+  },
+  "Bath Item": {
+   "zh-Hant": "浴室用品",
+   "ja": "バス用品",
+   "ko": "욕실용품",
+   "th": "ของใช้ในห้องน้ำ"
+  },
+  "Electronics": {
+   "zh-Hant": "電器",
+   "ja": "家電",
+   "ko": "가전",
+   "th": "เครื่องใช้ไฟฟ้า"
+  },
+  "Plant": {
+   "zh-Hant": "植物",
+   "ja": "植物",
+   "ko": "식물",
+   "th": "ต้นไม้"
+  },
+  "Food": {
+   "zh-Hant": "食物",
+   "ja": "フード",
+   "ko": "음식",
+   "th": "อาหาร"
+  },
+  "Album": {
+   "zh-Hant": "相簿",
+   "ja": "アルバム",
+   "ko": "앨범",
+   "th": "อัลบั้ม"
+  },
+  "Window": {
+   "zh-Hant": "窗戶",
+   "ja": "窓",
+   "ko": "창문",
+   "th": "หน้าต่าง"
+  },
+  "Door": {
+   "zh-Hant": "門",
+   "ja": "ドア",
+   "ko": "문",
+   "th": "ประตู"
+  },
+  "Wall Decor": {
+   "zh-Hant": "牆面裝飾",
+   "ja": "壁飾り",
+   "ko": "벽 장식",
+   "th": "ของตกแต่งผนัง"
+  },
+  "Floor Decor": {
+   "zh-Hant": "地面裝飾",
+   "ja": "床飾り",
+   "ko": "바닥 장식",
+   "th": "ของตกแต่งพื้น"
+  },
+  "Room Item": {
+   "zh-Hant": "家具",
+   "ja": "家具",
+   "ko": "가구",
+   "th": "เฟอร์นิเจอร์"
+  },
+  "Pet": {
+   "zh-Hant": "寵物",
+   "ja": "ペット",
+   "ko": "펫",
+   "th": "สัตว์เลี้ยง"
+  },
+  "Item": {
+   "zh-Hant": "道具",
+   "ja": "アイテム",
+   "ko": "아이템",
+   "th": "ไอเทม"
+  },
+  "Circle Sign": {
+   "zh-Hant": "社團招牌",
+   "ja": "サークル看板",
+   "ko": "서클 간판",
+   "th": "ป้ายเซอร์เคิล"
+  },
+  "Event Balloons": {
+   "zh-Hant": "活動氣球",
+   "ja": "イベント風船",
+   "ko": "이벤트 풍선",
+   "th": "ลูกโป่งอีเวนต์"
+  },
+  "Footprint Pad": {
+   "zh-Hant": "足跡墊",
+   "ja": "足あとマット",
+   "ko": "발자국 매트",
+   "th": "แผ่นรอยเท้า"
+  },
+  "Garden Bell": {
+   "zh-Hant": "庭園鈴鐺",
+   "ja": "ガーデンベル",
+   "ko": "가든 벨",
+   "th": "กระดิ่งสวน"
+  },
+  "Garden Bench": {
+   "zh-Hant": "庭園長椅",
+   "ja": "ガーデンベンチ",
+   "ko": "가든 벤치",
+   "th": "ม้านั่งสวน"
+  },
+  "Garden Crystal": {
+   "zh-Hant": "庭園水晶",
+   "ja": "ガーデンクリスタル",
+   "ko": "가든 크리스탈",
+   "th": "คริสตัลสวน"
+  },
+  "Garden House": {
+   "zh-Hant": "庭園小屋",
+   "ja": "ガーデンハウス",
+   "ko": "가든 하우스",
+   "th": "บ้านในสวน"
+  },
+  "Garden Landscape": {
+   "zh-Hant": "庭園景觀",
+   "ja": "ガーデン景観",
+   "ko": "가든 풍경",
+   "th": "ภูมิทัศน์สวน"
+  },
+  "Garden Mailbox": {
+   "zh-Hant": "庭園信箱",
+   "ja": "ガーデンポスト",
+   "ko": "가든 우편함",
+   "th": "ตู้จดหมายสวน"
+  },
+  "Garden Mood": {
+   "zh-Hant": "庭園氛圍",
+   "ja": "ガーデンムード",
+   "ko": "가든 무드",
+   "th": "บรรยากาศสวน"
+  },
+  "Garden Music": {
+   "zh-Hant": "庭園音樂",
+   "ja": "ガーデンミュージック",
+   "ko": "가든 뮤직",
+   "th": "เพลงสวน"
+  },
+  "Garden Tree": {
+   "zh-Hant": "庭園樹",
+   "ja": "ガーデンツリー",
+   "ko": "가든 나무",
+   "th": "ต้นไม้สวน"
+  },
+  "Garden Weather": {
+   "zh-Hant": "庭園天氣",
+   "ja": "ガーデン天気",
+   "ko": "가든 날씨",
+   "th": "สภาพอากาศสวน"
+  },
+  "Garden Workshop": {
+   "zh-Hant": "庭園工坊",
+   "ja": "ガーデン工房",
+   "ko": "가든 공방",
+   "th": "เวิร์กช็อปสวน"
+  },
+  "Minipet Item": {
+   "zh-Hant": "迷你寵物道具",
+   "ja": "ミニペットアイテム",
+   "ko": "미니펫 아이템",
+   "th": "ไอเทมมินิเพ็ท"
+  },
+  "Warp Hole": {
+   "zh-Hant": "傳送洞",
+   "ja": "ワープホール",
+   "ko": "워프 홀",
+   "th": "หลุมวาร์ป"
+  },
+  "Warp Stone": {
+   "zh-Hant": "傳送石",
+   "ja": "ワープストーン",
+   "ko": "워프 스톤",
+   "th": "หินวาร์ป"
+  }
+ }
+}

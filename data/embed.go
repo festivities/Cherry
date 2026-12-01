@@ -216,3 +216,29 @@ var OfficialJSON []byte
 //
 //go:embed item_names.json
 var ItemNamesJSON []byte
+
+// StringsTWJSON, StringsJAJSON, StringsKOJSON and StringsTHJSON are Cherry's zh-TW, Japanese, Korean and Thai
+// translations of the client string table by stridx (internal/web/strings.go): the rows each language's official APK
+// bootstrap table does not have.
+//
+//go:embed strings_tw.json
+var StringsTWJSON []byte
+
+//go:embed strings_ja.json
+var StringsJAJSON []byte
+
+//go:embed strings_ko.json
+var StringsKOJSON []byte
+
+//go:embed strings_th.json
+var StringsTHJSON []byte
+
+// ItemLabelsJSON translates the category words of Cherry's placeholder item names (economy/itemlabels.go).
+//
+//go:embed item_labels.json
+var ItemLabelsJSON []byte
+
+// TextI18nJSON translates Cherry's own player-facing English (the operator data files) by exact string (web/texti18n.go).
+//
+//go:embed text_i18n.json
+var TextI18nJSON []byte

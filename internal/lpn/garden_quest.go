@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cherry/internal/economy"
+	"cherry/internal/i18n"
 	"cherry/internal/store"
 )
 
@@ -61,7 +62,8 @@ func gardenQuestRow(def economy.QuestDef, rec store.QuestDay, sid string, now ti
 }
 
 // gardenQuestInfo is one QUEST::QuestInfo row.
-func gardenQuestInfo(row economy.EpisodeRow) []byte {
+func gardenQuestInfo(lang string, row economy.EpisodeRow) []byte {
+	row.Name, row.Desc, row.PreReqTitle = i18n.Text(lang, row.Name), i18n.Text(lang, row.Desc), i18n.Text(lang, row.PreReqTitle)
 	icon := row.Icon
 	if icon == "" {
 		icon = "cherry/quest/common_quest_today_quest_icon.png"
@@ -119,14 +121,14 @@ func gardenQuestList(sid string, now time.Time) []byte {
 	rec := economy.QuestProgress(sid, now)
 	body := pbVar(nil, 1, 0) // error_code, required
 	for _, def := range economy.QuestCatalog(now) {
-		body = pbLen(body, 2, gardenQuestInfo(gardenQuestRow(def, rec, sid, now)))
+		body = pbLen(body, 2, gardenQuestInfo(i18n.AccountLang(sid), gardenQuestRow(def, rec, sid, now)))
 	}
 	reqView := economy.RequestList(sid, now)
 	for _, row := range reqView.Rows {
-		body = pbLen(body, 3, gardenQuestInfo(economy.EpisodeRow{QuestRow: row}))
+		body = pbLen(body, 3, gardenQuestInfo(i18n.AccountLang(sid), economy.EpisodeRow{QuestRow: row}))
 	}
 	for _, row := range economy.EpisodeList(sid) {
-		body = pbLen(body, 4, gardenQuestInfo(row))
+		body = pbLen(body, 4, gardenQuestInfo(i18n.AccountLang(sid), row))
 	}
 	resetMillis := uint64(economy.QuestResetMillis(now))
 	body = pbVar(body, 5, uint64(reqView.FreeCallsLeft)) // free_call_count
@@ -183,7 +185,7 @@ func gardenQuestReply(msgid uint16, aid uint64, data []byte, now time.Time, logg
 			return 22, body
 		}
 		body = pbVar(body, 2, 0)
-		body = pbLen(body, 3, gardenQuestInfo(row))
+		body = pbLen(body, 3, gardenQuestInfo(i18n.AccountLang(sid), row))
 		logger.Printf("garden-quest info aid=%d id=%d result=0", aid, id)
 		return 22, body
 	case 17:
@@ -207,7 +209,7 @@ func gardenQuestReply(msgid uint16, aid uint64, data []byte, now time.Time, logg
 		rows, refreshGems, code := economy.PickNPCRequests(sid, refresh, now)
 		var body []byte
 		for _, row := range rows {
-			body = pbLen(body, 1, gardenQuestInfo(economy.EpisodeRow{QuestRow: row}))
+			body = pbLen(body, 1, gardenQuestInfo(i18n.AccountLang(sid), economy.EpisodeRow{QuestRow: row}))
 		}
 		body = pbVar(body, 2, gardenQuestCallGem)
 		body = pbVar(body, 3, uint64(refreshGems))
@@ -226,7 +228,7 @@ func gardenQuestReply(msgid uint16, aid uint64, data []byte, now time.Time, logg
 		}
 		reqView := economy.RequestList(sid, now)
 		body = pbVar(body, 2, 0)
-		body = pbLen(body, 3, gardenQuestInfo(row))
+		body = pbLen(body, 3, gardenQuestInfo(i18n.AccountLang(sid), row))
 		body = pbVar(body, 4, uint64(reqView.FreeCallsLeft))
 		body = pbVar(body, 5, uint64(reqView.MaxFreeCalls))
 		body = pbVar(body, 6, gardenQuestCallGem)
@@ -338,9 +340,9 @@ func gardenQuestVisit(viewer, owner uint64) {
 
 // gardenQuestPush shows one completion notice (hc_quest_complete_push 50) on the viewer's
 // Garden connection. Send it only after relay-start; the client lists quests itself.
-func gardenQuestPush(conn *lockedConn, frame []byte, def economy.QuestDef, logger *log.Logger) error {
+func gardenQuestPush(conn *lockedConn, frame []byte, def economy.QuestDef, lang string, logger *log.Logger) error {
 	notice := pbVar(nil, 1, uint64(def.ID))
-	notice = pbLen(notice, 2, []byte(def.Name+" complete: +"+strconv.FormatInt(def.Gems, 10)+" Gems"))
+	notice = pbLen(notice, 2, []byte(i18n.QuestCompleteNotice(lang, def.Name, def.Gems)))
 	_, err := conn.Write(squareFrame(frame[1], frame[2:10], 50, notice))
 	logger.Printf("garden-quest push id=%d msgid=50", def.ID)
 	return err
@@ -350,12 +352,12 @@ func gardenQuestPush(conn *lockedConn, frame []byte, def economy.QuestDef, logge
 // hc_quest_call_npc_res (28, ErrorCode 0): its handler calls NaMoneySpotManager::SyncMoneyInfo,
 // which refetches coin/balance so the credited Gems reach the client without a scene change
 // (quest-gaps.txt Q1; it only closes the NPC-call popup if one is open).
-func gardenQuestNotify(conn *lockedConn, frame []byte, defs []economy.QuestDef, moneySync bool, logger *log.Logger) error {
+func gardenQuestNotify(conn *lockedConn, frame []byte, aid uint64, defs []economy.QuestDef, moneySync bool, logger *log.Logger) error {
 	if len(defs) == 0 && !moneySync {
 		return nil
 	}
 	for _, def := range defs {
-		if err := gardenQuestPush(conn, frame, def, logger); err != nil {
+		if err := gardenQuestPush(conn, frame, def, i18n.AccountLang(strconv.FormatUint(aid, 10)), logger); err != nil {
 			return err
 		}
 	}
