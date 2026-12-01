@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"cherry/internal/httpx"
 	"cherry/internal/testutil"
@@ -156,4 +157,38 @@ func mustFile(t *testing.T, n string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// The 2018 DailyBonus cache (the only skin some buckets have) is indented and prefixes its images with "1540_".
+func TestAttendancePlist2018Layout(t *testing.T) {
+	node := func(file, tag string) string {
+		return "<dict>\n    <key>filepath</key>\n    <string>UIResource/UIImage/" + file + "</string>\n" +
+			"    <key>nameTag</key>\n    <string>" + tag + "</string>\n</dict>\n"
+	}
+	plist := `<?xml version="1.0" encoding="UTF-8" ?>` + "\n" + node("1540_dailybonus_bg.png", "IMG_BG") +
+		node("1540_star5_off.png", "IMG_DAY01_OFF") + node("1540_check_type_2.png", "IMG_DAY01_ON") +
+		node("1540_gem500_off.png", "IMG_DAY08_OFF") + node("1505_common_deco_black1px.png", "IMG_LINE")
+	old := attendanceSkin
+	attendanceSkin = fstest.MapFS{"DailybonusMainPopupNew.plist": {Data: []byte(plist)}}
+	defer func() { attendanceSkin = old }()
+	b, err := attendPlist()
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := map[string]bool{}
+	for _, n := range attendNames() {
+		served[n] = true
+	}
+	refs := regexp.MustCompile(`UIResource/UIImage/([^<]+\.png)`).FindAllStringSubmatch(string(b), -1)
+	if len(refs) != 5 {
+		t.Fatalf("%d references in %s", len(refs), b)
+	}
+	for _, m := range refs {
+		if !served[m[1]] {
+			t.Errorf("plist references unserved %s", m[1])
+		}
+	}
+	if !strings.Contains(string(b), "UIResource/UIImage/"+attendTileName(1)) {
+		t.Errorf("day 1 not repointed: %s", b)
+	}
 }
