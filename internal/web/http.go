@@ -584,6 +584,7 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/v4/profile/image", handleProfilePhotoSave)
 	mux.HandleFunc("/v4/profile/", handleProfile)
 	mux.HandleFunc("/v4/avatar/{aid}/profile", handleAvatarProfileSave)
+	mux.HandleFunc("GET /v4/avatar/{aid}/lang/", handleAvatarLang)
 	mux.HandleFunc("/v4/avatar/", handleAvatarInfo)
 	mux.HandleFunc("/v4/banned/keyword", handleBannedKeyword)
 	mux.HandleFunc("/v4/rcmdpost/list", handleRecommendPostList)
