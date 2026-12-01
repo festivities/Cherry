@@ -144,5 +144,5 @@ func gardenFootprintHandle(conn *lockedConn, frame []byte, viewer, owner uint64,
 	viewerAid := strconv.FormatUint(viewer, 10)
 	PushFootprintNoti(strconv.FormatUint(owner, 10), viewerAid, accountDisplayName(viewerAid))
 	MarkQuest(viewer, "footprint")
-	return gardenQuestNotify(conn, frame, takeQuestNotices(viewer), takeMoneySync(viewer), logger)
+	return gardenQuestNotify(conn, frame, viewer, takeQuestNotices(viewer), takeMoneySync(viewer), logger)
 }

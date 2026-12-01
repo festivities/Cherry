@@ -1,6 +1,7 @@
 package lpn
 
 import (
+	"cherry/internal/economy"
 	"strings"
 	"testing"
 
@@ -69,7 +70,7 @@ func TestSquaresDefaultList(t *testing.T) {
 		}
 	}
 	// IconPath (field 7) carries the list picture; Runway Square has none and keeps the client default.
-	if info := squareThemeInfo(list[0], 0); !strings.Contains(string(info), "animation/world_icon/square_thum_city.png") {
+	if info := squareThemeInfo(list[0], 0, ""); !strings.Contains(string(info), "animation/world_icon/square_thum_city.png") {
 		t.Fatalf("LINE City theme_info lacks its icon: %q", info)
 	}
 	if list[2].Icon != "" {
@@ -207,5 +208,23 @@ func TestSquareRoomKeepsItsMap(t *testing.T) {
 	// "" (the boss lobby's pick) matches every room.
 	if n, _ := rs.pick(3, 4, 1, 20, Square{}); n != 1 {
 		t.Fatalf("unfiltered pick of room 1 = %d", n)
+	}
+}
+
+// The Square list and quest rows carry the account's game language (i18n); English stays.
+func TestSquareAndQuestTextLanguage(t *testing.T) {
+	sq := Square{Theme: 4, Index: 3, Name: "Runway Square", ListName: "Runway Square"}
+	if info := string(squareThemeInfo(sq, 0, "zh-Hant")); !strings.Contains(info, "伸展台廣場") || strings.Contains(info, "Runway Square") {
+		t.Errorf("zh-Hant theme info lacks the translated name: %q", info)
+	}
+	if info := string(squareThemeInfo(sq, 0, "")); !strings.Contains(info, "Runway Square") {
+		t.Errorf("English theme info: %q", info)
+	}
+	row := economy.EpisodeRow{QuestRow: economy.QuestRow{ID: 9001, Name: "Visit your Garden", Desc: "Enter your own Garden today."}}
+	if info := string(gardenQuestInfo("zh-Hant", row)); !strings.Contains(info, "拜訪你的庭園") || !strings.Contains(info, "今天進入自己的庭園。") {
+		t.Errorf("zh-Hant quest info: %q", info)
+	}
+	if info := string(gardenQuestInfo("", row)); !strings.Contains(info, "Visit your Garden") {
+		t.Errorf("English quest info: %q", info)
 	}
 }

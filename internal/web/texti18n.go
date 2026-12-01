@@ -8,44 +8,25 @@ import (
 
 	"cherry/data"
 	"cherry/internal/httpx"
-	"cherry/internal/opdata"
+	"cherry/internal/i18n"
 )
 
 // Cherry's own player-facing English in the game language. The operator data files (quests, gacha, Model
-// House, pets, Daily Bonus and others) hold English text; data/text_i18n.json translates it by the exact English string.
+// House, pets, Daily Bonus and others) hold English text; data/text_i18n.json (package i18n) translates it by the exact
+// English string.
 // Every JSON reply passes through httpx.Translate, which swaps each whole JSON string value that equals an English entry
 // for its translation in the request's language. Replies are compact JSON (WriteJSON/WriteObj), so a value is the quoted
 // string followed by , } or ]; a partial match, an object key, a number or text that is not in the file stays as it was.
 
-type textI18nFile struct {
-	Origin string                       `json:"origin"`
-	Note   string                       `json:"note"`
-	Text   map[string]map[string]string `json:"text"` // English -> language (menuLangs key) -> text
-}
-
-// loadTextI18n parses the file and returns one replacer per language.
+// loadTextI18n parses a text_i18n.json document and returns one replacer per language.
 func loadTextI18n(raw []byte) (map[string]*strings.Replacer, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	var f textI18nFile
-	if err := dec.Decode(&f); err != nil {
-		return nil, err
-	}
-	if err := (opdata.Provenance{Origin: f.Origin, Note: f.Note}).CheckOrigin(opdata.OriginCherry); err != nil {
+	dict, err := i18n.Parse(raw)
+	if err != nil {
 		return nil, err
 	}
 	pairs := map[string][]string{}
-	for en, tr := range f.Text {
-		if strings.TrimSpace(en) == "" {
-			return nil, fmt.Errorf("text_i18n.json: an empty English entry")
-		}
+	for en, tr := range dict {
 		for lang, t := range tr {
-			if !contains(menuLangs, lang) {
-				return nil, fmt.Errorf("text_i18n.json: %q: language %q", en, lang)
-			}
-			if t == "" {
-				continue
-			}
 			for _, from := range jsonStringForms(en) {
 				to := jsonString(t, from == jsonString(en, true)) // the same escaping style as the English it replaces
 				// A value is followed by , } or ] in a compact reply; a key by ":", so keys never match.
@@ -78,15 +59,6 @@ func jsonStringForms(s string) []string {
 		return []string{a}
 	}
 	return []string{a, b}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // installTextI18n sets httpx.Translate from data/text_i18n.json (LoadOperatorData).
