@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,7 +44,7 @@ import (
 // an amount changes scheduleId and every client re-downloads once.
 
 // attendSkinRev: bump when the generated art changes without the cycle changing.
-const attendSkinRev = "2" // 2: "DAY n" header on every tile
+const attendSkinRev = "3" // 2: "DAY n" header on every tile; 3: the 2018 plist repointed
 
 // NormalScheduleID (season.go) is the normal skin version (3 digits, see above), derived from the reward table.
 
@@ -96,11 +97,17 @@ func attendPlist() ([]byte, error) { return skinPlist(normalSchedule()) }
 // skinPlist rewrites the stock plist: each IMG_DAYnn_OFF filepath becomes the Cherry tile
 // for that day, or the 1px transparent image for cells beyond the cycle (they are hidden).
 // In the plist XML a node's "filepath" key precedes its "nameTag".
+var plistKeyGap = regexp.MustCompile(`</key>\s+<string>`)
+
 func skinPlist(s calSchedule) ([]byte, error) {
 	raw, err := fs.ReadFile(attendanceSkin, "DailybonusMainPopupNew.plist")
 	if err != nil {
 		return nil, err
 	}
+	// The 2018 skin's plist is indented and names its images with the skin's "1540_" prefix, which the stored files
+	// do not carry.
+	raw = plistKeyGap.ReplaceAll(raw, []byte("</key><string>"))
+	raw = bytes.ReplaceAll(raw, []byte(attendUIPrefix+"1540_"), []byte(attendUIPrefix))
 	const marker = "<key>filepath</key><string>"
 	parts := strings.Split(string(raw), marker)
 	for i := 1; i < len(parts); i++ {
