@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"net"
@@ -231,6 +232,56 @@ func redirect(w http.ResponseWriter, loc string) {
 	w.WriteHeader(http.StatusFound)
 }
 
+// wantsReturnPage reports whether callback should answer with a 200 HTML handoff page (meta-refresh plus
+// tappable button) instead of a bare 302. Targeted to Android WebView / non-Custom-Tab browsers (e.g.
+// LineageOS Jelly, XBrowser, Samsung Internet, Firefox) that either block non-gesture custom-scheme 302s
+// or leave the browser tab hanging in the foreground after handing off raspberry://auth. Chrome Custom Tabs
+// and iOS Safari (ASWebAuthenticationSession) keep the instant 302.
+func wantsReturnPage(r *http.Request, ret string) bool {
+	if ret != "raspberry://auth" {
+		return false
+	}
+	ua := strings.ToLower(r.Header.Get("User-Agent"))
+	if strings.Contains(ua, "iphone") || strings.Contains(ua, "ipad") || strings.Contains(ua, "ipod") {
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("X-Requested-With")) != "" {
+		return true
+	}
+	return strings.Contains(ua, "samsungbrowser/") || strings.Contains(ua, "firefox/")
+}
+
+// returnToApp sends the browser back to the app at target: a bare 302 for Chrome Custom Tabs, iOS Safari,
+// and loopback returns, or a 200 HTML handoff page with no script for Android WebView / non-Custom-Tab browsers.
+func returnToApp(w http.ResponseWriter, r *http.Request, ret, target string, isError bool) {
+	if !wantsReturnPage(r, ret) {
+		redirect(w, target)
+		return
+	}
+	esc := html.EscapeString(target)
+	heading := "Sign-in complete"
+	note := "If LINE PLAY did not open automatically, tap the button above or switch back to the app."
+	if isError {
+		heading = "Return to LINE PLAY"
+		note = "Tap the button above or switch back to LINE PLAY."
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w,
+		"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"+
+			"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"+
+			"<meta http-equiv=\"refresh\" content=\"0;url="+esc+"\">"+
+			"<title>Return to LINE PLAY</title>"+
+			"<style>body{font-family:system-ui,-apple-system,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f7f7fa;color:#222;padding:24px;box-sizing:border-box}"+
+			".card{max-width:360px;width:100%;background:#fff;border-radius:16px;padding:28px 24px;text-align:center;box-shadow:0 4px 20px rgba(0,0,0,.08)}"+
+			"h1{font-size:20px;margin:0 0 16px}a.btn{display:inline-block;padding:14px 24px;background:#5865f2;color:#fff;text-decoration:none;border-radius:10px;font-weight:600;font-size:16px}"+
+			"p{font-size:14px;color:#555;margin:16px 0 0;line-height:1.45}</style></head>"+
+			"<body><div class=\"card\"><h1>"+heading+"</h1>"+
+			"<a class=\"btn\" href=\""+esc+"\">Return to LINE PLAY</a>"+
+			"<p>"+note+"</p></div></body></html>")
+}
+
 // clientIP is the connection's address. Forwarded headers are not trusted: nothing sits in front of the game port.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -375,38 +426,38 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.Now()
 	if now.Sub(a.created) > attemptTTL {
-		s.fail(w, a, codeExpired)
+		s.fail(w, r, a, codeExpired)
 		return
 	}
 	if q.Has("error") {
-		s.fail(w, a, codeDenied) // the user refused Discord's consent screen
+		s.fail(w, r, a, codeDenied) // the user refused Discord's consent screen
 		return
 	}
 	identity, failure := s.identify(q.Get("code"))
 	if failure != "" {
-		s.fail(w, a, failure)
+		s.fail(w, r, a, failure)
 		return
 	}
 	if store.IdentityBanned(identity) { // a banned identity gets no ticket, whatever its sign-up state
-		s.fail(w, a, codeBanned)
+		s.fail(w, r, a, codeBanned)
 		return
 	}
 	if !s.mayCreate(identity) && !store.IdentityExists(identity) { // refused here, before any ticket exists; exchange checks again
 		s.logger.Printf("cherry: auth sign-up refused identity=%s at=callback", MaskIdentity(identity))
-		redirect(w, a.ret+"?error="+codeDenied+"&state="+url.QueryEscape(a.state))
+		returnToApp(w, r, a.ret, a.ret+"?error="+codeDenied+"&state="+url.QueryEscape(a.state), true)
 		return
 	}
 	s.mu.Lock()
 	s.purgeLocked(now)
 	if len(s.tickets) >= maxTickets {
 		s.mu.Unlock()
-		s.fail(w, a, codeServer)
+		s.fail(w, r, a, codeServer)
 		return
 	}
 	tok := randomToken(32)
 	s.tickets[tok] = &ticket{identity: identity, challenge: a.challenge, created: now}
 	s.mu.Unlock()
-	redirect(w, a.ret+"?ticket="+url.QueryEscape(tok)+"&state="+url.QueryEscape(a.state))
+	returnToApp(w, r, a.ret, a.ret+"?ticket="+url.QueryEscape(tok)+"&state="+url.QueryEscape(a.state), false)
 }
 
 // mayCreate reports whether identity may make its first account under auth.signup. It depends on the identity and the
@@ -432,9 +483,9 @@ func MaskIdentity(identity string) string {
 }
 
 // fail sends a sign-in error to the app. Only the code travels; the log names the code too.
-func (s *Service) fail(w http.ResponseWriter, a *attempt, code string) {
+func (s *Service) fail(w http.ResponseWriter, r *http.Request, a *attempt, code string) {
 	s.logger.Printf("cherry: auth sign-in failed reason=%s", code)
-	redirect(w, a.ret+"?error="+code+"&state="+url.QueryEscape(a.state))
+	returnToApp(w, r, a.ret, a.ret+"?error="+code+"&state="+url.QueryEscape(a.state), true)
 }
 
 // identify turns the callback's code into the provider identity, or the error code to return.

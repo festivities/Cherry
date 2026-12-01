@@ -721,3 +721,84 @@ func TestAccountFileRoundTripKeepsIdentity(t *testing.T) {
 		t.Fatalf("reloaded identity = %+v", acc)
 	}
 }
+
+// TestCallbackReturnPageTargeted: Android WebView / Samsung Internet / Firefox browsers get a 200 HTML handoff
+// page (meta-refresh + tappable button, no script, no-store) for raspberry://auth, while Chrome Custom Tabs,
+// iOS Safari, and loopback returns keep the bare 302.
+func TestCallbackReturnPageTargeted(t *testing.T) {
+	env := newEnv(t, devConfig())
+
+	startAndCallback := func(ret, ua, xrw string, deny bool) *httptest.ResponseRecorder {
+		st := env.get(startTarget(url.Values{"return": {ret}, "as": {"ivy"}}), testIP)
+		if st.Code != http.StatusFound {
+			t.Fatalf("start(%s) = %d", ret, st.Code)
+		}
+		cbURL := st.Header().Get("Location")
+		if deny {
+			u, _ := url.Parse(cbURL)
+			cbURL = "/auth/v1/discord/callback?error=access_denied&state=" + url.QueryEscape(u.Query().Get("state"))
+		}
+		req := httptest.NewRequest(http.MethodGet, cbURL, nil)
+		req.RemoteAddr = testIP + ":40000"
+		if ua != "" {
+			req.Header.Set("User-Agent", ua)
+		}
+		if xrw != "" {
+			req.Header.Set("X-Requested-With", xrw)
+		}
+		rec := httptest.NewRecorder()
+		env.mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Targeted Android browsers get 200 HTML handoff page for raspberry://auth.
+	for name, tc := range map[string]struct{ ua, xrw string }{
+		"lineageos jelly":  {"Mozilla/5.0 (Linux; Android 13; Pixel) AppleWebKit/537.36 Chrome/111.0.0.0 Safari/537.36", "org.lineageos.jelly"},
+		"xbrowser":         {"Mozilla/5.0 (Linux; Android 12; SM-S906U) AppleWebKit/537.36 Chrome/128.0.0.0 Mobile Safari/537.36", "com.mmbox.xbrowser"},
+		"samsung internet": {"Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 SamsungBrowser/31.0 Chrome/130.0.0.0 Mobile Safari/537.36", ""},
+		"firefox":          {"Mozilla/5.0 (Android 14; Mobile; rv:132.0) Gecko/132.0 Firefox/132.0", ""},
+	} {
+		rec := startAndCallback("raspberry://auth", tc.ua, tc.xrw, false)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200", name, rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `http-equiv="refresh" content="0;url=raspberry://auth?ticket=`) ||
+			!strings.Contains(body, `class="btn" href="raspberry://auth?ticket=`) ||
+			!strings.Contains(body, "Return to LINE PLAY</a>") ||
+			!strings.Contains(body, "&amp;state="+testState) {
+			t.Fatalf("%s: unexpected handoff body: %s", name, body)
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Referrer-Policy") != "no-referrer" ||
+			!strings.Contains(rec.Header().Get("Content-Security-Policy"), "default-src 'none'") {
+			t.Fatalf("%s: bad headers: %v", name, rec.Header())
+		}
+		// Extract the ticket from the HTML href and verify exchange succeeds.
+		const prefix = `href="raspberry://auth?ticket=`
+		i := strings.Index(body, prefix)
+		rest := body[i+len(prefix):]
+		tok := rest[:strings.Index(rest, "&amp;")]
+		if ex := env.exchange(tok, testVerifier, testIP); ex.Code != http.StatusOK {
+			t.Fatalf("%s: exchange(%q) = %d %s", name, tok, ex.Code, ex.Body.String())
+		}
+	}
+
+	// Denied consent on Jelly also renders the 200 handoff page with error=denied.
+	denied := startAndCallback("raspberry://auth", "Mozilla/5.0 (Linux; Android 13) Chrome/111.0 Safari/537.36", "org.lineageos.jelly", true)
+	if denied.Code != http.StatusOK || !strings.Contains(denied.Body.String(), `href="raspberry://auth?error=denied&amp;state=`+testState+`"`) {
+		t.Fatalf("denied jelly = %d %s", denied.Code, denied.Body.String())
+	}
+
+	// Chrome Custom Tabs, iOS Safari (even if X-Requested-With were set), and loopback returns stay 302.
+	for name, tc := range map[string]struct{ ret, ua, xrw string }{
+		"chrome android": {"raspberry://auth", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/158.0.0.0 Mobile Safari/537.36", ""},
+		"ios safari":     {"raspberry://auth", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1", ""},
+		"ios with xrw":   {"raspberry://auth", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1", "com.example.wv"},
+		"loopback jelly": {"http://127.0.0.1:43210/raspberry/cb", "Mozilla/5.0 (Linux; Android 13) Chrome/111.0 Safari/537.36", "org.lineageos.jelly"},
+	} {
+		rec := startAndCallback(tc.ret, tc.ua, tc.xrw, false)
+		if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), tc.ret+"?ticket=") {
+			t.Fatalf("%s: got %d Location=%q, want 302 to %s", name, rec.Code, rec.Header().Get("Location"), tc.ret)
+		}
+	}
+}
