@@ -120,21 +120,27 @@ func handleAvatarDelete(w http.ResponseWriter, r *http.Request) {
 // In identity mode the account is not removed: it is reset to its identity and ban (store.ResetIdentityLocked), so the same
 // Discord identity signs in again to a fresh avatar, which is a new player (welcome gift, butler hire, boss book).
 // Lock order: accountsMu, then circlesMu, then socialMu.
-func deleteAccount(acc *store.Account) error {
+func deleteAccount(acc *store.Account) error { return removeAccount(acc, false) }
+
+// removeAccount is deleteAccount, or with purge (the guest cleanup, purgeGuest) the same removal without the staff record:
+// nothing is kept in deleted_avatars and the account row itself goes, identity and all. Caller holds no store lock.
+func removeAccount(acc *store.Account, purge bool) error {
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
 
 	if len(store.AccountTokenHashesLocked(acc)) == 0 {
 		return fmt.Errorf("account already gone")
 	}
-	if config.IdentityMode() && acc.Aid == "0" {
+	if config.IdentityMode() && acc.Aid == "0" && !purge {
 		return fmt.Errorf("no avatar to delete") // an identity without an avatar: nothing to remove
 	}
 	aid := acc.Aid
 	// The parts of the record that take the circle and Treasure World locks go before the social lock (the lock order).
 	rec := store.AvatarRecord{Time: time.Now().UTC().Format(time.RFC3339), Account: store.AvatarAccountOf(acc)}
-	if err := store.GatherAvatarHistoryLocked(&rec, aid); err != nil {
-		return err
+	if !purge {
+		if err := store.GatherAvatarHistoryLocked(&rec, aid); err != nil {
+			return err
+		}
 	}
 	store.SocialMu.Lock()
 	defer store.SocialMu.Unlock()
@@ -181,21 +187,26 @@ func deleteAccount(acc *store.Account) error {
 	}
 	rec.Posts, rec.Guestbook, rec.Friendships, rec.Comments, rec.Likes, rec.Replies = posts, book, rels, comments, likes, replies
 	rec.GuestbookRead = store.GuestbookRead[aid]
-	recID, err := store.InsertAvatarRecordLocked(acc, rec)
-	if err != nil {
-		return err
-	}
-	// fail gives back the record of a delete that did not happen (the reset or the social save failed).
-	fail := func(err error) error {
-		if uerr := store.UndoAvatarRecord(recID); uerr != nil {
-			log.Printf("cherry: delete account: the record of avatar %s was not removed: %v", aid, uerr)
+	fail := func(err error) error { return err }
+	var lines []store.LedgerLine
+	if !purge {
+		recID, err := store.InsertAvatarRecordLocked(acc, rec)
+		if err != nil {
+			return err
 		}
-		return err
+		// fail gives back the record of a delete that did not happen (the reset or the social save failed).
+		fail = func(err error) error {
+			if uerr := store.UndoAvatarRecord(recID); uerr != nil {
+				log.Printf("cherry: delete account: the record of avatar %s was not removed: %v", aid, uerr)
+			}
+			return err
+		}
+		lines = []store.LedgerLine{{Time: time.Now().UTC().Format(time.RFC3339), Aid: aid, Reason: "account deleted"}}
 	}
 
-	lines := []store.LedgerLine{{Time: time.Now().UTC().Format(time.RFC3339), Aid: aid, Reason: "account deleted"}}
 	var undo func() error
-	if config.IdentityMode() {
+	var err error
+	if config.IdentityMode() && !purge {
 		undo, err = store.ResetIdentityLocked(acc, lines)
 	} else {
 		undo, err = store.DeleteAccountLocked(acc, lines)
