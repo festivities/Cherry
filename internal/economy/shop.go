@@ -1138,7 +1138,7 @@ func FallbackItemName(code string) string {
 
 // HandleItemsSome serves POST items/dress/some and items/room/some: body ["<itemCode>", ...],
 // reply result[{cd, names{lang: text}, isRare}] (ResItemInfoWithType @0x1b7e48c reads names[ja]
-// for Japanese and names[en] otherwise; isRare marks the item rare).
+// for Japanese and names[en] otherwise; isRare marks the item rare). names[en] is in the requester's language (itemlabels.go).
 func HandleItemsSome(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		httpx.ServeNotFound(w)
@@ -1154,13 +1154,14 @@ func HandleItemsSome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := []map[string]any{}
+	lang := httpx.ClientLang(r.Header.Get("Accept-Language"))
 	for _, code := range codes {
 		if len(code) != 9 || strings.ContainsFunc(code, func(c rune) bool { return c < '0' || c > 'Z' || c > '9' && c < 'A' }) {
 			continue
 		}
-		name := ItemName(code)
 		_, _, grade, _ := ItemPrice(code)
-		rows = append(rows, map[string]any{"cd": code, "names": map[string]string{"en": name, "ja": name}, "isRare": grade != "N"})
+		names := map[string]string{"en": itemNameIn(code, lang), "ja": itemNameIn(code, "ja")}
+		rows = append(rows, map[string]any{"cd": code, "names": names, "isRare": grade != "N"})
 	}
 	body, _ := json.Marshal(map[string]any{"result": rows})
 	httpx.WriteJSON(w, http.StatusOK, string(body))

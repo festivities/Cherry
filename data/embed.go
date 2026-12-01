@@ -232,3 +232,8 @@ var StringsKOJSON []byte
 
 //go:embed strings_th.json
 var StringsTHJSON []byte
+
+// ItemLabelsJSON translates the category words of Cherry's placeholder item names (economy/itemlabels.go).
+//
+//go:embed item_labels.json
+var ItemLabelsJSON []byte

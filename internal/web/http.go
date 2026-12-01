@@ -181,24 +181,8 @@ type Menu struct {
 // menuLangs are the translation keys of menu.json: the game languages other than English (NaLanguage: tw, jp, kr, th).
 var menuLangs = []string{"zh-Hant", "ja", "ko", "th"}
 
-// clientLang is the menuLangs key of a request's Accept-Language ("" for English or anything else). The client sets the
-// header from its game language (NaLanguage::setAcceptLanguage); production saw en, th, ko, zh-Hant and ja.
-func clientLang(acceptLanguage string) string {
-	first, _, _ := strings.Cut(acceptLanguage, ",")
-	first, _, _ = strings.Cut(first, ";")
-	first = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(first), "_", "-"))
-	switch {
-	case strings.HasPrefix(first, "zh-hant"), first == "zh-tw", first == "zh-hk", first == "zh-mo", first == "tw":
-		return "zh-Hant"
-	case first == "ja" || strings.HasPrefix(first, "ja-") || first == "jp":
-		return "ja"
-	case first == "ko" || strings.HasPrefix(first, "ko-") || first == "kr":
-		return "ko"
-	case first == "th" || strings.HasPrefix(first, "th-"):
-		return "th"
-	}
-	return ""
-}
+// clientLang is the menuLangs key of a request's Accept-Language (httpx.ClientLang).
+func clientLang(acceptLanguage string) string { return httpx.ClientLang(acceptLanguage) }
 
 var menuFile = opdata.New("menu.json", data.MenuJSON, checkMenu, nil)
 
