@@ -308,6 +308,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /settings/chat-days/reset", s.action(true, maxBodySmall, s.handleChatDaysReset))
 	mux.HandleFunc("POST /settings/square-room-cap", s.action(true, maxBodySmall, s.handleSquareRoomCap))
 	mux.HandleFunc("POST /settings/square-room-cap/reset", s.action(true, maxBodySmall, s.handleSquareRoomCapReset))
+	mux.HandleFunc("POST /settings/room-party-cap", s.action(true, maxBodySmall, s.handleRoomPartyCap))
+	mux.HandleFunc("POST /settings/room-party-cap/reset", s.action(true, maxBodySmall, s.handleRoomPartyCapReset))
 	mux.HandleFunc("POST /settings/upload-total-cap", s.action(true, maxBodySmall, s.handleUploadTotalCap))
 	mux.HandleFunc("POST /settings/upload-total-cap/reset", s.action(true, maxBodySmall, s.handleUploadTotalCapReset))
 	mux.HandleFunc("POST /settings/upload-quota-bytes", s.action(true, maxBodySmall, s.handleUploadQuotaBytes))

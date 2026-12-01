@@ -87,6 +87,8 @@ var notices = map[string]string{
 	"chat-days-reset":           "The chat log uses the server's configured retention again. The next hourly sweep applies it.",
 	"square-room-cap-saved":     "The room size is saved. New players go to the first room with space from now on; anyone already inside stays where they are.",
 	"square-room-cap-reset":     "Square rooms hold the default number of players again. The next entry uses it.",
+	"room-party-cap-saved":      "The Room Party capacity is saved. New joins use it from now on; anyone already inside stays.",
+	"room-party-cap-reset":      "Room Parties use the default room-size capacities again (5 / 7 / 10 / 20 visitors).",
 	"upload-total-cap-saved":    "The total photo storage cap is saved. New uploads check it from now on; existing pictures are kept.",
 	"upload-total-cap-reset":    "The total photo storage cap uses the server's configured value again.",
 	"upload-quota-bytes-saved":  "The picture storage per player is saved. New uploads check it from now on; existing pictures are kept.",

@@ -21,6 +21,7 @@ const (
 	chatDaysKey              = "retention.chat-days"
 	staffMembersKey          = "staff.members"
 	squareRoomCapKey         = "square.room-cap"
+	roomPartyCapKey          = "roomparty.visitor-cap"
 	uploadMaxTotalBytesKey   = "uploads.max-total-bytes"
 	uploadQuotaBytesKey      = "uploads.quota-bytes"
 	uploadMaxReceiveBytesKey = "uploads.max-receive-bytes"
@@ -43,6 +44,10 @@ const (
 	SquareRoomCapDefault = 20
 	SquareRoomCapMin     = 2
 	SquareRoomCapMax     = 100
+	// RoomPartyCapMin and RoomPartyCapMax bound the owner's Room Party visitor override (excluding the host);
+	// when unset, Room Parties use the stock room-size tiers (5 / 7 / 10 / 20 by tileSize).
+	RoomPartyCapMin = 1
+	RoomPartyCapMax = 100
 
 	// UploadMaxTotalBytesMin and UploadMaxTotalBytesMax bound the global photo storage cap (1 MiB to 100 GiB).
 	UploadMaxTotalBytesMin int64 = 1 << 20
@@ -296,6 +301,104 @@ func ClearSquareRoomCap(actor string) error {
 			return err
 		}
 		return auditTx(tx, actor, "setting", squareRoomCapKey, map[string]any{"old": old, "new": "default"})
+	})
+}
+
+// roomPartyCapOverride reads the panel's Room Party visitor cap; absent or out-of-range counts as unset.
+func roomPartyCapOverride(q Querier) (int, bool, error) {
+	v, err := metaValue(q, roomPartyCapKey)
+	if err != nil || v == "" {
+		return 0, false, err
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < RoomPartyCapMin || n > RoomPartyCapMax {
+		return 0, false, nil
+	}
+	return n, true, nil
+}
+
+// RoomPartyCap returns the maximum non-host visitors a Room Party admits: the panel's override when stored,
+// else fallback (the stock room-size tier 5/7/10/20). Without a database, or on read error, returns fallback.
+func RoomPartyCap(fallback int) int {
+	d := attachedDB()
+	if d == nil {
+		return fallback
+	}
+	var n int
+	var set bool
+	if err := d.View(func(q Querier) error {
+		var err error
+		n, set, err = roomPartyCapOverride(q)
+		return err
+	}); err != nil || !set {
+		return fallback
+	}
+	return n
+}
+
+// RoomPartyCapSetting is the panel's Room Party visitor cap as stored: the count and whether an override is set.
+func RoomPartyCapSetting() (int, bool, error) {
+	d, err := docDB()
+	if err != nil {
+		return 0, false, err
+	}
+	var n int
+	var set bool
+	err = d.View(func(q Querier) error {
+		var err error
+		n, set, err = roomPartyCapOverride(q)
+		return err
+	})
+	return n, set, err
+}
+
+func roomPartyCapBefore(tx *sql.Tx) (string, error) {
+	v, err := metaValue(tx, roomPartyCapKey)
+	if err != nil {
+		return "", err
+	}
+	if v == "" {
+		return "default", nil
+	}
+	return v, nil
+}
+
+// SetRoomPartyCap stores n as the non-host visitor cap for Room Parties and writes the audit row in one transaction.
+func SetRoomPartyCap(n int, actor string) error {
+	if n < RoomPartyCapMin || n > RoomPartyCapMax {
+		return fmt.Errorf("%w: a Room Party holds %d to %d visitors", ErrBadInput, RoomPartyCapMin, RoomPartyCapMax)
+	}
+	d, err := docDB()
+	if err != nil {
+		return err
+	}
+	return d.Update(func(tx *sql.Tx) error {
+		old, err := roomPartyCapBefore(tx)
+		if err != nil {
+			return err
+		}
+		if err := setMetaTx(tx, roomPartyCapKey, strconv.Itoa(n)); err != nil {
+			return err
+		}
+		return auditTx(tx, actor, "setting", roomPartyCapKey, map[string]any{"old": old, "new": strconv.Itoa(n)})
+	})
+}
+
+// ClearRoomPartyCap deletes the panel's Room Party visitor override so the stock room-size tiers apply again.
+func ClearRoomPartyCap(actor string) error {
+	d, err := docDB()
+	if err != nil {
+		return err
+	}
+	return d.Update(func(tx *sql.Tx) error {
+		old, err := roomPartyCapBefore(tx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM meta WHERE key = ?`, roomPartyCapKey); err != nil {
+			return err
+		}
+		return auditTx(tx, actor, "setting", roomPartyCapKey, map[string]any{"old": old, "new": "default"})
 	})
 }
 
