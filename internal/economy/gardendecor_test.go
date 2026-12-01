@@ -52,17 +52,16 @@ func TestGardensNPCLayoutAndNudges(t *testing.T) {
 	if def["music"].Item != "GUMG00004" || def["weather"].Item != "GUEF00004" || def["mood"].Item != "GUBP00005" {
 		t.Fatalf("default atmosphere = %+v %+v %+v", def["music"], def["weather"], def["mood"])
 	}
-	if m := byKind("2006231324"); m["workshop"].X != 30 || m["workshop"].Y != 44 || m["mailbox"].X != 30 || m["mailbox"].Y != 40 {
-		t.Fatalf("2006231324 nudges = workshop %+v mailbox %+v", m["workshop"], m["mailbox"])
+	if m := byKind("2006231324"); m["workshop"].X != 29 || m["workshop"].Y != 46 || m["mailbox"].X != 30 || m["mailbox"].Y != 41 {
+		t.Fatalf("2006231324 overrides = workshop %+v mailbox %+v", m["workshop"], m["mailbox"])
 	}
-	if m := byKind("2009101706"); m["workshop"].X != 30 || m["workshop"].Y != 42 {
-		t.Fatalf("2009101706 nudge = %+v", m["workshop"])
-	}
-	if m := byKind("2107061752"); m["bench"].X != 42 || m["bench"].Y != 46 || m["house"].X != 41 || m["house"].Y != 36 {
-		t.Fatalf("2107061752 nudges = bench %+v house %+v", m["bench"], m["house"])
-	}
-	if m := byKind("2206280841"); m["workshop"].X != 30 || m["workshop"].Y != 41 {
-		t.Fatalf("2206280841 nudge = %+v", m["workshop"])
+	for _, stem := range []string{"2009101706", "2107061752", "2206280841"} {
+		m := byKind(stem)
+		if m["workshop"].X != def["workshop"].X || m["workshop"].Y != def["workshop"].Y ||
+			m["house"].X != def["house"].X || m["house"].Y != def["house"].Y ||
+			m["bench"].X != def["bench"].X || m["bench"].Y != def["bench"].Y {
+			t.Fatalf("%s unexpectedly overrides default layout: workshop=%+v house=%+v bench=%+v", stem, m["workshop"], m["house"], m["bench"])
+		}
 	}
 }
 
