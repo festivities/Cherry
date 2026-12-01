@@ -253,19 +253,25 @@ func homeIconRows() []homeIconRow { return homeIconRowsFor("") }
 
 // homeIconRowsFor is homeIconRows with the labels of lang (a menuLangs key; "" is English).
 func homeIconRowsFor(lang string) []homeIconRow {
-	menu := menuFile.Get()
 	rows := make([]homeIconRow, len(homeLinks))
 	for i, link := range homeLinks {
-		name := menu.Labels[link]
-		if t, ok := menu.Translations[lang][link]; ok {
-			name = t
-		}
-		rows[i] = homeIconRow{Name: name, LinkType: link}
-		if file, ok := menu.Icons[link]; ok {
-			rows[i].Image = homeMenuIconPrefix + file
-		}
+		name, image := menuRow(link, lang)
+		rows[i] = homeIconRow{Name: name, LinkType: link, Image: image}
 	}
 	return rows
+}
+
+// menuRow is the label of a home menu link in lang (a menuLangs key; "" is English) and its picture path ("" without one).
+func menuRow(link, lang string) (name, image string) {
+	menu := menuFile.Get()
+	name = menu.Labels[link]
+	if t, ok := menu.Translations[lang][link]; ok {
+		name = t
+	}
+	if file, ok := menu.Icons[link]; ok {
+		image = homeMenuIconPrefix + file
+	}
+	return name, image
 }
 
 // MenuLink is one home menu row as a Garden button action: the link type, its menu label and the detail it sends.
