@@ -1,7 +1,8 @@
 {{define "page"}}<h1>Documents</h1>
-<p class="muted">Operator documents. The published version applies at the next restart, except a document marked "live at once", and every change is in the audit log. Edit drafts a change from the live document; History lists the versions.</p>
+<p class="muted">Operator documents. The published version applies at the next restart, except a document marked "live at once", and every change is in the audit log. Edit drafts a change from the live document; History lists the versions.{{if not .IsOwner}} Your drafts go live only after the owner reviews and publishes them.{{end}}</p>
+{{if and .IsOwner .Reviews}}<p class="flash warn">{{if eq (len .Reviews) 1}}1 draft waits{{else}}{{len .Reviews}} drafts wait{{end}} for your review.</p>{{end}}
 <div class="scroll"><table class="docs">
-<thead><tr><th>Name</th><th>Runs on</th><th>Live</th><th>Published</th><th>By</th><th>Newer draft</th><th>Art checks</th><th>Origin</th><th>Note</th><th>Waiting for a restart</th><th>Rejected at start</th><th class="num">Versions</th><th>Links</th></tr></thead>
+<thead><tr><th>Name</th><th>Runs on</th><th>Live</th><th>Published</th><th>By</th><th>Newer draft</th><th>Art checks</th><th>Origin</th><th>Note</th><th>Waiting for a restart</th><th>Rejected at start</th><th class="num">Versions</th><th>Review</th><th>Links</th></tr></thead>
 <tbody>
 {{range .Docs}}<tr>
 <td class="strong">{{.Name}}</td>
@@ -16,8 +17,9 @@
 <td>{{if .Pending}}<span class="pill warn">yes</span>{{else if .Hot}}no, live at once{{else}}no{{end}}</td>
 <td>{{with .Rejected}}<span class="pill error">v{{.Version}}: {{.Error}}</span>{{else}}no{{end}}</td>
 <td class="num">{{.Versions}}</td>
+<td>{{with index $.ReviewsOf .Name}}{{range .}}<a href="/docs/{{.Name}}/{{.Version}}" class="pill warn">v{{.Version}} by {{.By}}</a> {{end}}{{else}}<span class="muted">none</span>{{end}}</td>
 <td class="links"><a href="/docs/{{.Name}}#draft">Edit</a> · <a href="/docs/{{.Name}}#history">History</a></td>
-</tr>{{else}}<tr class="empty"><td colspan="13">No documents.</td></tr>{{end}}
+</tr>{{else}}<tr class="empty"><td colspan="14">No documents.</td></tr>{{end}}
 </tbody>
 </table></div>
 {{end}}

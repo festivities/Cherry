@@ -17,7 +17,7 @@
 <div class="body-field">
 <label for="body-text"><span class="label">Body (JSON)</span></label>
 <textarea id="body-text" name="body" rows="30" spellcheck="false" required data-json-editor>{{.Draft}}</textarea>
-<small class="help">Saved as a draft. Nothing runs until you validate it and publish it.</small>
+<small class="help">{{if .IsOwner}}Saved as a draft. Nothing runs until you validate it and publish it.{{else}}Saved as a draft. Nothing runs until the owner publishes it after review.{{end}}</small>
 </div>
 <div class="actions"><button type="submit">Save draft</button> <button type="submit" name="then" value="check" class="ghost">Save and check</button></div>
 </form>
@@ -28,7 +28,7 @@
 <tbody>
 {{range .Versions}}<tr>
 <td><a href="/docs/{{$.DocName}}/{{.Version}}">v{{.Version}}</a></td>
-<td>{{.State}}</td>
+<td>{{if and (eq .State "draft") (index $.Waiting .Version)}}draft, waiting for review{{else}}{{.State}}{{end}}</td>
 <td>{{.Author}}</td>
 <td>{{.Created}}</td>
 <td>{{.Published}}</td>

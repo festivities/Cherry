@@ -236,3 +236,30 @@ func mustLive(t *testing.T) []store.DocLive {
 	}
 	return docs
 }
+
+// TestOfficialDraftShowsEveryKey: the draft of official.json starts from the decoded document (opdata FullDrafts), so a
+// published account that omits its four booleans shows each of them in the editor with its value.
+func TestOfficialDraftShowsEveryKey(t *testing.T) {
+	fx := newFixture(t, devConfig())
+	body := `{"origin":"cherry","note":"test","accounts":[{"aid":"10","order":1,"homepage":"https://example.com/a?b=1&c=2"}]}`
+	dv, err := store.SaveDraft("official.json", []byte(body), "dev-owner", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = opdata.Swap("official.json", 0, nil) }) // back to the embedded empty list
+	if _, err := store.Publish("official.json", dv.Version, "dev-owner"); err != nil {
+		t.Fatal(err)
+	}
+	c := fx.client()
+	c.signInDev("owner")
+	r := c.get("/docs/official.json")
+	expect(t, r, http.StatusOK)
+	for _, key := range []string{"official_profile", "official_own_profile", "show_birthday", "auto_accept"} {
+		if want := template.HTMLEscapeString(`"` + key + `": true`); !strings.Contains(r.body, want) {
+			t.Errorf("the official.json draft lacks %s", want)
+		}
+	}
+	if !strings.Contains(r.body, template.HTMLEscapeString(`b=1&c=2"`)) || strings.Contains(r.body, `\u0026`) {
+		t.Error("the homepage URL is not kept as typed in the draft")
+	}
+}

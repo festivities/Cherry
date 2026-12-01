@@ -88,19 +88,20 @@ func TestRolePermissionsHelperModeratorOwner(t *testing.T) {
 	if !strings.Contains(dash.body, `action="/search"`) {
 		t.Fatal("moderator header lacks global search")
 	}
-	for _, allowed := range []string{"/players", "/reports", "/chat", "/diary", "/circles", "/photos", "/online", "/items", "/items/export.json", "/audit", "/search?q=x"} {
+	for _, allowed := range []string{"/players", "/reports", "/chat", "/diary", "/circles", "/photos", "/online", "/items", "/items/export.json", "/audit", "/search?q=x", "/docs", "/docs/cherrytips.json"} {
 		expect(t, mod.get(allowed), http.StatusOK)
 	}
-	// Moderators cannot access Owner-only routes (incl. Documents, Settings, Balances, Broadcast).
-	for _, denied := range []string{"/docs", "/docs/cherrytips.json", "/settings", "/balances", "/broadcast"} {
+	// Moderators cannot access Owner-only routes (Settings, Balances, Broadcast). Documents is theirs to draft in: publishing
+	// stays with the owner (TestModeratorDocumentReview).
+	for _, denied := range []string{"/settings", "/balances", "/broadcast"} {
 		expect(t, mod.get(denied), http.StatusForbidden)
 	}
-	if strings.Contains(dash.body, `href="/docs"`) || strings.Contains(dash.body, `href="/settings"`) {
-		t.Fatal("moderator sidebar exposes owner-only links")
+	if !strings.Contains(dash.body, `href="/docs"`) || strings.Contains(dash.body, `href="/settings"`) {
+		t.Fatal("moderator sidebar: want the Documents link and no Settings link")
 	}
-	// Moderator global search hides Documents section.
-	if sr := mod.get("/search?q=cherrytips"); strings.Contains(sr.body, "<h2>Documents") {
-		t.Fatal("moderator search shows Documents section")
+	// Moderator global search shows the Documents section.
+	if sr := mod.get("/search?q=cherrytips"); !strings.Contains(sr.body, "<h2>Documents") {
+		t.Fatal("moderator search lacks the Documents section")
 	}
 
 	// --- Role change via Owner Settings ends open sessions immediately ---

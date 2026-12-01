@@ -58,7 +58,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, sess sessi
 	}
 	v := s.base(r, sess, "Search")
 	v.SearchQuery = q
-	canDocs := s.roleOf(sess.identity) >= roleOwner
+	canDocs := s.roleOf(sess.identity) >= roleModerator
 	v.Search = searchPage{Query: q, CanDocs: canDocs}
 	if q != "" {
 		if err := s.searchInto(&v.Search, q, canDocs); err != nil {

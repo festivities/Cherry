@@ -254,6 +254,9 @@ func DiscardDraft(name string, version int, actor string) error {
 		if _, err := tx.Exec("DELETE FROM documents WHERE name = ? AND version = ? AND state = 'draft'", name, version); err != nil {
 			return err
 		}
+		if err := forgetDocReviewTx(tx, name, version); err != nil { // the next draft may take this number
+			return err
+		}
 		return auditTx(tx, actor, "doc-discard", name, map[string]any{"version": version})
 	})
 }

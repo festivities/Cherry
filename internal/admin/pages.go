@@ -53,7 +53,7 @@ var navGroups = []navGroup{
 	{"Content", []link{
 		{Href: "/items", Label: "Item names", MinRole: roleHelper},
 		{Href: "/garden-buttons", Label: "Garden buttons", MinRole: roleOwner},
-		{Href: "/docs", Label: "Documents", MinRole: roleOwner},
+		{Href: "/docs", Label: "Documents", MinRole: roleModerator},
 	}},
 	{"System", []link{
 		{Href: "/audit", Label: "Audit log", MinRole: roleModerator},
@@ -119,6 +119,8 @@ var notices = map[string]string{
 	"garden-picture-added":      "The custom picture is uploaded. Players download it at their next app start; a button can use it now.",
 	"garden-picture-removed":    "The custom picture is removed. Players get the updated button file at their next app start.",
 	"broadcast-sent":            "The announcement was sent to all currently online players. The audit trail has the line.",
+	"review-requested":          "The draft is sent to the owner for review. It goes live only when the owner publishes it.",
+	"review-rejected":           "The review is rejected. The draft stays in the history; its author can change it and send it again.",
 }
 
 // check is a validation result shown on a version page, or next to the draft editor when a draft just saved was refused
@@ -134,6 +136,7 @@ type check struct {
 type view struct {
 	Title, Server, Who, Role, RoleClass, CSRF string
 	CanSearch                                 bool   // moderators and the owner get the topbar global search
+	IsOwner                                   bool   // the signed-in person is the owner: the publish, rollback and review controls show
 	SessionLeft                               string // how long the session lasts without a request, shown in the header
 	SearchQuery                               string // the header search box's value on the search page
 	Nav                                       bool
@@ -148,17 +151,22 @@ type view struct {
 	Signups []store.Signup
 
 	// documents
-	Docs      []store.DocLive
-	DocName   string
-	Doc       store.DocLive
-	Versions  []store.DocVersion
-	Draft     string
-	DraftNote string
-	Version   store.DocVersion
-	Body      string
-	Check     *check
-	Diff      *diffView
-	Scripts   []string // the page's own scripts (under /static; the layout adds the tags)
+	Docs       []store.DocLive
+	DocName    string
+	Doc        store.DocLive
+	Versions   []store.DocVersion
+	Draft      string
+	DraftNote  string
+	Version    store.DocVersion
+	Body       string
+	Check      *check
+	Diff       *diffView
+	Scripts    []string                     // the page's own scripts (under /static; the layout adds the tags)
+	Reviews    []store.DocReview            // the drafts waiting for the owner's review (docs list: the owner's flash)
+	ReviewsOf  map[string][]store.DocReview // the same by document name (docs list: the Review column)
+	Waiting    map[int]bool                 // the versions of this document waiting for review (the history)
+	Review     *store.DocReview             // the review waiting on this version (the version page)
+	CanDiscard bool                         // this session may discard this draft: the owner, or the draft's author
 
 	// audit
 	Rows       []store.AuditRow
@@ -247,9 +255,12 @@ func (s *Server) base(r *http.Request, sess session, title string) view {
 	if role >= roleModerator {
 		reportsBadge(nav)
 	}
+	if role == roleOwner {
+		docsBadge(nav)
+	}
 	return view{
 		Title: title, Server: s.cfg.ServerName, Who: whoOf(sess), Role: role.Label(), RoleClass: role.Slug(),
-		CanSearch: role >= roleModerator, CSRF: sess.csrf, SessionLeft: sessionLeft(sess, s.now()),
+		CanSearch: role >= roleModerator, IsOwner: role == roleOwner, CSRF: sess.csrf, SessionLeft: sessionLeft(sess, s.now()),
 		Nav: true, NavGroups: nav, Notice: notices[r.URL.Query().Get("notice")],
 	}
 }
@@ -399,15 +410,20 @@ func liveBody(live store.DocLive) (base string, body []byte, err error) {
 	return "the built-in default (nothing is published)", def, nil
 }
 
-// handleDocsList: the Live table of every document.
+// handleDocsList: the Live table of every document, with the drafts waiting for review.
 func (s *Server) handleDocsList(w http.ResponseWriter, r *http.Request, sess session) {
 	docs, err := store.Live()
 	if err != nil {
 		s.storeError(w, err)
 		return
 	}
+	reviews, err := pendingReviews()
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
 	v := s.base(r, sess, "Documents")
-	v.Docs = docs
+	v.Docs, v.Reviews, v.ReviewsOf = docs, reviews, reviewsByName(reviews)
 	s.render(w, http.StatusOK, "docs", v)
 }
 
@@ -424,9 +440,15 @@ func (s *Server) docPage(w http.ResponseWriter, r *http.Request, sess session, n
 		s.storeError(w, err)
 		return
 	}
+	reviews, err := pendingReviews()
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
 	v := s.base(r, sess, name)
 	v.Crumbs = []link{{Href: "/docs", Label: "Documents"}, {Label: name}}
 	v.DocName, v.Doc, v.Versions, v.Draft, v.DraftNote, v.Check = name, live, versions, draft, note, chk
+	v.Waiting = waitingVersions(reviews, name)
 	v.Scripts = []string{"editor.js"}
 	s.render(w, status, "doc", v)
 }
@@ -444,6 +466,7 @@ func (s *Server) handleDocHistory(w http.ResponseWriter, r *http.Request, sess s
 		s.storeError(w, err)
 		return
 	}
+	draft = opdata.DraftBody(name, draft)
 	s.docPage(w, r, sess, name, string(draft), "", nil, http.StatusOK)
 }
 
@@ -510,6 +533,10 @@ func (s *Server) handleDocVersion(w http.ResponseWriter, r *http.Request, sess s
 	v := s.base(r, sess, fmt.Sprintf("%s v%d", name, ver))
 	v.Crumbs = []link{{Href: "/docs", Label: "Documents"}, {Href: "/docs/" + url.PathEscape(name), Label: name}, {Label: fmt.Sprintf("v%d", ver)}}
 	v.DocName, v.Version, v.Body, v.Diff = name, dv, string(body), diff
+	if err := s.versionReview(&v, sess, dv); err != nil {
+		s.storeError(w, err)
+		return
+	}
 	s.render(w, http.StatusOK, "version", v)
 }
 
@@ -532,6 +559,10 @@ func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request, sess ses
 	v := s.base(r, sess, fmt.Sprintf("%s v%d", name, ver))
 	v.Crumbs = []link{{Href: "/docs", Label: "Documents"}, {Href: "/docs/" + url.PathEscape(name), Label: name}, {Label: fmt.Sprintf("v%d", ver)}}
 	v.DocName, v.Version, v.Body, v.Diff = name, dv, string(body), diff
+	if err := s.versionReview(&v, sess, dv); err != nil {
+		s.storeError(w, err)
+		return
+	}
 	status := http.StatusOK
 	artSkipped, verr := store.Validate(name, ver)
 	switch {
@@ -601,11 +632,21 @@ func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request, sess ses
 	s.render(w, http.StatusOK, "result", v)
 }
 
-// handleDiscard: POST /docs/{name}/{version}/discard deletes a draft version. The store refuses a published or retired one.
-// The history page shows the notice.
+// handleDiscard: POST /docs/{name}/{version}/discard deletes a draft version. Moderators may discard only their own drafts.
+// The store refuses a published or retired one. The history page shows the notice.
 func (s *Server) handleDiscard(w http.ResponseWriter, r *http.Request, sess session) {
 	name, ver, ok := s.docArgs(w, r)
 	if !ok {
+		return
+	}
+	dv, _, err := store.Get(name, ver)
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	if !s.isOwner(sess) && dv.Author != sess.identity {
+		s.logger.Printf("cherry: staff document discard refused for a draft of another person")
+		s.fail(w, http.StatusForbidden, "Only the owner can discard another person's draft.")
 		return
 	}
 	if err := store.DiscardDraft(name, ver, sess.identity); err != nil {
