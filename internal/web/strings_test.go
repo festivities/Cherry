@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"cherry/internal/assets"
 )
 
 func stringTable(t *testing.T, rows map[int64]string) []byte {
@@ -81,6 +83,19 @@ func TestSafeFormat(t *testing.T) {
 		if got := safeFormat(c.orig, c.tr); got != c.ok {
 			t.Errorf("safeFormat(%q, %q) = %v, want %v", c.orig, c.tr, got, c.ok)
 		}
+	}
+}
+
+// TestTableLangCodes: the asset store refuses a code the patcher does not use, and one refused code turns off every table.
+func TestTableLangCodes(t *testing.T) {
+	tables := map[string]map[string][]byte{}
+	for _, l := range tableLangs {
+		for _, code := range l.codes {
+			tables[code] = map[string][]byte{"arts_strings.ast": []byte("x")}
+		}
+	}
+	if err := assets.NewLocal(nil).SetTxLanguages(tables); err != nil {
+		t.Fatal(err)
 	}
 }
 

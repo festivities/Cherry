@@ -43,7 +43,7 @@ type tableLang struct {
 var tableLangs = []tableLang{
 	{codes: []string{"tw"}, dir: "tw", raw: data.StringsTWJSON},
 	{codes: []string{"jp", "ja"}, dir: "ja", raw: data.StringsJAJSON},
-	{codes: []string{"kr", "ko"}, dir: "ko", raw: data.StringsKOJSON},
+	{codes: []string{"kr"}, dir: "ko", raw: data.StringsKOJSON},
 	{codes: []string{"th"}, dir: "th", raw: data.StringsTHJSON},
 }
 
