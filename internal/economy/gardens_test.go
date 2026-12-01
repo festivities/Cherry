@@ -61,8 +61,11 @@ func TestGardenFishSpot(t *testing.T) {
 	if n := len(GardenFishSpots("1908231803")); n != 21 {
 		t.Fatalf("1908231803 has %d fish spots, want the islet and 20 water objects", n)
 	}
-	if n := len(GardenFishSpots("2401290846")); n != 1 {
-		t.Fatalf("2401290846 has %d fish spots, want 1", n)
+	if n := len(GardenFishSpots("2401290846")); n != 7 {
+		t.Fatalf("2401290846 has %d fish spots, want the teapot and 6 moreFish", n)
+	}
+	if n := len(GardenFishSpots("2009101706")); n != 3 {
+		t.Fatalf("2009101706 (Gothic night) has %d fish spots, want 3", n)
 	}
 	islet := GardenFish{Host: "RUPL0018L", Idx: 21, X: 33, Y: 54}
 	water := GardenFish{Host: "RUGO007DK", Idx: 53, X: 51, Y: 54}
