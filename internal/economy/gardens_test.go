@@ -36,6 +36,13 @@ func TestGardenMap(t *testing.T) {
 // TestGardenFishSpot: each fish spot comes from gardens.json; a listed map without one and an unlisted
 // stem have none. checkGardens refuses a fish spot with no host, a dword@0 of 0 or a tile off the grid.
 func TestGardenFishSpot(t *testing.T) {
+	GardenFishSpot := func(stem string) (GardenFish, bool) {
+		spots := GardenFishSpots(stem)
+		if len(spots) == 0 {
+			return GardenFish{}, false
+		}
+		return spots[0], true
+	}
 	if f, ok := GardenFishSpot("2401290846"); !ok || f != (GardenFish{Host: "RUGO00B05", Idx: 131, X: 33, Y: 57}) {
 		t.Fatalf("2401290846 fish = %+v, %v", f, ok)
 	}
@@ -50,6 +57,26 @@ func TestGardenFishSpot(t *testing.T) {
 	}
 	if _, ok := GardenFishSpot("1234567890"); ok {
 		t.Fatal("unlisted map reports a fish spot")
+	}
+	if n := len(GardenFishSpots("1908231803")); n != 21 {
+		t.Fatalf("1908231803 has %d fish spots, want the islet and 20 water objects", n)
+	}
+	if n := len(GardenFishSpots("2401290846")); n != 1 {
+		t.Fatalf("2401290846 has %d fish spots, want 1", n)
+	}
+	islet := GardenFish{Host: "RUPL0018L", Idx: 21, X: 33, Y: 54}
+	water := GardenFish{Host: "RUGO007DK", Idx: 53, X: 51, Y: 54}
+	for name, e := range map[string]GardenEntry{
+		"moreFish without fish": {MoreFish: []GardenFish{water}},
+		"a bad moreFish":        {Fish: &islet, MoreFish: []GardenFish{{Host: "RUGO007DK", X: 1, Y: 1}}},
+		"a spot listed twice":   {Fish: &islet, MoreFish: []GardenFish{water, {Host: "RUGO007DK", Idx: 53, X: 1, Y: 1}}},
+		"too many":              {Fish: &islet, MoreFish: make([]GardenFish, MaxMoreFish+1)},
+	} {
+		e.Map = "1908231803"
+		g := &Gardens{Provenance: opdata.Provenance{Origin: "mixed", Note: "test"}, Default: "1908231803", Gardens: []GardenEntry{e}}
+		if err := checkGardens(g); err == nil {
+			t.Fatalf("checkGardens accepted %s", name)
+		}
 	}
 	for _, f := range []*GardenFish{{Idx: 9, X: 1, Y: 1}, {Host: "RUTD0035A", X: 1, Y: 1}, {Host: "RUTD0035A", Idx: 9, X: 60, Y: 1}, {Host: "RUTD0035A", Idx: 9, X: 1, Y: -1}} {
 		g := &Gardens{Provenance: opdata.Provenance{Origin: "mixed", Note: "test"}, Default: "1908231803", Gardens: []GardenEntry{{Map: "1908231803", Fish: f}}}
