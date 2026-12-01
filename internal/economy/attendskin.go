@@ -2,6 +2,7 @@ package economy
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"image"
@@ -60,8 +61,10 @@ var (
 const (
 	attendanceIni  = "DailybonusMainPopupNew.ini"
 	attendanceBase = "UIImage_hd/heart41_off.png" // white tile, heart + "41" are painted out
-	attendTilePfx  = "cherry_day"
-	attendUIPrefix = "UIResource/UIImage/"
+	// attendanceOldBase is the same white tile in the 2018 skin, which has no heart41_off.png.
+	attendanceOldBase = "UIImage_hd/heart20_off.png"
+	attendTilePfx     = "cherry_day"
+	attendUIPrefix    = "UIResource/UIImage/"
 )
 
 // attendFrameFiles are the stock images the plist still references, served unchanged
@@ -336,6 +339,9 @@ const tileCX = 59
 // amount below; several rewards are stacked as rows of small icon + amount.
 func skinTile(s calSchedule, day int) (*image.NRGBA, error) {
 	img, err := loadNRGBA(attendanceSkin, attendanceBase)
+	if errors.Is(err, fs.ErrNotExist) {
+		img, err = loadNRGBA(attendanceSkin, attendanceOldBase)
+	}
 	if err != nil {
 		return nil, err
 	}
