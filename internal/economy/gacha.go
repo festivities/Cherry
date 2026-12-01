@@ -40,6 +40,7 @@ import (
 //	exclude           item codes never drawn (each must be a sellable code)
 //	category          the Category section's one tile (id, name, desc); its detail page lists this gacha
 //	keyword           the one search keyword (id, name); the New link asks for id 2
+//	extra             More gachas over a fixed item list (ExtraGacha), listed after this one
 type Gacha struct {
 	opdata.Provenance
 	ID            int64         `json:"id"`
@@ -54,6 +55,97 @@ type Gacha struct {
 	Exclude       []string      `json:"exclude"`
 	Category      gachaCategory `json:"category"`
 	Keyword       gachaKeyword  `json:"keyword"`
+	Extra         []ExtraGacha  `json:"extra,omitempty"`
+}
+
+// ExtraGacha is one more gacha: its own id (in the Cherry block), name, prices and odds, over a fixed list of
+// items. rare lists the items of the RARE tier (each one of items); a bundle always includes one of them. refund_percent and
+// collection_max default to the main gacha's when 0.
+type ExtraGacha struct {
+	ID            int64    `json:"id"`
+	Name          string   `json:"name"`
+	CoinPrice     int64    `json:"coin_price"`
+	BundlePrice   int64    `json:"bundle_price"`
+	BundleSize    int      `json:"bundle_size"`
+	RarePercent   int      `json:"rare_percent"`
+	RefundPercent int64    `json:"refund_percent,omitempty"`
+	CollectionMax int      `json:"collection_max,omitempty"`
+	Items         []string `json:"items"`
+	Rare          []string `json:"rare"`
+}
+
+// gachaDef is one gacha the client sees: the main one of gacha.json (items nil: its kinds) or one of its extra gachas.
+type gachaDef struct {
+	ID, CoinPrice, BundlePrice, RefundPercent int64
+	Name                                      string
+	BundleSize, RarePercent, CollectionMax    int
+	items                                     []string
+	rare                                      map[string]bool
+}
+
+// gachaDefs are the gachas in list order: the main one, then the extra ones.
+func gachaDefs() []gachaDef {
+	g := ActiveGacha()
+	defs := []gachaDef{{ID: g.ID, Name: g.Name, CoinPrice: g.CoinPrice, BundlePrice: g.BundlePrice, BundleSize: g.BundleSize,
+		RarePercent: g.RarePercent, RefundPercent: g.RefundPercent, CollectionMax: g.CollectionMax}}
+	for _, x := range g.Extra {
+		d := gachaDef{ID: x.ID, Name: x.Name, CoinPrice: x.CoinPrice, BundlePrice: x.BundlePrice, BundleSize: x.BundleSize,
+			RarePercent: x.RarePercent, RefundPercent: x.RefundPercent, CollectionMax: x.CollectionMax,
+			items: x.Items, rare: map[string]bool{}}
+		if d.RefundPercent == 0 {
+			d.RefundPercent = g.RefundPercent
+		}
+		if d.CollectionMax == 0 {
+			d.CollectionMax = g.CollectionMax
+		}
+		for _, c := range x.Rare {
+			d.rare[c] = true
+		}
+		defs = append(defs, d)
+	}
+	return defs
+}
+
+// gachaDefByID is the gacha with id.
+func gachaDefByID(id int64) (gachaDef, bool) {
+	for _, d := range gachaDefs() {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return gachaDef{}, false
+}
+
+// poolNow is d's pool: the main gacha's kinds, or an extra gacha's items that the shop can grant (an item without art or
+// price is left out, so a pull never draws what the client cannot show).
+func (d gachaDef) poolNow() gachaPool {
+	if d.items == nil {
+		return gachaPoolNow()
+	}
+	var p gachaPool
+	for _, code := range d.items {
+		price, _, _, ok := ItemPrice(code)
+		_, kind := classify(code)
+		if !ok || (kind != kindFashion && kind != kindInterior) || !itemAvailable(code) {
+			continue
+		}
+		e := gachaEntry{code: code, kind: kind, price: price, rare: d.rare[code]}
+		if e.rare {
+			p.rare = append(p.rare, e)
+		} else {
+			p.normal = append(p.normal, e)
+		}
+	}
+	return p
+}
+
+// poolFor is d's pool as a request sees it (gachaPoolFor's animal rule).
+func (d gachaDef) poolFor(r *http.Request) gachaPool {
+	p := d.poolNow()
+	if requesterAnimal(r) {
+		p = p.animalPool()
+	}
+	return p
 }
 
 // gachaCategory is the Category section's one tile; catg/all/<id> lists the gacha when id is this one.
@@ -117,6 +209,37 @@ func checkGacha(g *Gacha) error {
 	for _, code := range g.Exclude {
 		if _, kind := classify(code); kind == 0 {
 			return fmt.Errorf("exclude: %q is not a sellable item code", code)
+		}
+	}
+	ids := map[int64]bool{g.ID: true}
+	for i, x := range g.Extra {
+		at := fmt.Sprintf("extra[%d]", i)
+		switch {
+		case !inCherryBlock(x.ID, CherryGachaFirst, CherryGachaLast) || ids[x.ID]:
+			return fmt.Errorf("%s: id %d must be unique and inside the Cherry block %d-%d", at, x.ID, CherryGachaFirst, CherryGachaLast)
+		case strings.TrimSpace(x.Name) == "":
+			return fmt.Errorf("%s: name must not be empty", at)
+		case x.CoinPrice < 0 || x.BundlePrice < 0:
+			return fmt.Errorf("%s: coin_price and bundle_price must not be negative", at)
+		case x.BundleSize < 1 || x.BundleSize > 50:
+			return fmt.Errorf("%s: bundle_size must be 1 to 50", at)
+		case x.RarePercent < 0 || x.RarePercent > 100 || x.RefundPercent < 0 || x.RefundPercent > 100:
+			return fmt.Errorf("%s: rare_percent and refund_percent must be 0 to 100", at)
+		case x.CollectionMax < 0:
+			return fmt.Errorf("%s: collection_max must not be negative", at)
+		case len(x.Items) == 0:
+			return fmt.Errorf("%s: items must not be empty", at)
+		}
+		ids[x.ID] = true
+		for j, code := range x.Items {
+			if _, kind := classify(code); kind != kindFashion && kind != kindInterior || slices.Contains(x.Items[:j], code) {
+				return fmt.Errorf("%s: items: %q must be a clothing or furniture code, once", at, code)
+			}
+		}
+		for _, code := range x.Rare {
+			if !slices.Contains(x.Items, code) {
+				return fmt.Errorf("%s: rare: %q is not one of its items", at, code)
+			}
 		}
 	}
 	return nil
@@ -194,9 +317,13 @@ func (p gachaPool) animalPool() gachaPool {
 // rollGacha draws n pulls: each is RARE with rare_percent odds, then uniform in its tier.
 // guaranteed (the 10-pull) re-rolls the last pull from the RARE tier when no pull was RARE.
 func rollGacha(p gachaPool, n int, guaranteed bool) []gachaEntry {
+	return rollGachaAt(p, n, guaranteed, ActiveGacha().RarePercent)
+}
+
+// rollGachaAt is rollGacha with rare percent odds of RARE per pull (the gacha's own).
+func rollGachaAt(p gachaPool, n int, guaranteed bool, rare int) []gachaEntry {
 	out := make([]gachaEntry, n)
 	anyRare := false
-	rare := ActiveGacha().RarePercent
 	for i := range out {
 		out[i] = p.pick(gachaRoll(100) < rare)
 		anyRare = anyRare || out[i].rare
@@ -209,7 +336,12 @@ func rollGacha(p gachaPool, n int, guaranteed bool) []gachaEntry {
 
 // gachaRefund is the Gem refund for a duplicate: refund_percent of the price, rounded up.
 func gachaRefund(price int64) int64 {
-	return (price*ActiveGacha().RefundPercent + 99) / 100
+	return gachaRefundAt(price, ActiveGacha().RefundPercent)
+}
+
+// gachaRefundAt is gachaRefund with the gacha's own refund percent.
+func gachaRefundAt(price, percent int64) int64 {
+	return (price*percent + 99) / 100
 }
 
 // gachaRowFor is the one gacha row: the thumbnail is the first RARE item (any item if none).
@@ -221,7 +353,11 @@ func gachaRefund(price int64) int64 {
 // (birthday.go): the discounted prices (DiscountedPrice, RetryPrice, BundleDiscountedPrice) are the discounted ones; Price
 // and BundlePrice stay the table prices, and FirstBuyPrice stays the table price so no first-purchase offer appears.
 func gachaRowFor(p gachaPool, off birthdayOffer) gachaRow {
-	g := ActiveGacha()
+	return gachaRowOf(gachaDefs()[0], p, off)
+}
+
+// gachaRowOf is gachaRowFor for the gacha d.
+func gachaRowOf(g gachaDef, p gachaPool, off birthdayOffer) gachaRow {
 	code := ""
 	if len(p.rare) > 0 {
 		code = p.rare[0].code
@@ -255,7 +391,11 @@ func gachaPoolFor(r *http.Request) gachaPool {
 
 // gachaCollectionFor lists the RARE tier, then a normal sample, up to collection_max rows.
 func gachaCollectionFor(p gachaPool) gachaCollection {
-	g := ActiveGacha()
+	return gachaCollectionOf(gachaDefs()[0], p)
+}
+
+// gachaCollectionOf is gachaCollectionFor for the gacha g.
+func gachaCollectionOf(g gachaDef, p gachaPool) gachaCollection {
 	items := []gachaCollectionItem{}
 	for _, e := range p.rare {
 		if len(items) < g.CollectionMax {
@@ -483,8 +623,8 @@ func (o gachaOutcome) specialEffects() string {
 	return ""
 }
 
-func (o gachaOutcome) rewardLog(aid string, seq int64) gachaRewardLog {
-	return gachaRewardLog{RewardLogSeq: strconv.FormatInt(seq, 10), AvatarID: aid, GachaID: int(ActiveGacha().ID),
+func (o gachaOutcome) rewardLog(aid string, seq, gachaID int64) gachaRewardLog {
+	return gachaRewardLog{RewardLogSeq: strconv.FormatInt(seq, 10), AvatarID: aid, GachaID: int(gachaID),
 		ItemCode: o.entry.code, RewardedCoin: strconv.FormatInt(o.refund, 10), Rewarded: true,
 		ItemName: ItemName(o.entry.code), Grade: o.grade(), SpecialEffects: o.specialEffects()}
 }
@@ -515,7 +655,21 @@ func gachaListEmpty() gachaListReply {
 		Items: []gachaRow{}, BannerList: []any{}}
 }
 
-// handleGachaList serves top/all (the one gacha row) and new/all (no rows).
+// gachaRowsFor are the rows of every gacha with a non-empty pool, in list order.
+func gachaRowsFor(r *http.Request) []gachaRow {
+	off := gachaOfferFor(r)
+	var rows []gachaRow
+	for i, d := range gachaDefs() {
+		p := d.poolFor(r)
+		if i > 0 && len(p.normal)+len(p.rare) == 0 {
+			continue // an extra gacha whose items the archive lacks: not listed
+		}
+		rows = append(rows, gachaRowOf(d, p, off))
+	}
+	return rows
+}
+
+// handleGachaList serves top/all (the gacha rows) and new/all (no rows).
 func handleGachaList(top bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -524,7 +678,8 @@ func handleGachaList(top bool) http.HandlerFunc {
 		}
 		rep := gachaListEmpty()
 		if top {
-			rep.TotalCount, rep.Items = "1", []gachaRow{gachaRowFor(gachaPoolFor(r), gachaOfferFor(r))}
+			rep.Items = gachaRowsFor(r)
+			rep.TotalCount = strconv.Itoa(len(rep.Items))
 		}
 		httpx.WriteObj(w, gachaResult[gachaListReply]{rep})
 	}
@@ -539,7 +694,8 @@ func handleGachaCategory(w http.ResponseWriter, r *http.Request) {
 	g := ActiveGacha()
 	rep := gachaListEmpty()
 	if strings.TrimPrefix(r.URL.Path, "/v4/shop/gachaList2/catg/all/") == strconv.FormatInt(g.Category.ID, 10) {
-		rep.TotalCount, rep.Items, rep.CategroyNm = "1", []gachaRow{gachaRowFor(gachaPoolFor(r), gachaOfferFor(r))}, g.Category.Name
+		rep.Items, rep.CategroyNm = gachaRowsFor(r), g.Category.Name
+		rep.TotalCount = strconv.Itoa(len(rep.Items))
 	}
 	httpx.WriteObj(w, gachaResult[gachaListReply]{rep})
 }
@@ -553,7 +709,8 @@ func handleGachaKeywordList(w http.ResponseWriter, r *http.Request) {
 	g := ActiveGacha()
 	rep := gachaListEmpty()
 	if strings.TrimPrefix(r.URL.Path, "/v4/shop/gachaList2/keyword/") == strconv.FormatInt(g.Keyword.ID, 10) {
-		rep.TotalCount, rep.Items, rep.KeywordNm = "1", []gachaRow{gachaRowFor(gachaPoolFor(r), gachaOfferFor(r))}, g.Keyword.Name
+		rep.Items, rep.KeywordNm = gachaRowsFor(r), g.Keyword.Name
+		rep.TotalCount = strconv.Itoa(len(rep.Items))
 	}
 	httpx.WriteObj(w, gachaResult[gachaListReply]{rep})
 }
@@ -579,9 +736,13 @@ func handleGachaCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g := ActiveGacha()
+	reps := []gachaRepGacha{}
+	for _, row := range gachaRowsFor(r) {
+		reps = append(reps, gachaRepGacha{GachaName: row.GachaName, ImgURL: row.GachaMainBannerImageURL})
+	}
 	row := gachaCategoryRow{ID: g.Category.ID, Name: g.Category.Name, Link: strconv.FormatInt(g.Category.ID, 10),
 		LinkType: "goSomewhere(gachaCatg)", NMarkTimestamp: "0", Desc: g.Category.Desc, NewGachaNames: []string{},
-		RepGachaList: []gachaRepGacha{{GachaName: g.Name, ImgURL: gachaRowFor(gachaPoolFor(r), gachaOfferFor(r)).GachaMainBannerImageURL}}}
+		RepGachaList: reps}
 	httpx.WriteObj(w, gachaResult[[]gachaCategoryRow]{[]gachaCategoryRow{row}})
 }
 
@@ -618,18 +779,21 @@ func handleGachaDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rep := gachaDetailReply{NextCursor: "0", PreviousCursor: "0", TotalCount: "0", Items: []gachaDetailItem{}}
-	if strings.TrimPrefix(r.URL.Path, "/v4/shop/gacha/detail/target/") == strconv.FormatInt(ActiveGacha().ID, 10) {
-		p := gachaPoolFor(r)
+	id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/v4/shop/gacha/detail/target/"), 10, 64)
+	if d, ok := gachaDefByID(id); err == nil && ok {
+		p := d.poolFor(r)
 		rep.TotalCount = "1"
-		rep.Items = []gachaDetailItem{{gachaRow: gachaRowFor(p, gachaOfferFor(r)), Collection: gachaCollectionFor(p),
+		rep.Items = []gachaDetailItem{{gachaRow: gachaRowOf(d, p, gachaOfferFor(r)), Collection: gachaCollectionOf(d, p),
 			NewUpgradeItems: []any{}, SimilarGachas: []any{}}}
 	}
 	httpx.WriteObj(w, gachaResult[gachaDetailReply]{rep})
 }
 
 // gachaOddsHTML is the odds page the thumbnail button opens in a webview.
-func gachaOddsHTML(p gachaPool) string {
-	g := ActiveGacha()
+func gachaOddsHTML(p gachaPool) string { return gachaOddsHTMLOf(gachaDefs()[0], p) }
+
+// gachaOddsHTMLOf is gachaOddsHTML for the gacha g.
+func gachaOddsHTMLOf(g gachaDef, p gachaPool) string {
 	share := func(n, pct int) string {
 		if n == 0 {
 			return "no items"
@@ -657,13 +821,15 @@ func gachaOddsHTML(p gachaPool) string {
 }
 
 func handleGachaOdds(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet || strings.TrimPrefix(r.URL.Path, "/web/probability/item/gacha/") != strconv.FormatInt(ActiveGacha().ID, 10) {
+	id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/web/probability/item/gacha/"), 10, 64)
+	d, ok := gachaDefByID(id)
+	if r.Method != http.MethodGet || err != nil || !ok {
 		httpx.ServeNotFound(w)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(gachaOddsHTML(gachaPoolFor(r))))
+	_, _ = w.Write([]byte(gachaOddsHTMLOf(d, d.poolFor(r))))
 }
 
 type gachaPurchaseReq struct {
@@ -690,7 +856,12 @@ func handleGachaPurchase(bundle bool) http.HandlerFunc {
 			httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 			return
 		}
-		g := ActiveGacha()
+		id, idOK := lenientInt(req.GachaID)
+		g, known := gachaDefByID(id)
+		if !idOK || !known {
+			shopError(w, r, raw, errUpdated, "unknown gacha")
+			return
+		}
 		table, draws := g.CoinPrice, 1
 		if bundle {
 			table, draws = g.BundlePrice, g.BundleSize
@@ -703,15 +874,11 @@ func handleGachaPurchase(bundle bool) http.HandlerFunc {
 		if off.active() {
 			cost = birthdayPriceOff(table, off.Percent)
 		}
-		if id, ok := lenientInt(req.GachaID); !ok || id != g.ID {
-			shopError(w, r, raw, errUpdated, "unknown gacha")
-			return
-		}
 		if price, ok := lenientInt(req.Price); !ok || (price != table && price != cost) {
 			shopError(w, r, raw, errUpdated, "shop updated")
 			return
 		}
-		pool := gachaPoolNow()
+		pool := g.poolNow()
 		if len(pool.normal)+len(pool.rare) == 0 {
 			shopError(w, r, raw, errUpdated, "shop updated")
 			return
@@ -750,7 +917,7 @@ func handleGachaPurchase(bundle bool) http.HandlerFunc {
 		for _, it := range acc.RoomItems {
 			owned[it.Cd] = true
 		}
-		picks := rollGacha(pool, draws, bundle)
+		picks := rollGachaAt(pool, draws, bundle, g.RarePercent)
 		outcomes := make([]gachaOutcome, len(picks))
 		var refund int64
 		var codes, clothing, furniture []string
@@ -758,7 +925,7 @@ func handleGachaPurchase(bundle bool) http.HandlerFunc {
 			o := gachaOutcome{entry: e}
 			codes = append(codes, e.code)
 			if owned[e.code] {
-				o.dup, o.refund = true, birthdayPriceOff(gachaRefund(e.price), off.Percent)
+				o.dup, o.refund = true, birthdayPriceOff(gachaRefundAt(e.price, g.RefundPercent), off.Percent)
 				refund += o.refund
 			} else {
 				owned[e.code] = true
@@ -790,7 +957,7 @@ func handleGachaPurchase(bundle bool) http.HandlerFunc {
 
 		logs := make([]gachaRewardLog, len(outcomes))
 		for i, o := range outcomes {
-			logs[i] = o.rewardLog(acc.Aid, gachaRewardSeq.Add(1))
+			logs[i] = o.rewardLog(acc.Aid, gachaRewardSeq.Add(1), g.ID)
 		}
 		if bundle {
 			httpx.WriteObj(w, gachaResult[gachaBundleReply]{gachaBundleReply{Balance: acc.Gems,
