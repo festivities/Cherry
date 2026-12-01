@@ -40,6 +40,7 @@ func TestCheckOrigRefusesCherryMadeAndForeignFiles(t *testing.T) {
 	}
 	cases := map[string]*object{
 		"cherry_day tile": {key: "static/DailyBonus/UIImage_hd/cherry_day01.png", path: filepath.Join(folder, "UIImage_hd", "cherry_day01.png"), source: "DailyBonus", rel: "UIImage_hd/cherry_day01.png"},
+		"cherry_badge":    {key: "static/DailyBonus/UIImage_hd/cherry_badge_1980000000_0a1b2c3d.png", path: filepath.Join(folder, "UIImage_hd", "cherry_badge_1980000000_0a1b2c3d.png"), source: "DailyBonus", rel: "UIImage_hd/cherry_badge_1980000000_0a1b2c3d.png"},
 		"-cherry folder":  {key: "static/DailyBonus/-cherry/x.png", path: filepath.Join(folder, "-cherry", "x.png"), source: "DailyBonus", rel: "-cherry/x.png"},
 		"foreign key":     {key: "static/DailyBonus/other.png", path: filepath.Join(folder, "UIImage_hd", "alpha1px.png"), source: "DailyBonus", rel: "UIImage_hd/alpha1px.png"},
 		"outside folder":  {key: "static/DailyBonus/x.png", path: filepath.Join(extraDataset, "x.png"), source: "DailyBonus", rel: "x.png"},

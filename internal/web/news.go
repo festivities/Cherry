@@ -88,9 +88,10 @@ type newsItemData struct {
 }
 
 type newsActorInfo struct {
-	name string
-	img  string
-	bg   string
+	name  string
+	img   string
+	bg    string
+	badge string // the worn badge's picture path (badgeIcon of the news row)
 }
 
 type newsActorResolver struct {
@@ -116,6 +117,7 @@ func (r *newsActorResolver) resolve(aid, fallbackName string) newsActorInfo {
 	} else if snap, ok := store.AccountByAvatarID(aid); ok {
 		info.name = snap.Name
 		info.img, _, info.bg = snap.ProfileImage.Fields()
+		info.badge = snap.BadgeIcon
 	}
 	r.cache[aid] = info
 	if info.name == "" {
@@ -217,6 +219,7 @@ func buildAlertEnvelope(viewerAid string, alert store.NewsAlert, actor newsActor
 		AvatarProfile:       strings.TrimPrefix(actor.img, "/"),
 		ObsProfileImagePath: actor.img,
 		AvatarBg:            actor.bg,
+		BadgeIcon:           actor.badge,
 		ImageLocationType:   "none",
 		ImageTypeKind:       "none",
 	}
@@ -288,6 +291,7 @@ func buildDiaryNewsEnvelope(post store.DiaryPost, actor newsActorInfo, orig scra
 		AvatarProfile:       strings.TrimPrefix(actor.img, "/"),
 		ObsProfileImagePath: actor.img,
 		AvatarBg:            actor.bg,
+		BadgeIcon:           actor.badge,
 		GiftBoxID:           post.DiaryNo,
 		Message:             diaryPreviewText(post),
 		ImageURL:            imgURL,

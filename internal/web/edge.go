@@ -35,6 +35,9 @@ func plainPathAllowed(path string) bool {
 	if path == "/v1/lineplay/android" || path == "/v1/lineplay/ios" {
 		return true
 	}
+	if strings.HasPrefix(path, "/cherry/badge/") { // the badge pictures without the iOS prefix too (handleBadgeImage 404s the rest)
+		return true
+	}
 	rest, ok := strings.CutPrefix(path, "/img/read/")
 	if !ok {
 		return false
@@ -44,7 +47,7 @@ func plainPathAllowed(path string) bool {
 	}
 	// The season, operator popup, quest, news, and circle pictures (relative paths under the static base). GET only: the handlers 404 the rest.
 	if strings.HasPrefix(rest, "cherry/event/") || strings.HasPrefix(rest, "cherry/popup/") || strings.HasPrefix(rest, "cherry/quest/") ||
-		strings.HasPrefix(rest, "cherry/news/") || strings.HasPrefix(rest, "cherry/circle/") {
+		strings.HasPrefix(rest, "cherry/news/") || strings.HasPrefix(rest, "cherry/circle/") || strings.HasPrefix(rest, "cherry/badge/") {
 		return true
 	}
 	if pic, ok := strings.CutPrefix(rest, "lineplay/pr/"); ok && pic != "upload.nhn" {

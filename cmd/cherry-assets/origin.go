@@ -99,10 +99,11 @@ func joinRel(tree, rel string) string {
 	return tree + "/" + rel
 }
 
-// cherryMadeName reports whether a path under a source is Cherry-made: a generated calendar tile (cherry_day*) or
-// anything under a -cherry/ folder (the probe the server answers, never a device file).
+// cherryMadeName reports whether a path under a source is Cherry-made: a generated calendar tile (cherry_day*), an avatar
+// badge picture (cherry_badge_*) or anything under a -cherry/ folder (the probe the server answers, never a device file).
 func cherryMadeName(rel string) bool {
-	return strings.HasPrefix(path.Base(rel), "cherry_day") || strings.Contains("/"+rel, "/-cherry/")
+	base := path.Base(rel)
+	return strings.HasPrefix(base, "cherry_day") || strings.HasPrefix(base, "cherry_badge_") || strings.Contains("/"+rel, "/-cherry/")
 }
 
 // origObjects lists the origin originals of origSources, sorted by key. object.source is the top folder and object.rel the

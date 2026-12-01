@@ -1,0 +1,41 @@
+{{define "page"}}<h1>Badges</h1>
+<p class="muted">Owner only. A badge is a small picture the game shows beside a player's name when the player wears it. Add the badges here, then grant them to players from each player's page; a player wears one at a time. Removing a badge takes it from every player who owns it.</p>
+<p class="muted">Limits: a PNG of at most {{.Badges.PNGSide}}×{{.Badges.PNGSide}} pixels and {{.Badges.PNGKiB}} KiB, and a name of 1 to {{.Badges.NameMax}} characters (for staff). About 24×28 pixels is the size of the game's own badge.</p>
+
+<h2>Catalog</h2>
+<div class="scroll"><table>
+<thead><tr><th>Picture</th><th>Name</th><th>ID</th><th>Source</th><th>Holders</th><th>Added (UTC)</th><th>By</th><th></th></tr></thead>
+<tbody>
+{{range .Badges.Rows}}<tr>
+<td><img class="icon-preview" src="{{.Picture}}" alt="" loading="lazy"></td>
+<td><form method="post" action="/badges/{{.ID}}/rename" class="row-form"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="text" name="name" value="{{.Name}}" maxlength="{{$.Badges.NameMax}}" required aria-label="Name"> <button type="submit">Rename</button></form></td>
+<td class="mono">{{.ID}}</td><td>{{.Source}}</td><td>{{.Holders}}</td><td>{{.Added}}</td><td>{{.By}}</td>
+<td><form method="post" action="/badges/{{.ID}}/remove" data-confirm="Remove this badge? It is taken from every player who owns it ({{.Holders}} now), and a worn one comes off. The audit trail keeps the line."><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger">Remove</button></form></td>
+</tr>
+{{else}}<tr class="empty"><td colspan="8">No badges yet.</td></tr>{{end}}
+</tbody>
+</table></div>
+
+<h2>Add a badge</h2>
+<form method="post" action="/badges/add" enctype="multipart/form-data" class="card stack">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label><span class="label">Name</span>
+<input type="text" name="name" maxlength="{{.Badges.NameMax}}" required>
+<small class="help">1 to {{.Badges.NameMax}} characters, for staff.</small></label>
+<label><span class="label">PNG file</span>
+<input type="file" name="png" accept="image/png" required>
+<small class="help">PNG, at most {{.Badges.PNGSide}}×{{.Badges.PNGSide}} pixels and {{.Badges.PNGKiB}} KiB; transparency is kept. About 24×28 pixels is the size of the game's own badge.</small></label>
+<div class="actions"><button type="submit">Add badge</button></div>
+</form>
+
+<h2>The game's official shield</h2>
+{{if .Badges.ShieldListed}}<p class="muted">The game's official shield is already a badge in the catalog.</p>
+{{else}}<form method="post" action="/badges/official" class="card stack">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label><span class="label">Name</span>
+<input type="text" name="name" value="Official" maxlength="{{.Badges.NameMax}}" required>
+<small class="help">1 to {{.Badges.NameMax}} characters, for staff.</small></label>
+<small class="help">Adds the game's own shield picture (<code>{{.Badges.ShieldFile}}</code>) as a badge. Its bytes are read from the game's files each time and are not copied into Cherry. It can be added once.</small>
+<div class="actions"><button type="submit">Add the game's official shield</button></div>
+</form>{{end}}
+{{end}}

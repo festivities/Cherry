@@ -838,6 +838,9 @@ func squareAvatarInfoWithRide(aid, ridePetID, rideState uint64) []byte {
 	b = pbVar(b, 4, squareSex(acc.Gender))
 	b = pbLen(b, 6, []byte(acc.Country))
 	b = pbLen(b, 10, []byte(acc.Skin))
+	if acc.BadgeIcon != "" { // SQUARE::_AvatarInfo badge_icon (f12): the worn badge's picture path
+		b = pbLen(b, 12, []byte(acc.BadgeIcon))
+	}
 	if pet := squareFollowPetBaseInfo(aid, ridePetID, rideState); pet != nil {
 		b = pbLen(b, 23, pet) // SQUARE::_AvatarInfo.pet (repeated PetBaseInfo)
 	}
@@ -1311,14 +1314,17 @@ func (s *squareSession) handleData(frame []byte) error {
 }
 
 // playerProfileInfo is one player's GAMEBASE::PlayerProfileInfo, which has the fields of SQUARE::_SQPlayerProfileInfo:
-// aid#1, avatar_name#2, profile#4, profile_background#5, obs_profile_image_path#6 (badge_icon#3 stays empty). The Square
-// player list and the Garden footprint list send it.
+// aid#1, avatar_name#2, badge_icon#3 (the worn badge; absent when none), profile#4, profile_background#5,
+// obs_profile_image_path#6. The Square player list and the Garden footprint list send it.
 func playerProfileInfo(aid uint64) []byte {
-	name, picture, bg := "cherry", "", ""
+	name, picture, bg, badge := "cherry", "", "", ""
 	if acc, ok := store.AccountByAvatarID(strconv.FormatUint(aid, 10)); ok {
-		name, picture, bg = acc.Name, acc.ProfileImage.Image, acc.ProfileImage.Bg
+		name, picture, bg, badge = acc.Name, acc.ProfileImage.Image, acc.ProfileImage.Bg, acc.BadgeIcon
 	}
 	entry := pbLen(pbVar(nil, 1, aid), 2, []byte(name))
+	if badge != "" {
+		entry = pbLen(entry, 3, []byte(badge))
+	}
 	if bg == "" {
 		bg = store.DefaultProfileBg // the profile reply's fallback (internal/web/social.go)
 	}

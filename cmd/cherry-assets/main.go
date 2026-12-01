@@ -31,7 +31,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -239,8 +238,8 @@ func checkObject(o *object, roots []string) error {
 			return errors.New("original is not under an archive root")
 		case cherryItemKey(o.key):
 			return errors.New("Cherry-made item in a device backup is not an original")
-		case strings.Contains(o.key, "/-cherry/") || strings.HasPrefix(path.Base(o.key), "cherry_day"):
-			return errors.New("Cherry-made file (the -cherry/ probe or a cherry_day calendar tile) is not an original")
+		case strings.Contains(o.key, "/-cherry/") || cherryMadeName(o.key):
+			return errors.New("Cherry-made file (the -cherry/ probe, a cherry_day calendar tile or a cherry_badge_ picture) is not an original")
 		case strings.HasPrefix(o.key, "static/animation/") && strings.HasSuffix(o.key, ".aniproj") && cherryMarkedAniproj(o.path):
 			return errors.New("animation file carries Cherry symbols (a device copy of Cherry's custom-picture superset, economy/gardenicons.go), not an original")
 		}

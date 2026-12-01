@@ -775,7 +775,7 @@ func avatarChatAvatarOf(friend uint64) avatarChatAvatar {
 	return avatarChatAvatar{
 		AvatarID: strconv.FormatUint(friend, 10), Name: acc.Name, Gender: acc.Gender,
 		Profile: img, WholeProfile: wb, ObsProfileImagePath: img, ObsWholeBodyProfileImagePath: wb, Bg: bg,
-		Items: []any{}, PetProfiles: []any{},
+		BadgeIcon: acc.BadgeIcon, Items: []any{}, PetProfiles: []any{},
 	}
 }
 

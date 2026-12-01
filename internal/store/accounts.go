@@ -92,6 +92,9 @@ type StoredAccount struct {
 	GardenStats     *GardenStats          `json:"gardenStats,omitempty"`
 	HighFive        *HighFiveDay          `json:"highFive,omitempty"`
 	News            *NewsState            `json:"news,omitempty"`
+	Badges          []OwnedBadge          `json:"badges,omitempty"`
+	BadgeWorn       int                   `json:"badgeWorn,omitempty"`
+	BadgeNextSeq    int                   `json:"badgeNextSeq,omitempty"`
 }
 
 // accountFile is the account part of a legacy accounts.json, parsed without touching the store. Only cmd/cherry-import
@@ -196,6 +199,9 @@ func attachedDB() *DB { return database.Load() }
 
 // reloadOtherStoresLocked reads the social, circle and Treasure World rows of d into memory. Caller holds AccountsMu.
 func reloadOtherStoresLocked(d *DB) error {
+	if err := loadBadgesLocked(d); err != nil {
+		return err
+	}
 	if err := loadSocialLocked(d); err != nil {
 		return err
 	}
@@ -223,6 +229,9 @@ func attachStoresLocked(d *DB) error {
 	defer SocialMu.Unlock()
 	TreasureMu.Lock()
 	defer TreasureMu.Unlock()
+	if err := loadBadgesLocked(d); err != nil { // the catalog is the attached database's, never the previous one's
+		return err
+	}
 	return d.Update(func(tx *sql.Tx) error {
 		if err := writeSocialTx(tx, socialSnapshotLocked()); err != nil {
 			return err
@@ -519,6 +528,7 @@ func StoredFrom(acc *Account) StoredAccount {
 		GardenStats: gs,
 		HighFive:    hf,
 		News:        CloneNewsState(acc.News),
+		Badges:      slices.Clone(acc.Badges), BadgeWorn: acc.BadgeWorn, BadgeNextSeq: acc.BadgeNextSeq,
 	}
 }
 
@@ -552,6 +562,7 @@ func accountFromStored(saved StoredAccount) *Account {
 		GardenStats: derefGardenStats(saved.GardenStats),
 		HighFive:    derefHighFive(saved.HighFive),
 		News:        CloneNewsState(saved.News),
+		Badges:      slices.Clone(saved.Badges), BadgeWorn: saved.BadgeWorn, BadgeNextSeq: saved.BadgeNextSeq,
 	}
 }
 
@@ -610,16 +621,18 @@ type accountsState struct {
 	db      *DB
 	savedL  *Account
 	savedN  uint64
+	badges  []Badge
 }
 
 func captureLocked() accountsState {
-	return accountsState{accountsByHash, accountList, accountRows, pendingTokens, LatestAcc, NextAvatarID, database.Load(), savedLatest, savedNext}
+	return accountsState{accountsByHash, accountList, accountRows, pendingTokens, LatestAcc, NextAvatarID, database.Load(), savedLatest, savedNext, badgeCat}
 }
 
 func (s accountsState) restoreLocked() {
 	accountsByHash, accountList, accountRows, pendingTokens = s.byHash, s.list, s.rows, s.pending
 	LatestAcc, NextAvatarID, savedLatest, savedNext = s.latest, s.next, s.savedL, s.savedN
 	database.Store(s.db)
+	badgeCat = s.badges
 }
 
 // SwapAccountsForTest replaces the in-memory accounts with entries (access token or alias -> account; aliases share their

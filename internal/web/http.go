@@ -89,8 +89,6 @@ const profileBody = `{"result":{"name":"guest","newbie":true}}`
 // (GetIsEnableOnlinePush 0x1933b84 in IsValidShowPushBannerPopup 0x20eb178; boss-mp-addendum 7), e.g. a boss invite.
 const settingAllBody = `{"result":{"notiFlag":false,"changeCountry":false,"countryName":"","soundConfig":false,"notiConfig":{"onlineNotiYn":true,"ingameNotiYn":true,"squareInvtNotiYn":true},"privacyConfig":{},"roomSize":{"max":0,"cur":0}}}`
 
-const friendLineBuddyBody = `{"result":{"nextCursor":"0","buddyList":[],"bookmarks":[]}}`
-
 const (
 	inviteMissionBody = `{"result":{"inviteCount":0,"achievementList":[]}}`
 	inviteListBody    = `{"result":{"items":[]}}`
@@ -399,6 +397,7 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/cherry/event/", economy.HandleEventPopupImage)
 	mux.HandleFunc("/cherry/popup/", economy.HandlePopupImage)
 	mux.HandleFunc("/cherry/news/", economy.HandleNewsImage)
+	mux.HandleFunc("/cherry/badge/", handleBadgeImage)
 	mux.HandleFunc("/v4/home/integrated/info", economy.HandleHomeIntegratedInfo)
 	mux.HandleFunc("/v4/birthday/info/year", economy.HandleBirthdayInfoYear)
 	mux.HandleFunc("/v4/birthday/info/day", economy.HandleBirthdayInfoDay)
@@ -412,7 +411,7 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/v4/sync/friends/", handleFriendSync)
 	mux.HandleFunc("/v4/buddy/list/type/0", handleFriendSync)
 	mux.HandleFunc("/v4/square/friends/search", handleFriendSearch)
-	mux.HandleFunc("/v4/line/buddy/v4/list", httpx.HandleJSONBody(friendLineBuddyBody))
+	mux.HandleFunc("/v4/line/buddy/v4/list", handleLineBuddyList)
 	mux.HandleFunc("/v4/badge/infos/", handleBadgeInfos)
 	mux.HandleFunc("/v4/friends/invitation/mission/info", httpx.HandleJSONBody(inviteMissionBody))
 	mux.HandleFunc("/v4/friends/invitation/list", httpx.HandleJSONBody(inviteListBody))

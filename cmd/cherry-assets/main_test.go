@@ -273,19 +273,20 @@ func TestOriginsStayInArchive(t *testing.T) {
 		obj *object
 		ok  bool
 	}{
-		"generated pack":               {genPack(func(*object) {}), true},
-		"no recipe":                    {genPack(func(o *object) { o.recipe = "" }), false},
-		"reads an archive file":        {genPack(func(o *object) { o.path = filepath.Join(root, "garden", "1908231803.mworldpack") }), false},
-		"pack not at its key":          {genPack(func(o *object) { o.key = "static/garden/1999999999.mworldpack" }), false},
-		"generated in cherry/manifest": {&object{key: "cherry/manifest/x.json", path: outside, size: 1, md5: sum, generated: true, recipe: "test"}, false},
-		"generated outside cherry":     {&object{key: "static/misc/x.bin", path: outside, size: 1, md5: sum, generated: true, recipe: "test"}, false},
-		"original outside the archive": {&object{key: "static/garden/1900000000.mworldpack", path: outside, size: 1, pack: "garden", rel: "1900000000.mworldpack"}, false},
-		"original under cherry/":       {&object{key: "cherry/garden/1900000000.mworldpack", path: filepath.Join(root, "garden", "1908231803.mworldpack"), size: 1, pack: "garden", rel: "1900000000.mworldpack"}, false},
-		"Cherry-made item in a backup": {&object{key: "static/item/garden/428499999/dp.png", path: filepath.Join(root, "item", "custom", "123", "dp.png"), size: 1}, false},
-		"original landscape item":      {&object{key: "static/item/garden/428400003/dp.png", path: filepath.Join(root, "item", "custom", "123", "dp.png"), size: 1}, true},
-		"-cherry probe in a backup":    {&object{key: "static/animation/-cherry/dir", path: filepath.Join(root, "animation", "a.png"), size: 1}, false},
-		"cherry_day tile in a backup":  {&object{key: "static/ui/UIImage_hd/cherry_day01.png", path: filepath.Join(root, "animation", "a.png"), size: 1}, false},
-		"excluded bulk object":         {&object{key: "static/animation/world_icon/ds_easter_w_exchange_i0.png", path: filepath.Join(root, "animation", "a.png"), size: 1, cat: "animation", rel: "world_icon/ds_easter_w_exchange_i0.png"}, false},
+		"generated pack":                   {genPack(func(*object) {}), true},
+		"no recipe":                        {genPack(func(o *object) { o.recipe = "" }), false},
+		"reads an archive file":            {genPack(func(o *object) { o.path = filepath.Join(root, "garden", "1908231803.mworldpack") }), false},
+		"pack not at its key":              {genPack(func(o *object) { o.key = "static/garden/1999999999.mworldpack" }), false},
+		"generated in cherry/manifest":     {&object{key: "cherry/manifest/x.json", path: outside, size: 1, md5: sum, generated: true, recipe: "test"}, false},
+		"generated outside cherry":         {&object{key: "static/misc/x.bin", path: outside, size: 1, md5: sum, generated: true, recipe: "test"}, false},
+		"original outside the archive":     {&object{key: "static/garden/1900000000.mworldpack", path: outside, size: 1, pack: "garden", rel: "1900000000.mworldpack"}, false},
+		"original under cherry/":           {&object{key: "cherry/garden/1900000000.mworldpack", path: filepath.Join(root, "garden", "1908231803.mworldpack"), size: 1, pack: "garden", rel: "1900000000.mworldpack"}, false},
+		"Cherry-made item in a backup":     {&object{key: "static/item/garden/428499999/dp.png", path: filepath.Join(root, "item", "custom", "123", "dp.png"), size: 1}, false},
+		"original landscape item":          {&object{key: "static/item/garden/428400003/dp.png", path: filepath.Join(root, "item", "custom", "123", "dp.png"), size: 1}, true},
+		"-cherry probe in a backup":        {&object{key: "static/animation/-cherry/dir", path: filepath.Join(root, "animation", "a.png"), size: 1}, false},
+		"cherry_day tile in a backup":      {&object{key: "static/ui/UIImage_hd/cherry_day01.png", path: filepath.Join(root, "animation", "a.png"), size: 1}, false},
+		"cherry_badge picture in a backup": {&object{key: "static/ui/UIImage_hd/cherry_badge_1980000000_0a1b2c3d.png", path: filepath.Join(root, "animation", "a.png"), size: 1}, false},
+		"excluded bulk object":             {&object{key: "static/animation/world_icon/ds_easter_w_exchange_i0.png", path: filepath.Join(root, "animation", "a.png"), size: 1, cat: "animation", rel: "world_icon/ds_easter_w_exchange_i0.png"}, false},
 	}
 	for name, c := range cases {
 		err := checkOrigins(append(objs[:len(objs):len(objs)], c.obj), roots)

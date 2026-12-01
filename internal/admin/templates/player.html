@@ -103,6 +103,36 @@
 </div>
 </section>
 
+{{with .Page.Badges}}<section id="badges" class="page-section">
+<h2>Badges</h2>
+<p class="muted small">The worn badge shows beside the player's name in the game. A player wears one badge at a time. Owners and moderators grant, take away and wear them here; the catalog is on the Badges page (owner).</p>
+<div class="scroll"><table>
+<thead><tr><th>Picture</th><th>Name</th><th>Granted (UTC)</th><th>Worn</th><th></th></tr></thead>
+<tbody>
+{{range .Owned}}<tr>
+<td><img class="icon-preview" src="{{.Picture}}" alt="" loading="lazy"></td>
+<td>{{.Name}} <span class="muted small">#{{.ID}}</span></td>
+<td>{{.Got}}</td>
+<td>{{if .Worn}}<span class="pill">worn</span>{{else}}—{{end}}</td>
+<td>{{if .Worn}}<form method="post" action="/players/{{$.Player.ID}}/badges/wear" class="row-form"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seq" value="0"><button type="submit">Take off</button></form>{{else}}<form method="post" action="/players/{{$.Player.ID}}/badges/wear" class="row-form"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="seq" value="{{.Seq}}"><button type="submit">Wear</button></form>{{end}}
+<form method="post" action="/players/{{$.Player.ID}}/badges/revoke" class="row-form" data-confirm="Take this badge from the player? A worn badge comes off too. The audit trail keeps the line and your reason."><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="badge" value="{{.ID}}"><input type="text" name="reason" maxlength="200" placeholder="Reason (optional)" aria-label="Reason for revoking"> <button type="submit" class="danger">Revoke</button></form></td>
+</tr>
+{{else}}<tr class="empty"><td colspan="5">No badges yet.</td></tr>{{end}}
+</tbody>
+</table></div>
+{{if .Grant}}<form method="post" action="/players/{{$.Player.ID}}/badges/grant" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label><span class="label">Grant a badge</span>
+<select name="badge" required>{{range .Grant}}<option value="{{.ID}}">{{.Name}} (#{{.ID}})</option>{{end}}</select></label>
+<label><span class="label">Reason (optional)</span>
+<input type="text" name="reason" maxlength="200">
+<small class="help">Written to the audit trail.</small></label>
+<div class="actions"><button type="submit">Grant badge</button></div>
+</form>
+{{else if .Catalog}}<p class="empty-state">This player owns every badge in the catalog.</p>
+{{else}}<p class="empty-state">The catalog has no badges yet. The owner adds them on the Badges page.</p>{{end}}
+</section>{{end}}
+
 <section id="past-avatars" class="page-section">
 <h2>Past avatars</h2>
 {{if .Player.Identity}}{{if .Page.Past}}<p>The avatars this identity had before Delete Avatar removed them. Each record is kept.</p>

@@ -117,6 +117,7 @@ func AvatarInfoForAccount(acc AccountSnapshot) AvatarInfoResult {
 		Country: acc.Country, Items: avatarItemsFromInventory(AppearanceItemCodes(gender, acc.ItemCodes), acc.InventoryCodes, acc.DyeColors),
 		PetProfiles: []string{},
 		Profile:     img, ObsProfileImagePath: img, ObsWholeBodyProfileImagePath: wb,
+		BadgeIcon: acc.BadgeIcon,
 	}
 }
 
@@ -242,4 +243,6 @@ type AvatarInfoResult struct {
 	Profile                      string `json:"profile,omitempty"`
 	ObsProfileImagePath          string `json:"obsProfileImagePath,omitempty"`
 	ObsWholeBodyProfileImagePath string `json:"obsWholeBodyProfileImagePath,omitempty"`
+	// The worn badge's picture path (sDataAvatar::SetData reads badgeIcon; spec badges section 3.5): kept in the same object as the profile keys.
+	BadgeIcon string `json:"badgeIcon,omitempty"`
 }

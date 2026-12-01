@@ -28,6 +28,7 @@ type AccountSnapshot struct {
 	ItemCodes       []string
 	InventoryCodes  []string
 	ProfileImage    ProfileImage
+	BadgeIcon       string // picture path of the worn badge, "" when none (BadgeIconLocked); the profile, buddy, pin, news and chat readers send it
 	DiaryProfile    *DiaryProfile
 	DyeColors       map[string][]DyeColor
 	BirthdayClaims  map[int]int64 // birthday reward claims by avatar turn (economy/birthday.go); replaced, never edited in place
@@ -82,6 +83,7 @@ func AccountByAvatarID(id string) (AccountSnapshot, bool) {
 				ItemCodes:      AppearanceItemCodes(acc.Gender, acc.ItemCodes),
 				InventoryCodes: AccountOwnedCodes(acc),
 				ProfileImage:   acc.ProfileImage,
+				BadgeIcon:      BadgeIconLocked(acc),
 				DiaryProfile:   acc.DiaryProfile,
 				DyeColors:      acc.DyeColors,
 				Remodel:        acc.Remodel,
@@ -170,6 +172,9 @@ type Account struct {
 	GardenStats     GardenStats           // persistent Garden level, visit counters, and planet element
 	HighFive        HighFiveDay           // Square high-five daily targets, count, and reward claim (economy/highfive.go)
 	News            *NewsState            // What's NEW read watermarks, seen banners, and personal alerts (news.go); replaced, never edited in place
+	Badges          []OwnedBadge          // avatar badges owned, in grant order (badges.go); replaced, never edited in place
+	BadgeWorn       int                   // grant Seq of the worn badge; 0 = none
+	BadgeNextSeq    int                   // last grant Seq handed out; seqs are never reused
 }
 
 // HighFiveDay holds one game day (06:00 JST boundary) of Square high-five state.

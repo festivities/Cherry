@@ -33,6 +33,7 @@ type buddyRow struct {
 	ProfileImageURL     string `json:"profileImageUrl"`
 	ObsProfileImagePath string `json:"obsProfileImagePath"`
 	Bg                  string `json:"bg"`
+	BadgeIcon           string `json:"badgeIcon"`
 }
 
 func handleFriendSync(w http.ResponseWriter, r *http.Request) {
@@ -118,10 +119,11 @@ func handleFriendSync(w http.ResponseWriter, r *http.Request) {
 	}
 	official := economy.OfficialAidSet()
 	for _, rel := range rels {
-		name, img, bg := rel.aid, "", ""
+		name, img, bg, badge := rel.aid, "", "", ""
 		if acc, ok := store.AccountByAvatarID(rel.aid); ok {
 			name = acc.Name
 			img, _, bg = acc.ProfileImage.Fields()
+			badge = acc.BadgeIcon
 		}
 		// NaBaseFriendCell::SetAvatarImage (0x1c4431c) and NaRoomPartySearchCell (0x1ef9e60/0x1ef9d7c) gate on
 		// profileImageUrl != "" and bg != "", then fetch obsProfileImagePath.
@@ -130,7 +132,7 @@ func handleFriendSync(w http.ResponseWriter, r *http.Request) {
 		buddies = append(buddies, buddyRow{
 			AvatarNo: rel.aid, AvatarName: name, BuddyAvatarNo: rel.aid,
 			Status: rel.status, FriendStatus: rel.status, Bot: official[rel.aid], LineBuddyYn: "N", Mid: rel.aid,
-			ProfileImageURL: img, ObsProfileImagePath: img, Bg: bg,
+			ProfileImageURL: img, ObsProfileImagePath: img, Bg: bg, BadgeIcon: badge,
 		})
 	}
 	friends := 0
@@ -153,11 +155,12 @@ func handleFriendSync(w http.ResponseWriter, r *http.Request) {
 	}
 	// The Friends screen's own "Profile" row (NaFriendProfileCell, from the sync reply's top level) has the same gate:
 	// myProfileImageUrl non-empty, then obsProfileImagePath (friendlist-picture-spec 2026-11-22).
-	own, ownBg, ownName, ownAid := "", "", "", ""
+	own, ownBg, ownName, ownAid, ownBadge := "", "", "", "", ""
 	newbie := []newbieRow{} // the Suggested tab (suggested.go): an array even when empty
 	if actorOK {
 		own, _, ownBg = actor.ProfileImage.Fields()
 		ownName, ownAid = actor.Name, actor.Aid
+		ownBadge = store.BadgeIconOf(actor.Aid) // the requester's worn badge (ResFriendSyncWithCachePolicy reads badgeIcon here)
 		newbie = suggestedRows(actor, time.Now())
 	}
 	body, err := json.Marshal(map[string]any{
@@ -166,9 +169,31 @@ func handleFriendSync(w http.ResponseWriter, r *http.Request) {
 			"friendsCount": friends, "buddyList": buddies,
 			"newbieRecommendList": newbie, "nearbyRecommendList": []any{},
 			"bookmarks": bookmarks, "mid": ownAid, "myAvatarName": ownName,
-			"myProfileImageUrl": own, "obsProfileImagePath": own, "bg": ownBg,
+			"myProfileImageUrl": own, "obsProfileImagePath": own, "bg": ownBg, "badgeIcon": ownBadge,
 		},
 	})
+	if err != nil {
+		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, string(body))
+}
+
+// handleLineBuddyList is GET /v4/line/buddy/v4/list: the LINE buddy list is always empty here, and the requester's own worn
+// badge rides at the top level (ResFriendLineBuddyWithCachePolicyV4 0x1c2585c reads badgeIcon beside totalBuddyCnt, type and
+// obsProfileImagePath). "" when no badge is worn; the key is always sent.
+func handleLineBuddyList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		httpx.ServeNotFound(w)
+		return
+	}
+	badge := ""
+	if actor, ok := store.AccountForRequest(r); ok {
+		badge = store.BadgeIconOf(actor.Aid)
+	}
+	body, err := json.Marshal(map[string]any{"result": map[string]any{
+		"nextCursor": "0", "buddyList": []any{}, "bookmarks": []any{}, "badgeIcon": badge,
+	}})
 	if err != nil {
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
 		return
@@ -241,6 +266,7 @@ func handleProfile(w http.ResponseWriter, r *http.Request) {
 			"userPlanet":     acc.GardenStats.UserPlanet,
 		}
 		body["intro"] = profileIntro(acc) // ParseJson (0x1b6f000) reads result.intro as the Status Message
+		body["badgeIcon"] = acc.BadgeIcon // the worn badge's picture path; sDataProfileWithAvatarID reads result.badgeIcon (spec badges 3.5)
 		// "Avatar Birthday" (NaProfilePopup::SetBirthday 0x21de278): result.created read asString, epoch ms, shown at GMT+9;
 		// the row shows without birthday (Jan 1 1970 before f8180ef). birthday (asBool) = "today is the birthday": the
 		// profile's "Happy Birthday" and the Garden hat (NaGardenUILayer::SetAvatarBirthImage). duplogin-spec.md section 6.
@@ -1657,6 +1683,7 @@ func handleFriendSearch(w http.ResponseWriter, r *http.Request) {
 		candidate := friendSearchItem{
 			AvatarID: acc.Aid, CaricNickName: acc.Name, FriendStatus: strconv.Itoa(relNone),
 			ProfileURL: img, ObsProfileImagePath: img, WholeBodyProfileURL: wb, BG: bg,
+			BadgeIcon: store.BadgeIconLocked(acc), // under AccountsMu (this loop holds it)
 		}
 		if current, exists := byID[acc.Aid]; exists && current.CaricNickName <= candidate.CaricNickName {
 			continue

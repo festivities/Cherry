@@ -411,7 +411,11 @@ func partyAvatarInfo(aid uint64) []byte {
 		b = pbLen(b, 5, pbLen(nil, 1, []byte(code)))
 	}
 	b = pbLen(b, 6, []byte(acc.Country))
-	return pbLen(b, 10, []byte(acc.Skin))
+	b = pbLen(b, 10, []byte(acc.Skin))
+	if acc.BadgeIcon != "" { // LPNP::_AvatarInfoResult badge_icon (f12): the worn badge's picture path
+		b = pbLen(b, 12, []byte(acc.BadgeIcon))
+	}
+	return b
 }
 
 // partyPlayerInfo encodes PlayerInfo; move is the member's last _player_move.

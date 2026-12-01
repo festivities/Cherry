@@ -183,5 +183,6 @@ func pinRowFor(aid string) (pinRow, bool) {
 	}
 	img, _, bg := acc.ProfileImage.Fields()
 	row.AvatarName, row.ProfileImageURL, row.ObsProfileImageURL, row.ProfileBgURL = acc.Name, img, img, bg
+	row.BadgeIcon = acc.BadgeIcon
 	return row, true
 }

@@ -1,9 +1,11 @@
 package web
 
 import (
+	"encoding/json"
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -96,8 +98,9 @@ func handleAvatarProfileSave(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := httpx.ReadNativeBody(r)
 	var req struct {
-		Name  string `json:"name"`
-		Intro string `json:"intro"`
+		Name        string          `json:"name"`
+		Intro       string          `json:"intro"`
+		BadgeIconNo json.RawMessage `json:"badgeIconNo"`
 	}
 	if err == nil {
 		_, err = httpx.UnmarshalNativeJSON(raw, &req)
@@ -127,9 +130,13 @@ func handleAvatarProfileSave(w http.ResponseWriter, r *http.Request) {
 	if req.Name != "" { // the stock client always sends one (an empty nickname is refused before sending)
 		name = economy.MaskBannedWords(req.Name)
 	}
+	previousWorn := acc.BadgeWorn
+	if len(req.BadgeIconNo) > 0 && string(req.BadgeIconNo) != "null" { // absent: the worn badge stays
+		wearBadge(acc, req.BadgeIconNo)
+	}
 	acc.Name, acc.DiaryProfile = name, &next
 	if err := store.SaveLocked(nil, acc); err != nil {
-		acc.Name, acc.DiaryProfile = previousName, previous
+		acc.Name, acc.DiaryProfile, acc.BadgeWorn = previousName, previous, previousWorn
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
 		return
 	}
@@ -137,6 +144,25 @@ func handleAvatarProfileSave(w http.ResponseWriter, r *http.Request) {
 		renameSocialCopies(acc.Aid, name)
 	}
 	httpx.WriteJSON(w, http.StatusOK, `{"result":true}`)
+}
+
+// wearBadge applies badgeIconNo of the profile save to acc (caller holds AccountsMu, saves acc). The stock client sends the
+// inventorySeq of the chosen badge as a decimal string, or "-1" for none; a number is taken too. "-1" takes the badge off, an
+// owned seq wears it, and anything else is refused and logged: the worn badge stays.
+func wearBadge(acc *store.Account, raw json.RawMessage) {
+	text := strings.Trim(string(raw), `"`)
+	if text == "-1" {
+		_ = store.WearBadgeLocked(acc, 0)
+		return
+	}
+	if seq, err := strconv.Atoi(text); err == nil && seq > 0 && store.WearBadgeLocked(acc, seq) == nil {
+		return
+	}
+	value := text
+	if _, err := strconv.Atoi(text); err != nil {
+		value = "bad"
+	}
+	log.Printf("cherry: badge wear refused aid=%s value=%s", acc.Aid, value)
 }
 
 // handleDiaryProfile serves GET /v4/diary/profile/<aid>. Every viewer except the owner gets a secret field
@@ -267,14 +293,79 @@ func handleProfilePhotoSave(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, `{"result":true}`)
 }
 
-// handleMileageInven serves GET /v4/mileage/inven/items with no items. Any failure here (even a 404)
-// makes the profile edit page show its "Unable to connect" retry screen (ErrMileageInvenURL posts 11625).
+// mileageItemJSON is one row of GET mileage/inven/items (MileageItem::ParseJson 0x1fe5f20): every field is a string except
+// nowSetYn and newArrival (asBool). A badge row has type and category BADGE; inventorySeq is the seq the profile save sends
+// back to wear it.
+type mileageItemJSON struct {
+	InventorySeq    string `json:"inventorySeq"`
+	ItemCode        string `json:"itemCode"`
+	ItemName        string `json:"itemName"`
+	ItemImagePath   string `json:"itemImagePath"`
+	ItemDpImagePath string `json:"itemDpImagePath"`
+	ItemType        string `json:"itemType"`
+	CategoryCode    string `json:"categoryCode"`
+	Price           string `json:"price"`
+	NowSetYn        bool   `json:"nowSetYn"`
+	NewArrival      bool   `json:"newArrival"`
+}
+
+// mileageInvenResult is the result of GET mileage/inven/items; ResMileageInvenURL reads totalCount and the cursors as strings.
+type mileageInvenResult struct {
+	Items          []mileageItemJSON `json:"items"`
+	TotalCount     string            `json:"totalCount"`
+	NextCursor     string            `json:"nextCursor"`
+	PreviousCursor string            `json:"previousCursor"`
+}
+
+// handleMileageInven serves GET /v4/mileage/inven/items: the signed-in account's badges (the Diary profile edit's badge list).
+// Any failure here (even a 404) makes the profile edit page show its "Unable to connect" retry screen (ErrMileageInvenURL
+// posts 11625), so every answer has this shape: an unknown session gets the empty list.
 func handleMileageInven(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		httpx.ServeNotFound(w)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, `{"result":{"items":[],"totalCount":"0","nextCursor":"","previousCursor":""}}`)
+	store.AccountsMu.Lock()
+	res := mileageInvenResult{Items: []mileageItemJSON{}, TotalCount: "0"}
+	if acc := store.SessionAccountLocked(r); acc != nil {
+		res = mileageInvenOfLocked(acc)
+	}
+	store.AccountsMu.Unlock()
+	body, err := json.Marshal(struct {
+		Result mileageInvenResult `json:"result"`
+	}{res})
+	if err != nil {
+		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, string(body))
+}
+
+// mileageInvenOfLocked lists acc's badges in grant order (a badge that left the catalog is not listed), then marks the listed
+// ones seen with one save when any was new: the list answers the state before the mark. Caller holds AccountsMu.
+func mileageInvenOfLocked(acc *store.Account) mileageInvenResult {
+	res := mileageInvenResult{Items: []mileageItemJSON{}}
+	for _, o := range acc.Badges {
+		b, ok := store.BadgeByIDLocked(o.ID)
+		if !ok {
+			continue
+		}
+		picture := store.BadgePath(b)
+		res.Items = append(res.Items, mileageItemJSON{
+			InventorySeq: strconv.Itoa(o.Seq), ItemCode: "cherry_badge_" + strconv.FormatInt(b.ID, 10), ItemName: b.Name,
+			ItemImagePath: picture, ItemDpImagePath: picture, ItemType: "BADGE", CategoryCode: "BADGE", Price: "0",
+			NowSetYn: o.Seq == acc.BadgeWorn, NewArrival: !o.Seen,
+		})
+	}
+	res.TotalCount = strconv.Itoa(len(res.Items))
+	prev := acc.Badges
+	if store.SeeBadgesLocked(acc) {
+		if err := store.SaveLocked(nil, acc); err != nil {
+			acc.Badges = prev
+			log.Printf("cherry: badges seen not saved aid=%s: %v", acc.Aid, err)
+		}
+	}
+	return res
 }
 
 // handleProfileIntroSave serves POST /v4/profile/intro/. The body replaces the account's whole profile

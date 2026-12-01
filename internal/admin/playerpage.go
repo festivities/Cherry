@@ -3,6 +3,7 @@ package admin
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -57,6 +58,7 @@ var playerSections = []link{
 	{Href: "#garden-bag", Label: "Garden bag"},
 	{Href: "#butlers", Label: "Butlers"},
 	{Href: "#social", Label: "Social"},
+	{Href: "#badges", Label: "Badges"}, // no section for an account with no avatar: see handlePlayer
 	{Href: "#past-avatars", Label: "Past avatars"},
 	{Href: "#moderation", Label: "Moderation"},
 	{Href: "#ledger", Label: "Ledger"},
@@ -79,8 +81,9 @@ type playerPage struct {
 	Audit                    []store.AuditRow
 	Grants                   []grantKind
 	Materials                []economy.GatherDrop
-	Past                     []deletedRow // the deleted avatars of this identity (deleted.go), newest first
-	CanMove                  bool         // the owner may move this avatar to another identity (avatarmove.go)
+	Past                     []deletedRow  // the deleted avatars of this identity (deleted.go), newest first
+	CanMove                  bool          // the owner may move this avatar to another identity (avatarmove.go)
+	Badges                   *playerBadges // the badge section (playerbadges.go); nil for an account with no avatar
 }
 
 // ledgerWindowOf reads the ledger window query value. An absent value is the default; an unknown value is refused.
@@ -205,6 +208,12 @@ func (s *Server) handlePlayer(w http.ResponseWriter, r *http.Request, sess sessi
 	v.Posts, v.Entries, v.Comments = writingRows(writing)
 	v.Media = mediaRows(pictures)
 	page.CanMove = s.isOwner(sess) && p.Aid != "0"
+	if p.Aid == "0" {
+		page.Sections = slices.DeleteFunc(slices.Clone(page.Sections), func(l link) bool { return l.Href == "#badges" })
+	} else if page.Badges, err = playerBadgesOf(id); err != nil {
+		s.storeError(w, err)
+		return
+	}
 	v.Page = page
 	s.render(w, http.StatusOK, "player", v)
 }

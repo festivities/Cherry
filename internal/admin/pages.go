@@ -53,6 +53,7 @@ var navGroups = []navGroup{
 	{"Content", []link{
 		{Href: "/items", Label: "Item names", MinRole: roleHelper},
 		{Href: "/garden-buttons", Label: "Garden buttons", MinRole: roleOwner},
+		{Href: "/badges", Label: "Badges", MinRole: roleOwner},
 		{Href: "/docs", Label: "Documents", MinRole: roleModerator},
 	}},
 	{"System", []link{
@@ -121,6 +122,15 @@ var notices = map[string]string{
 	"broadcast-sent":            "The announcement was sent to all currently online players. The audit trail has the line.",
 	"review-requested":          "The draft is sent to the owner for review. It goes live only when the owner publishes it.",
 	"review-rejected":           "The review is rejected. The draft stays in the history; its author can change it and send it again.",
+	"badge-added":               "The badge is added. Its picture is served at once; grant it to a player from the player's page.",
+	"badge-official-added":      "The game's official shield is a badge now. Its picture is the game's own file, read through the asset store each time.",
+	"badge-renamed":             "The badge is renamed. The audit trail has the line.",
+	"badge-removed":             "The badge is removed. It is taken from every player who owned it, and a worn one came off. The audit trail has the line.",
+	"badge-granted":             "The badge is granted. The audit trail has the line and your reason.",
+	"badge-already-owned":       "The player already owns this badge. Nothing changed.",
+	"badge-revoked":             "The badge is taken from the player. If it was worn, it came off. The audit trail has the line and your reason.",
+	"badge-worn":                "The badge is worn now. The audit trail has the line.",
+	"badge-unworn":              "The badge is taken off. The audit trail has the line.",
 }
 
 // check is a validation result shown on a version page, or next to the draft editor when a draft just saved was refused
@@ -216,6 +226,7 @@ type view struct {
 	Broadcast *broadcastPage
 	// Garden buttons (gardenbuttons.go)
 	GardenButtons *gardenButtonsPage
+	Badges        badgesPage // the Badges page (badges.go)
 	Search        searchPage
 	Settings      settingsPage
 
@@ -367,6 +378,10 @@ func (s *Server) storeError(w http.ResponseWriter, err error) {
 		s.fail(w, http.StatusConflict, err.Error())
 	case errors.Is(err, store.ErrDocumentTooLarge):
 		s.fail(w, http.StatusRequestEntityTooLarge, err.Error())
+	case errors.Is(err, store.ErrNoBadge):
+		s.fail(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, store.ErrNoOriginal):
+		s.fail(w, http.StatusConflict, err.Error())
 	case errors.Is(err, store.ErrBadInput):
 		s.fail(w, http.StatusBadRequest, err.Error())
 	default:

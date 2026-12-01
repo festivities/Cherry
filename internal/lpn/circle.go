@@ -1261,6 +1261,9 @@ func circleAvatarInfo(aid uint64) []byte {
 	b = pbLen(b, 2, []byte(acc.Name))
 	b = pbVar(b, 3, squareSex(acc.Gender))
 	b = pbLen(b, 9, []byte(acc.Skin))
+	if acc.BadgeIcon != "" { // CIRCLE::AvatarInfo badge_icon (f10): the worn badge's picture path
+		b = pbLen(b, 10, []byte(acc.BadgeIcon))
+	}
 	for _, code := range acc.ItemCodes {
 		if n, ok := SquareNumericItem(code); ok {
 			b = pbLen(b, 14, pbVar(nil, 1, n))
