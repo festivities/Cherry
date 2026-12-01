@@ -679,3 +679,48 @@ func TestRoomRemodelThirdFloorAndTileSize(t *testing.T) {
 		t.Fatalf("LEVEL_1 tileSize after apply = %v, want 12", ri["tileSize"])
 	}
 }
+
+func TestRoomSaveDefaultWallFloorSeqZero(t *testing.T) {
+	acc := decorSetup(t)
+	decorReq(t, "dtok", http.MethodGet, "/v4/inven/interior/items/all", "")
+	// LEVEL_2 is unlocked by default; put LEVEL_1 on default floor & wall (seq 0) to verify elsewhere ignores seq 0.
+	store.AccountsMu.Lock()
+	acc.Rooms["LEVEL_1"] = store.RoomLayout{Placed: []store.RoomPlaced{}}
+	store.AccountsMu.Unlock()
+
+	chair := seqOf(t, acc, "RUCH0011X")
+	wall := seqOf(t, acc, "RUWA000HR")
+	floor := seqOf(t, acc, "RUTI0007H")
+
+	// 1. Saving on LEVEL_2 while LEVEL_1 uses default seq 0 wall/floor, including default seq 0 rows in
+	// additionItems / deleteItems, must succeed (elsewhere must not contain seq 0).
+	body := `{"additionItems":[{"seq":0,"cd":"` + room.RoomFloorCode + `"},{"seq":0,"cd":"` + room.RoomWallCode + `"},` +
+		rowJSON(chair, "RUCH0011X", 2, 2, 0, "FR") + `],"deleteItems":[0],"groundLevel":"LEVEL_2"}`
+	if got := saveRoom(t, body); got != `{"result":true}` {
+		t.Fatalf("LEVEL_2 save with default seq 0 = %s, want true", got)
+	}
+	info := decorRoomInfo(t, "/v4/room/myroom/LEVEL_2", "dtok")
+	if info["floor"].(map[string]any)["seq"] != "0" || info["wall"].(map[string]any)["seq"] != "0" || len(info["item"].([]any)) != 1 {
+		t.Fatalf("LEVEL_2 after save = %v", info)
+	}
+
+	// 2. Equip a custom wall/floor on LEVEL_2, then reset both back to default (seq 0) while deleting old seqs and 0.
+	equip := `{"additionItems":[{"seq":` + fmt.Sprint(wall) + `,"cd":"RUWA000HR"},{"seq":` + fmt.Sprint(floor) + `,"cd":"RUTI0007H"}],"groundLevel":"LEVEL_2"}`
+	if got := saveRoom(t, equip); got != `{"result":true}` {
+		t.Fatalf("equip wall/floor = %s", got)
+	}
+	reset := `{"additionItems":[{"seq":0,"cd":"` + room.RoomWallCode + `"},{"seq":0,"cd":"` + room.RoomFloorCode + `"}],"deleteItems":[0,` + fmt.Sprint(wall) + `,` + fmt.Sprint(floor) + `],"groundLevel":"LEVEL_2"}`
+	if got := saveRoom(t, reset); got != `{"result":true}` {
+		t.Fatalf("reset wall/floor to default seq 0 = %s, want true", got)
+	}
+	info = decorRoomInfo(t, "/v4/room/myroom/LEVEL_2", "dtok")
+	if info["floor"].(map[string]any)["seq"] != "0" || info["wall"].(map[string]any)["seq"] != "0" {
+		t.Fatalf("LEVEL_2 after reset = %v", info)
+	}
+
+	// 3. Seq 0 with a non-wall/non-tile furniture code is still rejected.
+	bad := `{"additionItems":[` + rowJSON(0, "RUCH0011X", 3, 3, 0, "FR") + `],"groundLevel":"LEVEL_2"}`
+	if got := saveRoom(t, bad); got != `{"result":false}` {
+		t.Fatalf("seq 0 furniture = %s, want false", got)
+	}
+}

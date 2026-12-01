@@ -1257,9 +1257,16 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 	if economy.ServeDyeMask(w, r) {
 		return
 	}
-	// A furniture facing the backups lack (Room Deco rotation): its mirror partner flipped (thumbs.ServeMirroredFacing).
+	// A furniture facing the backups lack (Room Deco rotation / Interior Shop preview): mirror, opposite facing,
+	// or transparent foreground overlay (thumbs.ServeMirroredFacing).
 	if r.Method == http.MethodGet {
 		if kind, id, file, ok := assets.ItemRoute(r.URL.Path); ok && thumbs.ServeMirroredFacing(w, kind, id, file) {
+			return
+		}
+	}
+	// Missing Interior Shop preview sprites (tile/mood/weather ex.png, original landscape fl_l0_a00.png).
+	if r.Method == http.MethodGet {
+		if kind, id, file, ok := assets.ItemRoute(r.URL.Path); ok && thumbs.ServeItemPreview(w, kind, id, file) {
 			return
 		}
 	}

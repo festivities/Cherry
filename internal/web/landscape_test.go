@@ -35,4 +35,7 @@ func TestGeneratedLandscapeFilesSkipTheStream(t *testing.T) {
 	if code, body := bodyOf(t, http.MethodGet, "/arts_item_garden_428499999/dp.png"); code != http.StatusOK || !strings.HasPrefix(body, "\x89PNG") {
 		t.Fatalf("generated dp.png = %d, not a PNG", code)
 	}
+	if code, body := bodyOf(t, http.MethodGet, "/arts_item_garden_428499999/fl_l0_a00.png"); code != http.StatusOK || !strings.HasPrefix(body, "\x89PNG") {
+		t.Fatalf("generated fl_l0_a00.png = %d, not a PNG", code)
+	}
 }

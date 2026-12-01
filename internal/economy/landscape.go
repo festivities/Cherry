@@ -204,6 +204,14 @@ func ServeLandscapeFile(w http.ResponseWriter, r *http.Request) bool {
 		if sky, err = gardenSky(stem); err == nil {
 			body, err = thumbs.LandscapeDP(stem, sky)
 		}
+	case "fl_l0_a00.png":
+		// The Interior Shop preview pane requests fl_l0_a00.png (from dirMask=64 in the template artsitem);
+		// landscapes are never placed as Garden NPCs, so serve a cached 2x preview of the generated dp.png.
+		contentType = "image/png"
+		var sky thumbs.Sky
+		if sky, err = gardenSky(stem); err == nil {
+			body, err = thumbs.LandscapePreview(stem, sky)
+		}
 	default:
 		httpx.ServeNotFound(w)
 		return true
