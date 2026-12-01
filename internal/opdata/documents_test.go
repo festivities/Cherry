@@ -139,3 +139,27 @@ func TestSwapHotOnly(t *testing.T) {
 		t.Fatalf("Swap cold = %v, %v, %+v; want no change", ok, err, cold.Get())
 	}
 }
+
+// TestDraftBody: a FullDrafts document starts a draft from its value encoded again (an omitted key appears, & stays as
+// typed, a body that does not decode is shown as stored); any other document starts from the stored body.
+func TestDraftBody(t *testing.T) {
+	New("sample-full.json", []byte(`{"n":1,"name":"a"}`), checkSample, nil).FullDrafts()
+	New("sample-plain.json", []byte(`{"n":1,"name":"a"}`), checkSample, nil)
+	if got := string(DraftBody("sample-full.json", []byte(`{"n":2}`))); got != "{\n  \"n\": 2,\n  \"name\": \"\"\n}\n" {
+		t.Fatalf("full draft = %q", got)
+	}
+	if got := string(DraftBody("sample-full.json", []byte(`{"n":2,"name":"x&y"}`))); !strings.Contains(got, `"x&y"`) {
+		t.Fatalf("full draft escaped the ampersand: %q", got)
+	}
+	for _, raw := range []string{`{"n":2,"bogus":1}`, `not json`} {
+		if got := string(DraftBody("sample-full.json", []byte(raw))); got != raw {
+			t.Fatalf("undecodable body %q became %q", raw, got)
+		}
+	}
+	if got := string(DraftBody("sample-plain.json", []byte(`{"n":2}`))); got != `{"n":2}` {
+		t.Fatalf("plain draft = %q", got)
+	}
+	if got := string(DraftBody("no-such.json", []byte(`{}`))); got != `{}` {
+		t.Fatalf("unknown document draft = %q", got)
+	}
+}

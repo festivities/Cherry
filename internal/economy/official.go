@@ -1,6 +1,8 @@
 package economy
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 
 	"cherry/data"
@@ -18,7 +20,9 @@ type OfficialConfig struct {
 }
 
 // OfficialAccount is one official account: its avatar id, its place in the Official tab (1 to 10, the client's bucket
-// limit), the https homepage its profile button opens ("" = no button) and per-account behaviour toggles.
+// limit), the https homepage its profile button opens ("" = no button) and four per-account booleans. All four default
+// to true when the key is omitted, AutoAccept included (owner decision 2026-12-01); an explicit null keeps the default.
+// The staff editor shows every key with its value (officialFile.FullDrafts), so each boolean can be toggled there.
 //
 // Only OfficialProfile controls whether the client shows the Homepage button: NaProfilePopupData::InitProfileOwnerType
 // (0x21e0128) selects the brand profile layout (mode 2, which adds buttons 85 Diary and 113 Homepage) only when
@@ -28,34 +32,33 @@ type OfficialAccount struct {
 	Aid                string `json:"aid"`
 	Order              int    `json:"order"`
 	Homepage           string `json:"homepage"`
-	OfficialProfile    *bool  `json:"official_profile,omitempty"`     // default true: sends bot=true on /v4/profile/<aid> for viewers (required for Homepage button)
-	OfficialOwnProfile *bool  `json:"official_own_profile,omitempty"` // default true: also sends bot=true when viewing own profile (shield badge, hides own stats strip)
-	ShowBirthday       *bool  `json:"show_birthday,omitempty"`        // default true: sends useBrthYn=true on /v4/profile/<aid> so Avatar Birthday stays visible when bot=true
-	AutoAccept         bool   `json:"auto_accept,omitempty"`          // default false: auto-accepts POST /v4/friend/apply/ toward this official account
+	OfficialProfile    bool   `json:"official_profile"`     // sends bot=true on /v4/profile/<aid> for viewers (required for Homepage button)
+	OfficialOwnProfile bool   `json:"official_own_profile"` // also sends bot=true when viewing own profile (shield badge, hides own stats strip)
+	ShowBirthday       bool   `json:"show_birthday"`        // sends useBrthYn=true on /v4/profile/<aid> so Avatar Birthday stays visible when bot=true
+	AutoAccept         bool   `json:"auto_accept"`          // auto-accepts POST /v4/friend/apply/ toward this official account
 }
 
-// OfficialProfileEnabled reports whether GET /v4/profile/<aid> uses the official (bot=true) profile mode.
-// Omitted defaults to true so the profile Homepage button is shown out of the box.
-func (a OfficialAccount) OfficialProfileEnabled() bool {
-	return a.OfficialProfile == nil || *a.OfficialProfile
-}
-
-// OfficialOwnProfileEnabled reports whether viewing this account's own profile also sends bot=true
-// (when OfficialProfileEnabled is true). Omitted defaults to true.
-func (a OfficialAccount) OfficialOwnProfileEnabled() bool {
-	return a.OfficialOwnProfile == nil || *a.OfficialOwnProfile
-}
-
-// ShowBirthdayEnabled reports whether GET /v4/profile/<aid> sends useBrthYn=true when bot=true so Avatar Birthday stays visible.
-// Omitted defaults to true.
-func (a OfficialAccount) ShowBirthdayEnabled() bool {
-	return a.ShowBirthday == nil || *a.ShowBirthday
+// UnmarshalJSON decodes one account with the four booleans true unless their key is present. An unknown key inside an
+// account is an error, as in opdata.Decode: this method's own decoder is what keeps the outer DisallowUnknownFields
+// from being skipped.
+func (a *OfficialAccount) UnmarshalJSON(b []byte) error {
+	type plain OfficialAccount
+	p := plain{OfficialProfile: true, OfficialOwnProfile: true, ShowBirthday: true, AutoAccept: true}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
+		return err
+	}
+	*a = OfficialAccount(p)
+	return nil
 }
 
 // maxOfficialAccounts bounds the list.
 const maxOfficialAccounts = 50
 
-var officialFile = opdata.NewHot("official.json", data.OfficialJSON, checkOfficialConfig, nil)
+// officialFile's staff draft starts from the decoded document encoded again, so the editor shows every key (booleans
+// included) with its value.
+var officialFile = opdata.NewHot("official.json", data.OfficialJSON, checkOfficialConfig, nil).FullDrafts()
 
 // OfficialAccounts is the listed official accounts in document order (never nil).
 func OfficialAccounts() []OfficialAccount {

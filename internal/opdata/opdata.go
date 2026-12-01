@@ -80,6 +80,29 @@ func newDocument[T any](name string, embedded []byte, check, verify func(*T) err
 	return f
 }
 
+// FullDrafts makes the staff UI start a draft of this document from its decoded value encoded again, so every key the
+// type writes is in the form, an omitted optional key with its default. Keys then follow the type's order. A body that
+// does not decode is shown as stored. It returns f, for use at the declaration.
+func (f *File[T]) FullDrafts() *File[T] {
+	mu.Lock()
+	defer mu.Unlock()
+	documents[f.name].draft = func(raw []byte) []byte {
+		v, err := Decode[T](raw, nil)
+		if err != nil {
+			return raw
+		}
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false) // an https URL keeps its & as typed
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(v); err != nil {
+			return raw
+		}
+		return b.Bytes()
+	}
+	return f
+}
+
 // NewSwitch declares a configuration switch (streaming.json, itemconv.json): the same file and config-dir override as
 // New, but not a document, so the database never stores it.
 func NewSwitch[T any](name string, embedded []byte) *File[T] {

@@ -19,8 +19,21 @@ type document struct {
 	hot      bool // NewHot: a publish or rollback is live at once (Swap)
 	validate func(raw []byte) error
 	apply    func(raw []byte, where string, u use) error
-	fallback func() error // the config file, else the embedded default (File.loadFallback)
-	embedded []byte       // the default in data/ (Embedded)
+	fallback func() error            // the config file, else the embedded default (File.loadFallback)
+	embedded []byte                  // the default in data/ (Embedded)
+	draft    func(raw []byte) []byte // FullDrafts: the body a staff draft starts from (nil = raw as stored)
+}
+
+// DraftBody is the body the staff UI starts a draft of document name from: raw re-encoded with every key when the
+// document asked for it (File.FullDrafts), else raw unchanged.
+func DraftBody(name string, raw []byte) []byte {
+	mu.Lock()
+	d, ok := documents[name]
+	mu.Unlock()
+	if !ok || d.draft == nil {
+		return raw
+	}
+	return d.draft(raw)
 }
 
 // Embedded returns the default body of document name as built into the binary (the staff UI prefills a draft with it).

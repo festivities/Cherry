@@ -38,21 +38,22 @@ func TestOfficialValidation(t *testing.T) {
 		}
 	}
 	bad := map[string]string{
-		"no origin":      `{"note":"test","accounts":[]}`,
-		"origin mixed":   `{"origin":"mixed","note":"test","accounts":[]}`,
-		"unknown key":    `{"origin":"cherry","note":"test","accounts":[],"extra":1}`,
-		"aid not digits": officialDoc(`{"aid":"abc","order":1,"homepage":""}`),
-		"aid empty":      officialDoc(`{"aid":"","order":1,"homepage":""}`),
-		"aid zero":       officialDoc(`{"aid":"0","order":1,"homepage":""}`),
-		"aid too long":   officialDoc(`{"aid":"123456789012345678901","order":1,"homepage":""}`),
-		"duplicate aid":  officialDoc(`{"aid":"10","order":1,"homepage":""},{"aid":"10","order":2,"homepage":""}`),
-		"order 0":        officialDoc(`{"aid":"10","order":0,"homepage":""}`),
-		"order 11":       officialDoc(`{"aid":"10","order":11,"homepage":""}`),
-		"http homepage":  officialDoc(`{"aid":"10","order":1,"homepage":"http://example.com"}`),
-		"javascript":     officialDoc(`{"aid":"10","order":1,"homepage":"javascript:alert(1)"}`),
-		"relative url":   officialDoc(`{"aid":"10","order":1,"homepage":"/home"}`),
-		"more than 50":   officialDoc(strings.Join(fiftyOne, ",")),
-		"no order key":   officialDoc(`{"aid":"10","homepage":""}`),
+		"no origin":              `{"note":"test","accounts":[]}`,
+		"origin mixed":           `{"origin":"mixed","note":"test","accounts":[]}`,
+		"unknown key":            `{"origin":"cherry","note":"test","accounts":[],"extra":1}`,
+		"aid not digits":         officialDoc(`{"aid":"abc","order":1,"homepage":""}`),
+		"aid empty":              officialDoc(`{"aid":"","order":1,"homepage":""}`),
+		"aid zero":               officialDoc(`{"aid":"0","order":1,"homepage":""}`),
+		"aid too long":           officialDoc(`{"aid":"123456789012345678901","order":1,"homepage":""}`),
+		"duplicate aid":          officialDoc(`{"aid":"10","order":1,"homepage":""},{"aid":"10","order":2,"homepage":""}`),
+		"order 0":                officialDoc(`{"aid":"10","order":0,"homepage":""}`),
+		"order 11":               officialDoc(`{"aid":"10","order":11,"homepage":""}`),
+		"http homepage":          officialDoc(`{"aid":"10","order":1,"homepage":"http://example.com"}`),
+		"javascript":             officialDoc(`{"aid":"10","order":1,"homepage":"javascript:alert(1)"}`),
+		"relative url":           officialDoc(`{"aid":"10","order":1,"homepage":"/home"}`),
+		"more than 50":           officialDoc(strings.Join(fiftyOne, ",")),
+		"no order key":           officialDoc(`{"aid":"10","homepage":""}`),
+		"unknown key in account": officialDoc(`{"aid":"10","order":1,"homepage":"","bogus":1}`),
 	}
 	for name, raw := range bad {
 		if err := opdata.Validate("official.json", []byte(raw)); err == nil {
@@ -77,8 +78,8 @@ func TestOfficialPublishIsLive(t *testing.T) {
 		t.Fatalf("after publish OfficialAidSet = %v, want {4001}", set)
 	}
 	acc, ok := OfficialAccountByAid("4001")
-	if !ok || !acc.OfficialProfileEnabled() || !acc.OfficialOwnProfileEnabled() || !acc.ShowBirthdayEnabled() || acc.AutoAccept {
-		t.Fatalf("defaults for 4001 = %+v (ok=%v), want profile=true own=true birthday=true auto_accept=false", acc, ok)
+	if !ok || !acc.OfficialProfile || !acc.OfficialOwnProfile || !acc.ShowBirthday || !acc.AutoAccept {
+		t.Fatalf("defaults for 4001 = %+v (ok=%v), want all four true", acc, ok)
 	}
 	restore()
 	if got := OfficialAccounts(); len(got) != 0 {
@@ -89,17 +90,55 @@ func TestOfficialPublishIsLive(t *testing.T) {
 	}
 }
 
-// TestOfficialBooleanOverrides verifies explicit false/true values override the defaults.
+// TestOfficialBooleanOverrides verifies an explicit false on each boolean overrides its default true, and an explicit true
+// is kept.
 func TestOfficialBooleanOverrides(t *testing.T) {
 	restore, err := SetOfficialForTest(officialDoc(
-		`{"aid":"4010","order":1,"homepage":"https://example.com","official_profile":false,"official_own_profile":false,"show_birthday":false,"auto_accept":true}`,
+		`{"aid":"4010","order":1,"homepage":"https://example.com","official_profile":false,"official_own_profile":false,"show_birthday":false,"auto_accept":false},` +
+			`{"aid":"4011","order":2,"homepage":"","auto_accept":true}`,
 	))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(restore)
 	acc, ok := OfficialAccountByAid("4010")
-	if !ok || acc.OfficialProfileEnabled() || acc.OfficialOwnProfileEnabled() || acc.ShowBirthdayEnabled() || !acc.AutoAccept {
-		t.Fatalf("overrides = %+v (ok=%v)", acc, ok)
+	if !ok || acc.OfficialProfile || acc.OfficialOwnProfile || acc.ShowBirthday || acc.AutoAccept {
+		t.Fatalf("explicit false = %+v (ok=%v), want all four false", acc, ok)
+	}
+	acc, ok = OfficialAccountByAid("4011")
+	if !ok || !acc.AutoAccept || !acc.OfficialProfile {
+		t.Fatalf("explicit auto_accept true = %+v (ok=%v), want auto_accept and the default profile true", acc, ok)
+	}
+}
+
+// TestOfficialBooleanNullKeepsDefault: an explicit null is not a value for a bool, so the default true stays.
+func TestOfficialBooleanNullKeepsDefault(t *testing.T) {
+	raw := officialDoc(`{"aid":"4020","order":1,"homepage":"","official_profile":null,"official_own_profile":null,"show_birthday":null,"auto_accept":null}`)
+	if err := opdata.Validate("official.json", []byte(raw)); err != nil {
+		t.Fatalf("null booleans: %v, want valid", err)
+	}
+	restore, err := SetOfficialForTest(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restore)
+	acc, ok := OfficialAccountByAid("4020")
+	if !ok || !acc.OfficialProfile || !acc.OfficialOwnProfile || !acc.ShowBirthday || !acc.AutoAccept {
+		t.Fatalf("null booleans = %+v (ok=%v), want all four true", acc, ok)
+	}
+}
+
+// TestOfficialDraftShowsEveryKey: the staff editor starts from every key the type writes (FullDrafts), so an account that
+// omits its booleans shows them with the default true, and an explicit false shows as false.
+func TestOfficialDraftShowsEveryKey(t *testing.T) {
+	body := string(opdata.DraftBody("official.json", []byte(officialDoc(`{"aid":"4030","order":1,"homepage":""}`))))
+	for _, want := range []string{`"official_profile": true`, `"official_own_profile": true`, `"show_birthday": true`, `"auto_accept": true`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("draft of an account with no booleans lacks %s:\n%s", want, body)
+		}
+	}
+	body = string(opdata.DraftBody("official.json", []byte(officialDoc(`{"aid":"4030","order":1,"homepage":"","auto_accept":false}`))))
+	if !strings.Contains(body, `"auto_accept": false`) {
+		t.Errorf("draft with auto_accept false lacks it:\n%s", body)
 	}
 }

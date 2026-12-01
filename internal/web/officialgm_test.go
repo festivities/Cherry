@@ -265,8 +265,9 @@ func TestOfficialFriendSyncBotFlag(t *testing.T) {
 	}
 }
 
-// TestOfficialFriendApplyAutoAccept verifies POST /v4/friend/apply/ defaults to pending for official accounts (auto_accept
-// false), auto-accepts when auto_accept=true (idempotent on re-apply, respects blocks and self-add and actor's maxFriends cap).
+// TestOfficialFriendApplyAutoAccept verifies POST /v4/friend/apply/ auto-accepts toward an official account whose auto_accept
+// is omitted (default true, owner decision 2026-12-01) or true, stays pending with an explicit auto_accept=false, and that
+// re-apply is idempotent, blocks and self-add still refuse.
 func TestOfficialFriendApplyAutoAccept(t *testing.T) {
 	testutil.UseDatabase(t)
 	testutil.InstallAccounts(t, map[string]*store.Account{
@@ -274,6 +275,7 @@ func TestOfficialFriendApplyAutoAccept(t *testing.T) {
 		"tok-6202": {AccessToken: "tok-6202", Aid: "6202", Name: "Manual Official"},
 		"tok-6203": {AccessToken: "tok-6203", Aid: "6203", Name: "Auto Official"},
 		"tok-6204": {AccessToken: "tok-6204", Aid: "6204", Name: "Blocked Official", Blocked: []string{"6201"}},
+		"tok-6205": {AccessToken: "tok-6205", Aid: "6205", Name: "Default Official"},
 	})
 	store.SocialMu.Lock()
 	oldFriends := store.Friendships
@@ -285,15 +287,16 @@ func TestOfficialFriendApplyAutoAccept(t *testing.T) {
 		store.SocialMu.Unlock()
 	})
 	restore, err := economy.SetOfficialForTest(`{"origin":"cherry","note":"test","accounts":[` +
-		`{"aid":"6202","order":1,"homepage":""},` +
+		`{"aid":"6202","order":1,"homepage":"","auto_accept":false},` +
 		`{"aid":"6203","order":2,"homepage":"","auto_accept":true},` +
-		`{"aid":"6204","order":3,"homepage":"","auto_accept":true}]}`)
+		`{"aid":"6204","order":3,"homepage":"","auto_accept":true},` +
+		`{"aid":"6205","order":4,"homepage":""}]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(restore)
 
-	// Default (auto_accept omitted = false): stays pending.
+	// Explicit auto_accept=false: stays pending.
 	if rec := socialTestRequestAs(t, "tok-6201", http.MethodPost, "/v4/friend/apply/", `{"applyAvatarId":"6202"}`); rec.Code != http.StatusOK || rec.Body.String() != `{"result":1}` {
 		t.Fatalf("apply 6202 = %d %s", rec.Code, rec.Body.String())
 	}
@@ -323,6 +326,21 @@ func TestOfficialFriendApplyAutoAccept(t *testing.T) {
 	store.SocialMu.Unlock()
 	if stateAuto != "accepted" {
 		t.Fatalf("6203 friendship state = %q, want accepted", stateAuto)
+	}
+
+	// auto_accept omitted (default true): accepted immediately.
+	if rec := socialTestRequestAs(t, "tok-6201", http.MethodPost, "/v4/friend/apply/", `{"applyAvatarId":"6205"}`); rec.Code != http.StatusOK || rec.Body.String() != `{"result":1}` {
+		t.Fatalf("apply 6205 = %d %s", rec.Code, rec.Body.String())
+	}
+	store.SocialMu.Lock()
+	iDefault := store.FriendshipIndex("6201", "6205", "")
+	stateDefault := ""
+	if iDefault >= 0 {
+		stateDefault = store.Friendships[iDefault].State
+	}
+	store.SocialMu.Unlock()
+	if stateDefault != "accepted" {
+		t.Fatalf("6205 (auto_accept omitted) friendship state = %q, want accepted", stateDefault)
 	}
 
 	// Blocked official still refuses with 19500.

@@ -286,7 +286,7 @@ func profileBodyFor(aid, name string, hasGarden bool, viewer store.AccountSnapsh
 	store.SocialMu.Unlock()
 	off, isOff := economy.OfficialAccountByAid(aid)
 	selfView := viewerOK && viewer.Aid == aid
-	bot := isOff && off.OfficialProfileEnabled() && (!selfView || off.OfficialOwnProfileEnabled())
+	bot := isOff && off.OfficialProfile && (!selfView || off.OfficialOwnProfile)
 	body := map[string]any{
 		"avatarId": aid, "name": name, "nickname": name, "diaryName": name,
 		"bot": bot, "newbie": false, "online": online, "busy": false,
@@ -297,7 +297,7 @@ func profileBodyFor(aid, name string, hasGarden bool, viewer store.AccountSnapsh
 	}
 	if bot {
 		// NaProfilePopup::SetBirthday (0x21de278) hides Avatar Birthday when bot=true unless useBrthYn is true.
-		body["useBrthYn"] = off.ShowBirthdayEnabled()
+		body["useBrthYn"] = off.ShowBirthday
 	}
 	for k, v := range heartProfileFields(viewer.Aid, aid) {
 		body[k] = v
