@@ -114,7 +114,6 @@ func TestBadgesPageOwnerOnly(t *testing.T) {
 	for name, c := range map[string]*client{"moderator": mod, "helper": helper} {
 		expect(t, c.get("/badges"), http.StatusForbidden)
 		expect(t, postBadgeUpload(t, c, "/badges/add", c.csrf(), "Mine", pic), http.StatusForbidden)
-		expect(t, c.post("/badges/official", url.Values{"csrf": {c.csrf()}, "name": {"Official"}}), http.StatusForbidden)
 		expect(t, c.post("/badges/1980000000/rename", url.Values{"csrf": {c.csrf()}, "name": {"x"}}), http.StatusForbidden)
 		expect(t, c.post("/badges/1980000000/remove", url.Values{"csrf": {c.csrf()}}), http.StatusForbidden)
 		if n := badgeCount(t); n != 0 {
@@ -128,7 +127,10 @@ func TestBadgesPageOwnerOnly(t *testing.T) {
 	if bad := inlineMarkup(page.body); len(bad) > 0 {
 		t.Fatalf("inline markup: %v", bad)
 	}
-	for _, want := range []string{"No badges yet.", "at most 128×128 pixels and 64 KiB", "Add the game's official shield", `action="/badges/add"`} {
+	if strings.Contains(page.body, "/badges/official") {
+		t.Error("the owner page still offers the removed official-shield option")
+	}
+	for _, want := range []string{"No badges yet.", "at most 128×128 pixels and 64 KiB", `action="/badges/add"`} {
 		if !strings.Contains(page.body, want) {
 			t.Errorf("owner page lacks %q", want)
 		}
@@ -157,7 +159,7 @@ func TestOwnerAddsRenamesAndRemovesBadge(t *testing.T) {
 		t.Fatalf("add redirects to %q", loc)
 	}
 	list, err := store.BadgeList()
-	if err != nil || len(list) != 1 || list[0].ID != store.CherryBadgeFirst || list[0].Name != "Fan" || list[0].Source != "" {
+	if err != nil || len(list) != 1 || list[0].ID != store.CherryBadgeFirst || list[0].Name != "Fan" {
 		t.Fatalf("catalog = %+v, err %v", list, err)
 	}
 	id := list[0].ID
@@ -178,7 +180,7 @@ func TestOwnerAddsRenamesAndRemovesBadge(t *testing.T) {
 		t.Fatal("the picture route does not serve the uploaded bytes")
 	}
 	page := c.get("/badges")
-	for _, want := range []string{"Fan", `src="` + pictureURL + `"`, "uploaded"} {
+	for _, want := range []string{"Fan", `src="` + pictureURL + `"`} {
 		if !strings.Contains(page.body, want) {
 			t.Errorf("badges page lacks %q", want)
 		}
@@ -278,59 +280,6 @@ func shieldArchive(t *testing.T) []byte {
 	}
 	assets.Archive = assets.NewLocal(map[string][]string{"static/ui/": {folder}})
 	return shield
-}
-
-// TestOfficialShieldAddsOnce: the game's shield is added once with the given name, its picture is read through the asset
-// store, the button is then hidden and refused (409); without an asset store the add is refused with 409 and a reason.
-func TestOfficialShieldAddsOnce(t *testing.T) {
-	fx := newFixture(t, settingsConfig(t))
-	c := fx.client()
-	c.signInDev("owner")
-
-	old := assets.Archive
-	t.Cleanup(func() { assets.Archive = old })
-	assets.Archive = nil
-	noStore := c.post("/badges/official", url.Values{"csrf": {c.csrf()}, "name": {"Official"}})
-	expect(t, noStore, http.StatusConflict)
-	if !strings.Contains(noStore.body, "original picture not available") {
-		t.Fatalf("no-store refusal does not say why: %s", noStore.body)
-	}
-	if n := badgeCount(t); n != 0 {
-		t.Fatalf("refused shield stored %d badges", n)
-	}
-
-	shield := shieldArchive(t)
-	before := c.get("/badges").body
-	if !strings.Contains(before, `action="/badges/official"`) {
-		t.Fatal("the shield form is missing while the shield is not a badge")
-	}
-	added := c.post("/badges/official", url.Values{"csrf": {c.csrf()}, "name": {"Official"}})
-	expect(t, added, http.StatusSeeOther)
-	if loc := added.Header.Get("Location"); loc != "/badges?notice=badge-official-added" {
-		t.Fatalf("shield redirects to %q", loc)
-	}
-	list, _ := store.BadgeList()
-	if len(list) != 1 || list[0].Source != "ui:profile_popup_ico_badge.png" || list[0].Name != "Official" {
-		t.Fatalf("catalog after the shield = %+v", list)
-	}
-	served := c.get("/badges/" + strconv.FormatInt(list[0].ID, 10) + "/picture")
-	expect(t, served, http.StatusOK)
-	if served.body != string(shield) {
-		t.Fatal("the shield's picture route does not serve the game's file")
-	}
-	if !hasAudit(auditRows(t), "dev-owner", "badge-add", `"source":"ui:profile_popup_ico_badge.png"`) {
-		t.Fatal("no audit row for the shield")
-	}
-
-	again := c.post("/badges/official", url.Values{"csrf": {c.csrf()}, "name": {"Official"}})
-	expect(t, again, http.StatusConflict)
-	page := c.get("/badges").body
-	if strings.Contains(page, `action="/badges/official"`) || !strings.Contains(page, "already a badge in the catalog") {
-		t.Fatal("the shield button is still offered after the shield was added")
-	}
-	if bad := inlineMarkup(page); len(bad) > 0 {
-		t.Fatalf("inline markup: %v", bad)
-	}
 }
 
 // TestPlayerBadgesGrantRevokeWear: a moderator grants, wears, takes off and revokes a badge on a player's page; each change is
