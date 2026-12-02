@@ -45,8 +45,7 @@ Two top-level trees. They never mix (AGENTS "R2 layout"):
 
 ## 4. Other S3-compatible stores
 
-`internal/assets/r2.go` is a small stdlib SigV4 client (HEAD, GET, PUT, DELETE, ListObjectsV2) with the region fixed to `"auto"` (R2). Only R2 has been tested. For MinIO, Backblaze B2, Wasabi, AWS S3 or similar:
-- Make the region configurable (an optional `r2_region` in the credentials file, default `"auto"`). Most providers reject a signature whose region scope is wrong.
+`internal/assets/r2.go` is a small stdlib SigV4 client (HEAD, GET, PUT, DELETE, ListObjectsV2). Its signing region is `"auto"` (R2) unless the credentials file sets `r2_region` (since 2026-12-02); most providers reject a signature whose region scope is wrong. R2 runs in production. **Backblaze B2 was tested on 2026-12-02** (region `us-west-004`): path-style requests, PUT, DELETE and ListObjectsV2 work. But a new self-service B2 account was throttled at about 50 uploads/s (S3 `503 SlowDown`, "Your account has made too many requests") and about 20 public downloads/s (`429`), not the 500 requests/s its rate-limit page states. A CDN in front of such an account fails players at peak, so get the limits raised by Backblaze first. The measurements are in `%TEMP%\opencode\cherry\b2bench-20261202\` and the benchmark source is in `src\`. For MinIO, Wasabi, AWS S3 or similar:
 - Check `objectPath` against the provider's addressing style (path-style `https://<endpoint>/<bucket>/<key>`, the form R2 accepts; MinIO accepts it too; AWS prefers virtual-hosted style).
 - There is no D1 mirror any more (removed 2026-11-16, user decision): nothing read it. R2 is the only store, and the upload tool needs only the R2 keys.
 - Keep the dependency rule (AGENTS "Policies", Dependencies: stdlib only, except `modernc.org/sqlite` for the database; any other module needs the user's yes). The S3 client stays stdlib.

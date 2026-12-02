@@ -393,7 +393,7 @@ An empty value still counts as a value: `-listen-dns=` turns the DNS sink off. U
 
 The client needs a few gigabytes of original files: item art, UI, sounds, map packs and the string table. Cherry serves them from an **S3-compatible bucket** through a read-through cache in `cache.dir`. Only Cloudflare R2 has been tested. Cherry never reads a local archive at runtime, and the repository contains no assets.
 
-- **Bucket credentials:** put `cloudflare.json` in `data.dir` with `r2_endpoint`, `r2_bucket`, `r2_access_key_id` and `r2_secret_access_key`. Keep the file private.
+- **Bucket credentials:** put `cloudflare.json` in `data.dir` with `r2_endpoint`, `r2_bucket`, `r2_access_key_id` and `r2_secret_access_key`, plus `r2_region` for an S3-compatible store other than R2 (e.g. `us-west-004` on Backblaze B2; omit it for R2). Keep the file private.
 - **Streaming:** `config/streaming.json` `{"enabled": true}` in `data.dir` points the client's built-in patcher at the bucket. A fresh install then downloads what it needs (about 250 MB).
 - **Bucket layout:** `static/` holds byte-exact copies of original files. `cherry/` holds Cherry-made files and the indexes. The two trees never mix.
 - **Building the bucket:** `cmd/cherry-assets` builds and uploads it from your own sources (device backups of the app's `files/` folder, APKs, an iOS app cache). Run `plan` first, then `upload`, then `verify`. It can also `convert` items from the old 2014 iOS item archive, and those converted items are stored as Cherry-made.

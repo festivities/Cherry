@@ -4,9 +4,14 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
+	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -110,5 +115,70 @@ func TestGetAbandonsStalledBody(t *testing.T) {
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("stalled body held the read for %v", d)
+	}
+}
+
+// writeCloudflareJSON writes a cloudflare.json with valid r2_* fields plus extra and returns its path.
+func writeCloudflareJSON(t *testing.T, extra map[string]string) string {
+	t.Helper()
+	m := map[string]string{
+		"r2_endpoint":          "https://acct.r2.cloudflarestorage.com",
+		"r2_bucket":            "cherry-assets",
+		"r2_access_key_id":     "AKTEST",
+		"r2_secret_access_key": "SECRETTEST",
+	}
+	maps.Copy(m, extra)
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "cloudflare.json")
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestLoadConfigRegion(t *testing.T) {
+	for _, extra := range []map[string]string{nil, {"r2_region": ""}} {
+		cfg, err := LoadConfig(writeCloudflareJSON(t, extra))
+		if err != nil || cfg.Region != "" {
+			t.Fatalf("extra %v: region %q, err %v; want empty region", extra, cfg.Region, err)
+		}
+	}
+	cfg, err := LoadConfig(writeCloudflareJSON(t, map[string]string{"r2_region": "us-west-004"}))
+	if err != nil || cfg.Region != "us-west-004" {
+		t.Fatalf("r2_region: region %q, err %v", cfg.Region, err)
+	}
+	for _, bad := range []string{"US West", "US-WEST-004", "us_west", "   "} {
+		_, err := LoadConfig(writeCloudflareJSON(t, map[string]string{"r2_region": bad}))
+		if err == nil || !strings.Contains(err.Error(), "r2_region") {
+			t.Fatalf("r2_region %q: err %v; want an error naming r2_region", bad, err)
+		}
+		if s := strings.TrimSpace(bad); s != "" && strings.Contains(err.Error(), s) {
+			t.Fatalf("r2_region %q: error echoes the value: %v", bad, err)
+		}
+	}
+}
+
+// The signing region must reach the Authorization header: "auto" unless Config.Region is set.
+func TestRegionReachesSignature(t *testing.T) {
+	for _, tc := range []struct{ region, scope string }{
+		{"us-west-004", "/us-west-004/s3/aws4_request"},
+		{"", "/auto/s3/aws4_request"},
+	} {
+		got := make(chan string, 1)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got <- r.Header.Get("Authorization")
+		}))
+		c := NewClient(Config{Endpoint: srv.URL, Bucket: "cherry-assets", AccessKey: "AKTEST", SecretKey: "S", Region: tc.region})
+		_, err := c.Head(context.Background(), "static/a.png")
+		srv.Close()
+		if err != nil {
+			t.Fatalf("head (region %q): %v", tc.region, err)
+		}
+		if auth := <-got; !strings.Contains(auth, tc.scope) {
+			t.Fatalf("region %q: Authorization %q lacks scope %q", tc.region, auth, tc.scope)
+		}
 	}
 }

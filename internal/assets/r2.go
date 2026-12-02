@@ -1,7 +1,8 @@
-// Package assets streams Cherry's game assets from a Cloudflare R2 bucket (S3 API, SigV4, region
-// "auto"). The bulk categories (animation, sound, ui, subui, tx) are listed by per-category indexes
-// (cherry/manifest/<cat>.json) and the per-item files (static/item/<kind>/<id>/<file>) are fetched on
-// demand. Local copies live in %LOCALAPPDATA%\Cherry\static (see Store).
+// Package assets streams Cherry's game assets from a Cloudflare R2 bucket (S3 API, SigV4; the signing
+// region is "auto" unless cloudflare.json sets r2_region, see Config). The bulk categories (animation,
+// sound, ui, subui, tx) are listed by per-category indexes (cherry/manifest/<cat>.json) and the per-item
+// files (static/item/<kind>/<id>/<file>) are fetched on demand. Local copies live in
+// %LOCALAPPDATA%\Cherry\static (see Store).
 //
 // The bucket keeps two key trees apart. static/ holds only the original device-backup files, the ground
 // truth: cmd/cherry-assets writes them, and only from its archive roots, and nothing Cherry makes is ever
@@ -18,6 +19,7 @@ package assets
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/md5"
@@ -32,6 +34,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -48,12 +51,16 @@ var requestTimeout = 20 * time.Second
 // emptySHA256 is the payload hash of an empty body (SigV4 "x-amz-content-sha256").
 const emptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
+// r2RegionPattern is a signing region name such as "us-west-004" (or "auto").
+var r2RegionPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+
 // Config is the R2 access read from cloudflare.json. The keys are secrets: never log them.
 type Config struct {
 	Endpoint  string // https://<account>.r2.cloudflarestorage.com
 	Bucket    string
 	AccessKey string
 	SecretKey string
+	Region    string // SigV4 signing region; "" means "auto" (R2). Backblaze B2 needs its own, e.g. us-west-004.
 }
 
 // LoadConfig reads the r2_* fields of a cloudflare.json file; the other fields are ignored.
@@ -67,6 +74,7 @@ func LoadConfig(path string) (Config, error) {
 		Bucket    string `json:"r2_bucket"`
 		AccessKey string `json:"r2_access_key_id"`
 		SecretKey string `json:"r2_secret_access_key"`
+		Region    string `json:"r2_region"`
 	}
 	// The decoder's message can quote the bad byte, so it is not included.
 	if err := json.Unmarshal(b, &f); err != nil {
@@ -78,6 +86,15 @@ func LoadConfig(path string) (Config, error) {
 	}
 	if cfg.Bucket == "" || cfg.AccessKey == "" || cfg.SecretKey == "" {
 		return Config{}, fmt.Errorf("%s: r2_bucket and the R2 keys are required", path)
+	}
+	// Optional: an absent or empty r2_region keeps "auto". A value that is blank or not a region name
+	// is rejected; the error names the field but not the value.
+	if f.Region != "" {
+		region := strings.TrimSpace(f.Region)
+		if !r2RegionPattern.MatchString(region) {
+			return Config{}, fmt.Errorf("%s: r2_region must be a region name such as us-west-004 (lowercase letters, digits and '-')", path)
+		}
+		cfg.Region = region
 	}
 	return cfg, nil
 }
@@ -230,7 +247,7 @@ func (c *Client) do(ctx context.Context, method, canonPath, query string, hdr ht
 	amzDate := c.now().UTC().Format("20060102T150405Z")
 	req.Header.Set("X-Amz-Date", amzDate)
 	req.Header.Set("X-Amz-Content-Sha256", payload)
-	req.Header.Set("Authorization", signV4(method, canonPath, query, req.URL.Host, req.Header, payload, amzDate, "auto", c.cfg.AccessKey, c.cfg.SecretKey))
+	req.Header.Set("Authorization", signV4(method, canonPath, query, req.URL.Host, req.Header, payload, amzDate, cmp.Or(c.cfg.Region, "auto"), c.cfg.AccessKey, c.cfg.SecretKey))
 	return c.hc.Do(req)
 }
 
