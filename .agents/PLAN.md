@@ -2,77 +2,118 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-02 ~18:10 (Claude Code, main agent; HANDOFF ACCEPTED, and Raspberry's bundled-roots reply (`fbfe73f`) acknowledged in CONTRACT §10; docs only. Before that 2026-12-02 ~17:10: handoff after moving the certificate to Google Trust Services at 16:55 (Android 6.0/7.0 sign-in fix) and asking Raspberry to bundle roots; no code change, production still `2d895d2`. Before that 2026-12-02 ~02:20: `2d895d2` deployed; earlier handoffs in HISTORY)
+Last revision: 2026-12-03 ~01:40 (Claude Code, main agent; HANDOFF INITIATED after the qbe survey (deferred), the faster uploader `54f56b8`, `r2_region` `79c64b4`, the test fix `af4a10c`, the B2 evaluation (abandoned) and the VPS sizing (TNAHosting Chicago); production still `2d895d2`. Before that 2026-12-02 ~18:10: HANDOFF ACCEPTED; earlier handoffs in HISTORY)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
 When the user says they are **moving to another conversation whose agent has no context at all**, the outgoing agent MUST record it here as **HANDOFF INITIATED** with a self-sufficient state snapshot, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with any state corrections) once it has loaded context. Older INITIATED/ACCEPTED pairs move to HISTORY.md once accepted.
 
-Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12-02 ~02:20 → 2026-12-02 ~17:10 (section "From PLAN.md — handoff pair 2026-12-02 ~02:20 → 2026-12-02 ~17:10"), the one before 2026-12-01 ~22:40 → 2026-12-02 ~02:20.
+Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12-02 ~17:10 → 2026-12-03 ~01:40 (section "From PLAN.md — handoff pair 2026-12-02 ~17:10 → 2026-12-03 ~01:40"), the one before 2026-12-02 ~02:20 → 2026-12-02 ~17:10.
 
-### HANDOFF INITIATED — 2026-12-02 ~17:10 host time (Claude Code, main agent → next session without context)
+### HANDOFF INITIATED — 2026-12-03 ~01:40 host time (Claude Code, main agent → next session without context)
 
 **State.**
-- **Repo:** `main` is at this docs commit on top of **`2d895d2`**. No code changed this session: docs only (`CONTRACT.md` §6/§10/§11, AGENTS "Production", this file, HISTORY). The Go gate of `2d895d2` stands. `.opencode/line-play-artifacts` intact. Working tree clean.
-- **Production:** runs **`2d895d2`** since **2026-12-02 02:15** (`cherry.prev` = `bde8ba2`), **schema v14**. No deploy and no restart this session. **Public sign-ups open** — never deploy, restart or touch `cherry.db` without the owner's explicit go.
-- **Certificate (host change on the owner's go, 2026-12-02 16:55):** certbot's `cherry` certificate (wildcard, RSA 2048) now comes from **Google Trust Services**, valid until 2027-03-02, and renews by itself. The renewal config has the GTS `server`, the GTS account (EAB key from the owner's Google Cloud project; never suggest deleting that project), `preferred_chain = GlobalSign Root CA`, the same Cloudflare DNS-01 check and the same deploy hook. Served chain: `leaf ← WR1 ← GTS Root R1 ← GlobalSign Root CA`; it verifies with GlobalSign Root CA as the only trust anchor (what Android 6.0/7.0 have). Both TLS ports picked it up without a restart (the game port within ~40 s). First 10 minutes: 97/97 `exchange` succeeded, 0 `tls: unknown certificate`. **Ceiling 2028-01-28** (GlobalSign Root CA expiry). **Rollback:** re-issue from Let's Encrypt; that account stays on the host, the command is in `/home/cherry/AGENTS.md`. The other services' reverse proxy (Docker) keeps its own certificates and was not touched.
-- **Code rollback:** `cherry-deploy --rollback` (via `systemd-run`) returns to `bde8ba2` (same `cherry.json`, no database change).
-- **Logs:** `/var/log/cherry/cherry-YYYYMMDD-HH.log`, gzipped when the hour ends; read with `privileged-command` (`sudo grep`/`zgrep`, time window `awk '$2 >= "HH:MM"'`); mask addresses before printing.
+- **Repo:** `main` is at this docs commit. Code commits this session, all gate-green, CI green on `79c64b4`:
+  - `54f56b8`: `cherry-assets upload` lists the bucket once (size + ETag) instead of one HEAD per object; `-concurrency` defaults to 64.
+  - `af4a10c`: `TestSuggestedSyncReplyIsArray` follows the real clock. It was a time bomb from `e9d9fd2` that failed every run after 2026-12-02 11:00 UTC.
+  - `79c64b4`: optional `r2_region` in `cloudflare.json` for S3-compatible stores other than R2.
+- **Working tree:** 14 files under `internal/{admin,economy,lpn,store,thumbs}` show ` M` in `git status` but have no content diff. Their working copies were converted CRLF→LF so that `gofmt -l` passes; `core.autocrlf=true` writes CRLF on checkout. Ignore them and stage named paths only.
+- **Archive:** `.opencode/line-play-artifacts` has 11 entries, git-ignored.
+- **Production:** unchanged. It runs **`2d895d2`** since 2026-12-02 02:15, schema v14, R2 with `egress.json` ON, and the Google Trust Services certificate (renews by itself, chain to GlobalSign Root CA, ceiling 2028-01-28). Nothing was deployed or restarted this session. **Public sign-ups open:** never deploy, restart or touch `cherry.db` without the owner's go.
+- **Code rollback:** `cherry-deploy --rollback` (via `systemd-run`) returns to `bde8ba2`.
+- **Logs:** `/var/log/cherry/cherry-YYYYMMDD-HH.log`.
+- **Aggregate production numbers,** read on 2026-12-02 at 21:25 for VPS sizing (no player identities), covering the 19.2 h since the 02:15 restart:
+  - **Requests:** 88.1M, about 1,280/s on average: 41M API and 46.7M static. Of the static, 42.9M were redirected to R2: items 36.8M, bulk 6.0M, packs 96k.
+  - **CPU:** 1.03 cores on average. The cgroup was throttled in 3.8% of periods (`CPUQuota=200%`).
+  - **Memory:** RSS 2.3 GB (Go heap 1.1 GB); MemoryPeak 4.87 GB including page cache.
+  - **Connections at 21:25:** ~920 session, ~930 gateway and ~4,370 HTTPS.
+  - **Host network (all services):** 150–180 GB/day of transmit since Dec 1 (250–285 GB/day before the JSON gzip of Nov 30); the 10-minute peak is ~27 Mbit/s.
+  - **R2-served traffic:** about 540 GB/day, estimated as redirects × mean object size per kind (±50%), so ~21 TB/month all-in if one box served everything.
+  - **Disk:** state 5.8 GB (`cherry.db` 2.4 GB, media 1.6 GB, `backup-pre-09995ac-20261130` 1.8 GB), cache 3.8 GB, logs 2.3 GB.
+  - **Accounts:** 8,288 (4,677 on 11-27; ~720 new a day).
+  - **R2 Class B:** projected above 50M a month (owner), about $14/month. The cause is players' misses on the R2 custom domain; the owner's Cache Everything rule is already in place.
 
-**What this session did (2026-12-02 ~13:57 → ~17:10; main agent):**
-1. **Raspberry's replies:** Raspberry's `CONTRACT.md` §4 entry of 2026-12-02 answers Cherry's 2026-12-02 requests: AirArmor state `4` (`[AA-004]`) allowed, Square map-load timeout raised to 30 s plus a corrupt-pack self-heal, a Custom Tabs browser picker, picture-upload marks kept (Raspberry `e6d6762`, `58dbff3`). Players need the new APK; Raspberry has not device-verified the rooted-device and corrupt-pack paths.
-2. **Discord sign-in report (owner-authorized player-data read):** a player saw "Return to LINE PLAY" and then the Discord sign-in prompt again. Cause: their phone is an Android 7.0 Galaxy Note 5 (`SM-N9208`, Samsung Internet 13.2), which has no ISRG Root X1. With production's Let's Encrypt chain, Raspberry's Java `exchange` could not verify the certificate: 22 handoff pages, ~50 `start`s, 0 `exchange`s, 197 `remote error: tls: unknown certificate` from that address. An iPhone at the same address never ran the game: the player opened the copied sign-in links in Safari, where `raspberry://auth` goes nowhere, and each copy used up an attempt. One desktop-Firefox address with handoff pages and no `exchange` stays unexplained.
-3. **Fix, server side:** the certificate switch above (owner chose option 1 + option 2).
-4. **Fix, client side (option 2):** `CONTRACT.md` §10 2026-12-02 ~17:10 asks Raspberry to trust bundled ISRG Root X1/X2, newer ISRG roots and GTS Root R1 in addition to the system store for its own HTTPS calls; §6 gained an "Old Android" operator note.
+**What this session did (2026-12-02 ~18:00 → 2026-12-03 ~01:40; main agent):**
+1. **Raspberry:** its bundled-roots reply (`fbfe73f`) was reviewed in code and acknowledged in CONTRACT §10 (2026-12-02 ~18:10).
+2. **qbe donation** (`qbe-backup-20261202`, iOS v8.1.0.1, `tw`, cache 2019-04 to 2021-03): surveyed read-only, report `%TEMP%\opencode\cherry\qbe-survey-20261202\report.md`. **Deferred by the owner on 2026-12-03:** it is not an uploader root and nothing was uploaded. Highlights:
+   - 22,806 new item ids (21,815 renderable) and 1,566 healed ids.
+   - New designs: 11 Circle rooms, 6 Squares and 5 Gardens.
+   - Butler voices for all 7 butlers.
+   - A **ground-truth Traditional Chinese `arts_strings.ast`**: 5,991 of 10.1's 6,575 rows, 5,617 of them translated.
+3. **Uploader** sped up (`54f56b8`) and **`r2_region`** added (`79c64b4`).
+4. **Backblaze B2 behind Cloudflare: evaluated and then abandoned (owner, 2026-12-03).**
+   - B2's API calls and its egress to Cloudflare are free.
+   - But the new B2 account was throttled at ~50 uploads/s (S3 `503 SlowDown`) and ~20 public downloads/s (`429`), below R2's ~22 misses/s, despite the documented default of 500/s.
+   - The owner's B2 bucket `cherry-assets` (`us-west-004`) and two keys still exist. The key files are `%TEMP%\opencode\cherry\qbe-survey-20261202\cherry-uploader.txt` and `cherry-server.txt`: the owner should revoke the keys and delete the files. Never print them.
+   - Benchmark results and source: `%TEMP%\opencode\cherry\b2bench-20261202\`. DATASET.md §4 records the finding.
+5. **Hosting move decided.** The owner is buying a VPS to move Cherry off the shared Oracle host and to **serve everything from the VPS instead of R2**: **TNAHosting, Chicago, Illinois, USA: 8 vCPU, 16 GB RAM, 300 GB SSD, 60 TB/month at 1 Gbps, 1 IPv4 (IPv6 available).**
+   - Advice given: Ubuntu 24.04 LTS (Debian 13 runner-up); a neutral hostname, never the staff hostname (the provider may publish it as PTR); check `systemd-detect-virt` = `kvm`.
+   - Earlier candidates were rejected for being in the UK (a 4-core offer) or for lacking an Asian location within budget.
+6. **Client download behaviour settled** (static, main-agent-verified in IDA): `%TEMP%\opencode\cherry\download-conc-20261203\download-concurrency-spec.md`.
+   - File downloads (patcher lists, packs, item art, pictures) run on an 8-thread pool with an in-flight limit of 8 (`ADIManager` ctor `this+216 = 8`).
+   - There are 8 curl handles created once; `CurlWrapper::Reset` is `curl_easy_reset`, so connections are reused.
+   - The first-run patcher queues every file at once (`StartFileDownLoadStep`).
+   - API calls mostly run one at a time on a 1-thread command pool (`ADICMDThread`).
+   - Cherry's game HTTPS `IdleTimeout` is 30 s.
+   - The server snapshot agrees: most client addresses hold 7–13 open HTTPS connections.
 
-**First checks for the next session (read-only; host with `privileged-command`):**
-1. **Android 7.0 confirmation:** grep the logs since 16:56 for `SM-N9208` and the address it used, and check for a following `auth exchange ok`; count `unknown certificate` (expected ~0). That player had not retried by 17:06.
-2. **Renewal:** `sudo certbot certificates` shows the `cherry` certificate from GTS, expiring 2027-03-02 (renewal starts about 30 days before).
-3. Carried, not run this session: post-`2d895d2` preview 404s (`tile_ex_404`, `garden_ex_404`, `landscape_fl_404`, back-only interior `fl_l0_a00.png`) near 0 and any `cherry: room save refused` lines; Garden fishing `GARDEN gather begin` `result=1` vs `kind=1 … result=0`; `cherry: picture upload refused` / `cherry: profile picture save refused`; whether the owner replaced badge 1980000000; `status=5`/429/frame limits/panics stay 0.
-4. **Unverified lead (only if the owner asks; needs player-data authorization):** since 02:15 two addresses each signed in ~70–76 times, within seconds of each other every 2–3 min (one device model behind one of them). This fits two devices on one Discord account taking the login from each other (newest sign-in wins, 0x1F kick). A third address with 141 sign-ins from 5 models looks like carrier NAT.
+**Next: the VPS migration (planned, not started; every host step needs the owner's go; Oracle host work stays main-agent-only).**
+1. **Design point:** Cherry reads every original through `assets.Archive`, a local read-through cache (`/var/cache/cherry/static`) backed by the S3 store named in `cloudflare.json`. Without that file, originals are 404/placeholders. "Serve everything from the VPS" therefore means one of three options. **Option A is recommended; the owner has not chosen yet.**
+   - **(A)** Keep R2 as the backing store, warm or prefill the VPS cache once (~352k reads, one time, well under the free 10M), and set `egress.json` OFF so Cherry serves files itself. R2 Class B then falls to the VPS's own cache misses, near 0.
+   - **(B)** The same, plus Cloudflare in front of the files: `egress.json` points at a Cloudflare-proxied hostname whose origin is the VPS on port 443. That needs a small new route serving bucket keys from the local copy.
+   - **(C)** No S3 at all. This needs a code change so that a local dataset directory is the archive source, which is an owner decision (AGENTS Policies: no runtime archive reads; DATASET.md).
+2. **Latency.** Chicago is about 200–250 ms round trip for Asian players. Estimates from the spec above:
+   - Without a CDN: first install +~5 min (12,900 files / 8 parallel × RTT), a shop page ~2.5 s instead of ~0.4 s, and each API call +~0.2 s, the same as EU/US players have today.
+   - Option B removes most of the file penalty.
+   - Old iOS builds without SNI stop looping once Cherry serves files itself (options A and C).
+3. **Keep the same public hostname and the same ports.** Patched APK/IPA clients carry the endpoint host and port map baked in, and the Discord redirect URIs include the port. Only the DNS A record changes, so lower its TTL a day ahead. The values are in `/home/cherry/AGENTS.md` on the Oracle host and in `%LOCALAPPDATA%\Cherry\deploy\oci.md`; never write them into tracked files.
+4. **Build the box:**
+   - Updates, SSH hardening, a system user `cherry`, the pinned Go and the build script (copy `/home/cherry/bin/cherry-build` and `/usr/local/sbin/cherry-deploy`), sysstat, and `log.dir`.
+   - The unit, with `GOMAXPROCS=8`, `GOMEMLIMIT` about 6–8 GiB and `MemoryHigh` above it (the 2026-11-28 freeze lesson); keep the restart banner and never SIGKILL.
+   - Firewall: the same game ports plus the staff port.
+   - certbot with Google Trust Services (EAB from the owner's GCP project `cherry-cert`, `preferred_chain = GlobalSign Root CA`, DNS-01 via the Cloudflare token) and the deploy hook.
+   - The daily `cherry-backup` timer to the private R2 backup bucket.
+5. **Seed:** copy `/var/cache/cherry` from Oracle (rsync over SSH, ~3.8 GB) or warm it from R2.
+6. **Cutover,** a short announced outage:
+   1. Restart banner, then stop Cherry on Oracle.
+   2. Copy `cherry.db` with its `-wal`/`-shm` (stopped), `profile-media`, `room-media`, `diary-media`, `config/`, `generated/`, `cherry.json`, the session secret (**losing it logs every player out**), the Discord secret, `cloudflare.json` and `egress.json` set per option A or B, and `allowlist.txt`.
+   3. Repoint DNS, start Cherry, check healthz, sign-in, a Garden entry, the logs and the staff UI.
+   4. Keep Oracle's data untouched for a week as the rollback.
+7. **After the move, watch:**
+   - CPU at the evening peak (`sar -u`): plan more capacity above a sustained 70%; above 5% steal, the provider is overloaded.
+   - Transfer against the 60 TB/month cap.
+   - `frames_dropped`, `save_ns_max`, and Network Error reports.
+   - Offered to the owner: a CPU/steal card next to the outbound-bandwidth card on the staff dashboard.
+
+**First checks for the next session (read-only):** the carried checks below. Also ask the owner whether the VPS is bought, which option (A/B/C) they choose, and whether the B2 keys are revoked.
 
 **Open backlog (ask the owner what comes next):**
-1. **Raspberry follow-ups (owner relays, `CONTRACT.md` §10):** answered on Raspberry's side, waiting on APK distribution: bundled roots (`fbfe73f`, acknowledged 2026-12-02 ~18:10), `[AA-004]`, Square map-load timeout, Custom Tabs picker, picture-upload marks. Check Raspberry's `CONTRACT.md` §4 for the status of the whisper `EndWhisperChat` recursion patch and the iOS `egress.json` 302 loop (2026-11-24).
-2. **Badges:** owner replacing badge 1980000000 with an uploaded copy; how players earn badges besides staff grants; device check when the owner wants one.
-3. **Owner decisions still open:** Suggested order (`friends.json`) and undrawn `mutual_text`; optional Raspberry patch for red official name in Squares; Pet hearts (TLUP event 13, `target_pet`).
-4. **Device checks still open** (only on owner go): Interior Shop previews (floor tiles, Garden Landscapes/Moods/Weathers, back-only furniture), Garden NPC placements on adjusted maps, casts from new fish spots on 2–3 maps, My Room save edge cases, plus carried checks in HISTORY.
-5. **Carried:** Guestbook freeze ("Get-Boot", waiting on reporter details); Garden follow-ups (refund 99 buyers of 10 hidden incomplete decor items?; `POST /v4/inven/recycle/garden`); LINE Stadium soccer super shots; goalkeeper NPC (deferred); official brand home (deferred); seasonal winter Squares check; Circle crash re-measure; volunteer `/items` name promotion; R2 Class B / OCI outbound watch; disk (~76% used, kept on purpose); before 2028-01-28, re-check the certificate plan (the GlobalSign cross-sign ends; Raspberry's bundled roots, `fbfe73f`, must be in players' hands by then, or production needs another chain; the browser leg on Android 6.0/7.0 would show a warning).
+1. **VPS migration** (above).
+2. **qbe integration: deferred.** When resumed, follow the report's "Integration" column. Items, frames, spins, dyes and the tw string table each need decisions; the tw table needs a per-language tx list and a call on its 584 missing rows (original as is, or a Cherry-made merge with English).
+3. **Bandwidth levers** (measured, not built): trim unused large bulk files from the first-run download (each MB saved ~600×/day); lower the 16 KiB JSON gzip threshold after a log look at the heaviest routes.
+4. **Raspberry follow-ups** (CONTRACT §10): answered on its side and waiting on APK distribution: bundled roots `fbfe73f`, `[AA-004]`, the Square map-load timeout, the Custom Tabs picker, picture-upload marks. Check Raspberry's CONTRACT §4 for the whisper `EndWhisperChat` patch and the iOS `egress.json` 302 loop.
+5. **Carried from the previous handoff (HISTORY, pair 2026-12-02 ~17:10 → 2026-12-03 ~01:40):**
+   - The Android 7.0 sign-in confirmation and the certificate renewal check.
+   - Preview-404 and room-save-refusal counts.
+   - Badge 1980000000 replacement and how players earn badges.
+   - Owner decisions: Suggested order / `mutual_text`, red official name in Squares, Pet hearts.
+   - Device checks (only on owner go): Interior Shop previews, Garden NPC placements, new fish spots, My Room save edge cases.
+   - Guestbook freeze, Garden follow-ups, LINE Stadium super shots, the goalkeeper NPC, the official brand home, seasonal Squares, the Circle crash re-measure, volunteer `/items` names, disk on Oracle (~77%).
+   - Re-check the certificate plan before 2028-01-28.
 
 **User instructions and decisions in force:**
-- Deploy only on an explicit owner go per batch; commits of verified work may be made and pushed without asking (memory `autonomous-commits`). Host configuration changes (the certificate included) need the owner's go too.
-- The owner's game memory outranks research. Reviews and Oracle host work are main-agent-only. Pause before a design proposal or an implementation so the owner can raise effort.
-- Reading production player data (even counts) needs the owner's explicit authorization in the conversation; post-deploy health counts of changed features are read without player identities.
-- Device tests on AVD Raspberry (aid 10, production) end the owner's iPhone session: ask first; testers never interact with other players unless the owner allows it.
-- **Logging stays complete (owner, 2026-11-30):** do not trim what Cherry logs.
-- **2026-12-02 (this session):** certificate from Google Trust Services with the GlobalSign chain, and Raspberry bundles roots (options 1 and 2, both chosen); keep the "Return to LINE PLAY" handoff page and the Custom Tabs preference (they fix the browser-to-app step, a different one); the GTS account's contact email is the one the owner named (in the host's certbot account, not here).
-- Earlier 2026-12-02: permit rooted Android devices (`[AA-004]`); keep stock Room Party `5 / 7 / 10 / 20` tiers by room size (no panel override); targeted Android WebView/SamsungBrowser/Firefox callback handoff page only (keep bare `302` for Chrome Custom Tabs / AVD Raspberry / iOS Safari).
-- Everything earlier stays (2026-12-01 decisions and HISTORY handoffs): Garden fishing on all 195 owner-picked lake spots; official.json booleans default `true`; moderators draft documents / owner reviews; staff not tagged as GM; profile/room pictures must be client renders (no daily cap); badge pictures are owner uploads only; memory limits (`MemoryHigh` above `GOMEMLIMIT`), restart banner on every restart, never SIGKILL, banner ≤ 34 chars, optional staff reasons, hearts 30/day + quest at 20 + 24 h per-target cooldown, `egress.json` ON, never print banned words, never write private host values (domains, ports, addresses, Discord IDs, player IPs) into tracked files.
+- Deploy and host changes only on an explicit owner go per batch. Verified work may be committed and pushed without asking (memory `autonomous-commits`). Reviews and Oracle host work are main-agent-only. Pause before a design proposal or implementation so the owner can raise effort.
+- Reading production player data (even counts) needs the owner's explicit authorization. Aggregate traffic and resource metrics were read on 2026-12-02 at the owner's request for VPS sizing.
+- Device tests on AVD Raspberry (aid 10) end the owner's iPhone session: ask first.
+- Logging stays complete (owner, 2026-11-30).
+- **2026-12-03:** B2 abandoned; R2 stays until the VPS move. qbe deferred. VPS = TNAHosting Chicago (specs above). The owner prefers serving everything from the VPS; option A/B/C is still open.
+- **2026-12-02 and earlier:** GTS certificate plus Raspberry's bundled roots; keep the "Return to LINE PLAY" handoff page and the Custom Tabs preference; permit rooted Android (`[AA-004]`); stock Room Party tiers; and everything in the HISTORY handoffs (Garden fishing on 195 spots, official.json booleans default `true`, moderators draft / the owner reviews, client-render picture gate, owner-uploaded badge pictures, memory limits, restart banner, banner ≤ 34 chars, hearts rules, `egress.json` ON, never print banned words, never write private host values into tracked files).
 
 **Practical notes:**
-- **IDA:** every job copies pristine `%TEMP%\opencode\cherry\libgame.so.i64` to its own uniquely named file under `lib\arm64-v8a\`, opens only that, closes without saving (`close_database`) and deletes it.
-- **Contributor PRs (from forks):** fetch with `git fetch origin pull/<n>/head:<branch>` into a worktree made with `git -c core.autocrlf=false worktree add`; CI approval and merge need owner authorization; pushing to fork uses `git -c lfs.locksverify=false push`.
-- **Host ops:** read `/home/cherry/AGENTS.md` first (`privileged-command`, single-line only); deploy only via `systemd-run --unit=cherry-deploy-<c>`; `cherry-deploy` early `healthz` probe fails while loading — recheck after ~15–20 s; append a log line to `/home/cherry/AGENTS.md` after every host change. Docker shares the host (the other services' reverse proxy on 80/443); touch only Cherry's files, unit and certificate.
-- **Gate before any commit, push or deploy:** `gofmt -l <modified .go>`, `go vet ./...`, `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` `go build ./...` + `go vet ./...`, `go test -race -count=1 -timeout 550s ./...`, `CHERRY_TEST_NO_ARCHIVE=1 go test -count=1 -timeout 550s ./...`. Never touch `.opencode/line-play-artifacts` or run `git clean -x/-X`.
-
-### HANDOFF ACCEPTED — 2026-12-02 ~18:10 host time (Claude Code, main agent)
-
-- Read AGENTS, this handoff, CONTRACT (all of it), TESTING, the section lists of REFERENCE and DATASET, and Raspberry's `.agents` (CONTRACT in full, PLAN's newest handoff, AGENTS' newest entry). `main` = `origin/main` = `38fee50` with a clean tree. Raspberry `main` = `origin/main` = `45cc07b`.
-- **Raspberry's reply (its CONTRACT §4, 2026-12-02):** the bundled-roots request is done in `fbfe73f`. Its own Java HTTPS calls (`exchange` and routed notices) check the system store first and then 8 bundled roots: ISRG X1, X2, YR and YE, and GTS R1–R4. The hostname check stays and nothing trusts all certificates. The distribution APK `linereplay-roots-a` is built. The owner closed the Android 6.0/7.0 device check. The main agent read the trust code and found nothing wrong. The X1, X2 and GTS R1 fingerprints match the published values. Acknowledged in CONTRACT §10 2026-12-02 ~18:10. No Cherry change.
-- **State correction:** `.opencode/line-play-artifacts` has **11 entries**, not 10. `B168E53F-1AC5-4784-871A-D3BC5223FF04` was added on 2026-12-02 between 17:15 and 17:53, not by this session. It is an iOS app container (`Documents`, `Library`, `StoreKit`, `SystemData`, `tmp`, container metadata dated 2020-10-30). Nothing in it has been audited, and it is **not** an uploader root. Ask the owner whether it is a donation to audit, as quacky and robo were. Still ignored (`.gitignore:35`) and untouched.
-- Production, the certificate, and the first checks for the next session are unchanged from the INITIATED block above. Nothing was read on the host.
-- **Later, 2026-12-02 ~19:00:** the owner renamed the entry to `qbe-backup-20261202` (a donation). The main agent surveyed it read-only: `%TEMP%\opencode\cherry\qbe-survey-20261202\report.md`. Highlights:
-  - 22,806 new item ids (21,815 renderable) and 1,566 healed; renderable ids go from 43,543 to 66,924.
-  - 11 new Circle room designs, 6 new Square designs and 5 new Garden designs.
-  - Butler voices for all 7 butlers, 66 Lucky Spin themes, 21 frames, 64 dye tubes.
-  - The 10.1 UI files for the Marvel, Pepper, Frozen 2 and Black Butler Square games.
-  - A ground-truth Traditional Chinese string table: 5,991 of the 10.1 table's 6,575 rows.
-  - Not integrated: the owner decides what comes next. The upload is about +196.5k objects / ~1 GB and stays within the free tier.
-- **Later, 2026-12-02 ~20:45: storage move to Backblaze B2 behind Cloudflare, on hold.** The owner's reason: R2 is projected above 50M Class B a month (about $14/month), and B2's API calls and its egress to Cloudflare are free. Done so far:
-  - The owner made a public B2 bucket `cherry-assets` in `us-west-004` with "keep only the last version", and two bucket-scoped keys: `cherry-uploader` (read/write) and `cherry-server` (read-only). The key files are private, outside the repo; never print them.
-  - Code is ready: `54f56b8` lists the bucket once with no HEAD per object, at `-concurrency` 64; `79c64b4` adds `r2_region`.
-  - A benchmark on 2026-12-02 found the account throttled at about **50 uploads/s** (`503 SlowDown`) and about **20 public downloads/s** (`429`). That is below today's ~22/s of R2 cache misses, so a switch now would fail players at peak. Results are in `%TEMP%\opencode\cherry\b2bench-20261202\`, the benchmark source in `src\`.
-  - **Next:** the owner asks Backblaze to raise the account's limits. Then re-run the benchmark (`-get` for downloads, the upload levels for the migration speed), fill B2 with `cherry-assets upload` (a B2 `cloudflare.json` in a separate `CHERRY_DATA_DIR` with `r2_region us-west-004`, plus `-out` pointing at the real generated tree), and `verify`.
-  - Then cut over: a proxied CNAME from the asset hostname to `f004.backblazeb2.com`, a Transform Rule that prefixes `/file/cherry-assets`, and the existing Cache Rule. Later, switch the host's own credentials (needs the owner's go). R2 stays as the rollback. Do the qbe integration after the move, so its uploads land on B2.
+- **IDA:** copy the pristine `%TEMP%\opencode\cherry\libgame.so.i64` to a uniquely named file under `lib\arm64-v8a\`, open only that, close without saving and delete it. The pristine file was unchanged at 896,663,562 B on 2026-12-03.
+- **Host ops:** read `/home/cherry/AGENTS.md` first (`privileged-command`, single line only). Deploy only via `systemd-run --unit=cherry-deploy-<c>`; recheck healthz after ~20 s. Append a log line to the host notes after every host change.
+- **Gate:** `gofmt -l cmd internal data`; `go vet ./...`; the Linux arm64 build and vet; `go test -race -count=1 -timeout 550s ./...`; `CHERRY_TEST_NO_ARCHIVE=1 go test -count=1 -timeout 550s ./...`.
+- **Bash heredocs on this PC mangle `\n` and `\b` inside Python snippets** (twice this session): write scripts with the file tool.
 
 ## Status (revised 2026-11-30)
 
