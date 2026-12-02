@@ -60,6 +60,13 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Raspberry's reply (its CONTRACT §4, 2026-12-02):** the bundled-roots request is done in `fbfe73f`. Its own Java HTTPS calls (`exchange` and routed notices) check the system store first and then 8 bundled roots: ISRG X1, X2, YR and YE, and GTS R1–R4. The hostname check stays and nothing trusts all certificates. The distribution APK `linereplay-roots-a` is built. The owner closed the Android 6.0/7.0 device check. The main agent read the trust code and found nothing wrong. The X1, X2 and GTS R1 fingerprints match the published values. Acknowledged in CONTRACT §10 2026-12-02 ~18:10. No Cherry change.
 - **State correction:** `.opencode/line-play-artifacts` has **11 entries**, not 10. `B168E53F-1AC5-4784-871A-D3BC5223FF04` was added on 2026-12-02 between 17:15 and 17:53, not by this session. It is an iOS app container (`Documents`, `Library`, `StoreKit`, `SystemData`, `tmp`, container metadata dated 2020-10-30). Nothing in it has been audited, and it is **not** an uploader root. Ask the owner whether it is a donation to audit, as quacky and robo were. Still ignored (`.gitignore:35`) and untouched.
 - Production, the certificate, and the first checks for the next session are unchanged from the INITIATED block above. Nothing was read on the host.
+- **Later, 2026-12-02 ~19:00:** the owner renamed the entry to `qbe-backup-20261202` (a donation). The main agent surveyed it read-only: `%TEMP%\opencode\cherry\qbe-survey-20261202\report.md`. Highlights:
+  - 22,806 new item ids (21,815 renderable) and 1,566 healed; renderable ids go from 43,543 to 66,924.
+  - 11 new Circle room designs, 6 new Square designs and 5 new Garden designs.
+  - Butler voices for all 7 butlers, 66 Lucky Spin themes, 21 frames, 64 dye tubes.
+  - The 10.1 UI files for the Marvel, Pepper, Frozen 2 and Black Butler Square games.
+  - A ground-truth Traditional Chinese string table: 5,991 of the 10.1 table's 6,575 rows.
+  - Not integrated: the owner decides what comes next. The upload is about +196.5k objects / ~1 GB and stays within the free tier.
 
 ## Status (revised 2026-11-30)
 
