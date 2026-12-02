@@ -22,13 +22,14 @@ import (
 	"cherry/internal/assets"
 )
 
-// runUpload stores every object that is missing or different in R2 (HEAD, then PUT), then writes the
+// runUpload stores every object that is missing or different in R2 (PUT unless have lists it identical), then writes the
 // indexes. The indexes are written only when every object is in place, so Cherry never
 // lists a file R2 does not have. packsOnly skips the bulk indexes (objs must then be the map
 // packs only, since the bulk indexes list every bulk object given).
 // origOnly uploads one origin source only (-only): no index, no pack list.
 // cat, when non-empty, uploads only that bulk category (-cat) and writes only cherry/manifest/<cat>.json.
-func runUpload(ctx context.Context, objs []*object, concurrency int, packsOnly, origOnly bool, cat string) error {
+// have is the bucket listing from listBucket; nil makes the run list the bucket itself.
+func runUpload(ctx context.Context, objs []*object, concurrency int, packsOnly, origOnly bool, cat string, have map[string]assets.Object) error {
 	cfg, err := loadR2()
 	if err != nil {
 		return err
@@ -48,7 +49,30 @@ func runUpload(ctx context.Context, objs []*object, concurrency int, packsOnly, 
 	if _, err := client.Head(ctx, "probe/cherry-assets-check"); !errors.Is(err, assets.ErrNotFound) {
 		return fmt.Errorf("R2 probe: %v", err)
 	}
-	return uploadWithClient(ctx, client, logger, objs, concurrency, packsOnly, origOnly, cat)
+	return uploadWithClient(ctx, client, logger, objs, concurrency, packsOnly, origOnly, cat, have)
+}
+
+// listBucket returns every object under static/ and cherry/, keyed by object key, with its size and ETag.
+// One listing per run replaces a HEAD per object. It returns a non-nil map even when the bucket is empty.
+func listBucket(ctx context.Context, client *assets.Client) (map[string]assets.Object, error) {
+	have := map[string]assets.Object{}
+	for _, prefix := range []string{"static/", assets.CherryPrefix} {
+		token := ""
+		for {
+			page, next, err := client.ListPage(ctx, prefix, token)
+			if err != nil {
+				return nil, fmt.Errorf("list %s: %w", prefix, err)
+			}
+			for _, o := range page {
+				have[o.Key] = o
+			}
+			if next == "" {
+				break
+			}
+			token = next
+		}
+	}
+	return have, nil
 }
 
 // runUploadMissing lists the bucket once (static/ and cherry/) and uploads only planned objects that are
@@ -60,26 +84,13 @@ func runUploadMissing(ctx context.Context, objs []*object, concurrency int) erro
 		return err
 	}
 	client := assets.NewClient(cfg)
-	have := map[string]int64{}
-	for _, prefix := range []string{"static/", assets.CherryPrefix} {
-		token := ""
-		for {
-			page, next, err := client.ListPage(ctx, prefix, token)
-			if err != nil {
-				return fmt.Errorf("list %s: %w", prefix, err)
-			}
-			for _, o := range page {
-				have[o.Key] = o.Size
-			}
-			if next == "" {
-				break
-			}
-			token = next
-		}
+	have, err := listBucket(ctx, client)
+	if err != nil {
+		return err
 	}
 	var missing []*object
 	for _, o := range objs {
-		if sz, ok := have[o.key]; ok && sz == o.size {
+		if h, ok := have[o.key]; ok && h.Size == o.size {
 			continue
 		}
 		if o.cat != "" || o.pack != "" || o.generated {
@@ -91,13 +102,20 @@ func runUploadMissing(ctx context.Context, objs []*object, concurrency int) erro
 	if len(missing) == 0 {
 		return nil
 	}
-	return runUpload(ctx, missing, concurrency, false, true, "")
+	return runUpload(ctx, missing, concurrency, false, true, "", have)
 }
 
-func uploadWithClient(ctx context.Context, client *assets.Client, logger *log.Logger, objs []*object, concurrency int, packsOnly, origOnly bool, cat string) error {
+// uploadWithClient uploads objs with the given workers. have is the bucket listing; nil lists the bucket first.
+func uploadWithClient(ctx context.Context, client *assets.Client, logger *log.Logger, objs []*object, concurrency int, packsOnly, origOnly bool, cat string, have map[string]assets.Object) error {
+	if have == nil {
+		var err error
+		if have, err = listBucket(ctx, client); err != nil {
+			return err
+		}
+	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	r := &uploader{client: client, log: logger, total: int64(len(objs)), stop: stop}
+	r := &uploader{client: client, log: logger, total: int64(len(objs)), stop: stop, have: have}
 	stopProgress := r.progress()
 	jobs := make(chan *object)
 	var wg sync.WaitGroup
@@ -186,7 +204,8 @@ func writeItems(ctx context.Context, client *assets.Client, objs []*object) erro
 type uploader struct {
 	client   *assets.Client
 	log      *log.Logger
-	stop     context.CancelFunc // stops the run after maxFailures
+	stop     context.CancelFunc       // stops the run after maxFailures
+	have     map[string]assets.Object // bucket listing, read-only once the workers start
 	total    int64
 	done     atomic.Int64
 	uploaded atomic.Int64
@@ -218,8 +237,8 @@ func (u *uploader) progress() func() {
 	return func() { close(done) }
 }
 
-// one handles a single object: it reads the file once (for its MD5), compares it with R2, and PUTs it if
-// R2 has no identical object. Failures are retried with backoff.
+// one handles a single object: it reads the file once (for its MD5), skips it when the bucket listing has the same
+// size and ETag, and otherwise PUTs it. Failures are retried with backoff.
 func (u *uploader) one(ctx context.Context, o *object) {
 	defer u.done.Add(1)
 	b, err := os.ReadFile(o.path)
@@ -233,19 +252,9 @@ func (u *uploader) one(ctx context.Context, o *object) {
 	sum := md5.Sum(b)
 	o.md5 = strings.ToUpper(hex.EncodeToString(sum[:]))
 
-	var head assets.Object
-	err = retry(ctx, func() error {
-		var herr error
-		head, herr = u.client.Head(ctx, o.key)
-		return herr
-	})
-	if err == nil && head.Size == o.size && strings.EqualFold(strings.Trim(head.ETag, `"`), o.md5) {
+	if h, ok := u.have[o.key]; ok && h.Size == o.size && strings.EqualFold(strings.Trim(h.ETag, `"`), o.md5) {
 		u.skipped.Add(1)
 		u.log.Printf("present %s %d", o.key, o.size)
-		return
-	}
-	if err != nil && !errors.Is(err, assets.ErrNotFound) {
-		u.fail(o, err)
 		return
 	}
 	err = retry(ctx, func() error { return u.client.Put(ctx, o.key, b, "application/octet-stream") })

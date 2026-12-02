@@ -26,18 +26,21 @@ import (
 // and HEAD and GET answer what is stored and 404 otherwise. Signatures are not checked here; the assets
 // client's tests cover them. stored reads a key under the lock.
 func fakeBucket(t *testing.T) (*assets.Client, func(key string) ([]byte, bool)) {
-	client, stored, _ := fakeBucketWithPrefixes(t)
+	client, stored, _, _ := fakeBucketWithPrefixes(t)
 	return client, stored
 }
 
-func fakeBucketWithPrefixes(t *testing.T) (*assets.Client, func(key string) ([]byte, bool), func() []string) {
+// fakeBucketWithPrefixes also returns the list prefixes asked for and a count of requests by HTTP method.
+func fakeBucketWithPrefixes(t *testing.T) (*assets.Client, func(key string) ([]byte, bool), func() []string, func(method string) int) {
 	t.Helper()
 	objs := map[string][]byte{}
 	var listPrefixes []string
+	requests := map[string]int{}
 	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
+		requests[r.Method]++
 		if r.Method == http.MethodGet && r.URL.Path == "/cherry-assets/" && r.URL.Query().Get("list-type") == "2" {
 			prefix := r.URL.Query().Get("prefix")
 			listPrefixes = append(listPrefixes, prefix)
@@ -98,7 +101,12 @@ func fakeBucketWithPrefixes(t *testing.T) (*assets.Client, func(key string) ([]b
 		defer mu.Unlock()
 		return slices.Clone(listPrefixes)
 	}
-	return assets.NewClient(assets.Config{Endpoint: srv.URL, Bucket: "cherry-assets", AccessKey: "AKTEST", SecretKey: "S"}), stored, prefixes
+	count := func(method string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return requests[method]
+	}
+	return assets.NewClient(assets.Config{Endpoint: srv.URL, Bucket: "cherry-assets", AccessKey: "AKTEST", SecretKey: "S"}), stored, prefixes, count
 }
 
 // A generated pack is uploaded under its cherry/garden key, and the pack index lists it with origin cherry beside
@@ -204,7 +212,7 @@ func TestUploadSingleCategoryWritesOnlyThatManifest(t *testing.T) {
 		{key: "cherry/item/custom/1/dp.png", path: animPath, size: 4, generated: true, recipe: "test"},
 	}
 	filtered := onlyCat(all, "animation")
-	if err := uploadWithClient(ctx, client, log.New(io.Discard, "", 0), filtered, 2, false, false, "animation"); err != nil {
+	if err := uploadWithClient(ctx, client, log.New(io.Discard, "", 0), filtered, 2, false, false, "animation", nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, ok := stored("static/animation/a.png"); !ok || string(b) != "anim" {
@@ -240,7 +248,7 @@ func TestUploadSingleCategoryWritesOnlyThatManifest(t *testing.T) {
 }
 
 func TestPruneIncludesExcludedBulkOnly(t *testing.T) {
-	client, stored, prefixes := fakeBucketWithPrefixes(t)
+	client, stored, prefixes, _ := fakeBucketWithPrefixes(t)
 	ctx := context.Background()
 	excludedKey := "static/animation/world_icon/ds_easter_w_exchange_i0.png"
 	keptStatic := "static/animation/world_icon/b.png"
@@ -293,5 +301,46 @@ func TestPruneIncludesExcludedBulkOnly(t *testing.T) {
 	// Second run when excludedBulk is already absent (ErrNotFound) succeeds cleanly.
 	if err := pruneClient(ctx, client, plan, true); err != nil {
 		t.Fatalf("second prune failed when excluded key absent: %v", err)
+	}
+}
+
+// One listing replaces the HEAD per object: key 1 is already identical (skipped), key 2 holds other bytes of the
+// same size (PUT), key 3 is absent (PUT). No HEAD is sent, and the bucket is listed.
+func TestUploadListsInsteadOfHead(t *testing.T) {
+	client, stored, prefixes, count := fakeBucketWithPrefixes(t)
+	ctx := context.Background()
+	keys := []string{"static/item/dress/1/a.png", "static/item/dress/2/a.png", "static/item/dress/3/a.png"}
+	data := []string{"aaaa", "bbbb", "cccc"}
+	for k, v := range map[string]string{keys[0]: data[0], keys[1]: "xxxx"} {
+		if err := client.Put(ctx, k, []byte(v), "application/octet-stream"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	var objs []*object
+	for i, k := range keys {
+		path := filepath.Join(dir, strconv.Itoa(i+1)+".png")
+		if err := os.WriteFile(path, []byte(data[i]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		objs = append(objs, &object{key: k, path: path, size: 4})
+	}
+	putsBefore := count(http.MethodPut) // the pre-stores above are PUTs too
+	if err := uploadWithClient(ctx, client, log.New(io.Discard, "", 0), objs, 4, false, true, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(http.MethodHead); n != 0 {
+		t.Fatalf("%d HEAD requests, want 0", n)
+	}
+	if n := count(http.MethodPut) - putsBefore; n != 2 {
+		t.Fatalf("%d PUTs, want 2 (keys 2 and 3)", n)
+	}
+	if len(prefixes()) == 0 {
+		t.Fatal("no list request")
+	}
+	for i, k := range keys {
+		if b, ok := stored(k); !ok || string(b) != data[i] {
+			t.Errorf("%s = %q, %v; want %q", k, b, ok, data[i])
+		}
 	}
 }

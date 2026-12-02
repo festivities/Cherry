@@ -618,7 +618,7 @@ func main() {
 	assets.GeneratedItemRoot = filepath.Join(cfg.DataDir, "generated", "item")
 	cmd, args := os.Args[1], os.Args[2:]
 	flags := flag.NewFlagSet(cmd, flag.ExitOnError)
-	concurrency := flags.Int("concurrency", 8, "parallel R2 requests (upload)")
+	concurrency := flags.Int("concurrency", 64, "parallel R2 requests (upload)")
 	missingOnly := flags.Bool("missing-only", false, "list R2 first and upload only missing/size-changed keys (upload)")
 	packsOnly := flags.Bool("packs-only", false, "upload only the map packs and cherry/manifest/packs.json (upload)")
 	only := flags.String("only", "", "upload only this origin source ("+strings.Join(originNames(), ", ")+") (upload)")
@@ -686,7 +686,7 @@ func main() {
 			}
 			return
 		}
-		if err := runUpload(context.Background(), objs, *concurrency, *packsOnly, *only != "", *catFlag); err != nil {
+		if err := runUpload(context.Background(), objs, *concurrency, *packsOnly, *only != "", *catFlag, nil); err != nil {
 			fail("upload: %v", err)
 		}
 	case "verify":
