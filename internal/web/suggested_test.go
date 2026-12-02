@@ -265,10 +265,13 @@ func TestSuggestedSnapshotCadence(t *testing.T) {
 // TestSuggestedSyncReplyIsArray: newbieRecommendList is an array on both buddy routes, [] when there is nobody to suggest,
 // and empty for an anonymous request.
 func TestSuggestedSyncReplyIsArray(t *testing.T) {
-	recent := suggestNow.Add(-time.Hour)
+	// The route reads the real clock (social.go: suggestedRows(actor, time.Now())), so the times here are relative to it;
+	// a fixed suggestNow made this test fail once the clock passed active_hours after it (2026-12-02).
+	now := time.Now()
+	recent := now.Add(-time.Hour)
 	suggestFixture(t, []suggestAcc{
-		{aid: "3301", country: "JP", created: suggestNow.AddDate(-1, 0, 0)},
-		{aid: "3302", country: "JP", created: suggestNow.AddDate(-1, 0, 0), connected: recent},
+		{aid: "3301", country: "JP", created: now.AddDate(-1, 0, 0)},
+		{aid: "3302", country: "JP", created: now.AddDate(-1, 0, 0), connected: recent},
 	}, nil, "", "3301")
 	rec := socialTestRequestAs(t, "tok-3301", http.MethodGet, "/v4/sync/friends/0", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"newbieRecommendList":[{"avatarNo":"3302"`) {
