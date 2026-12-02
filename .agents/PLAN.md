@@ -67,6 +67,12 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
   - The 10.1 UI files for the Marvel, Pepper, Frozen 2 and Black Butler Square games.
   - A ground-truth Traditional Chinese string table: 5,991 of the 10.1 table's 6,575 rows.
   - Not integrated: the owner decides what comes next. The upload is about +196.5k objects / ~1 GB and stays within the free tier.
+- **Later, 2026-12-02 ~20:45: storage move to Backblaze B2 behind Cloudflare, on hold.** The owner's reason: R2 is projected above 50M Class B a month (about $14/month), and B2's API calls and its egress to Cloudflare are free. Done so far:
+  - The owner made a public B2 bucket `cherry-assets` in `us-west-004` with "keep only the last version", and two bucket-scoped keys: `cherry-uploader` (read/write) and `cherry-server` (read-only). The key files are private, outside the repo; never print them.
+  - Code is ready: `54f56b8` lists the bucket once with no HEAD per object, at `-concurrency` 64; `79c64b4` adds `r2_region`.
+  - A benchmark on 2026-12-02 found the account throttled at about **50 uploads/s** (`503 SlowDown`) and about **20 public downloads/s** (`429`). That is below today's ~22/s of R2 cache misses, so a switch now would fail players at peak. Results are in `%TEMP%\opencode\cherry\b2bench-20261202\`, the benchmark source in `src\`.
+  - **Next:** the owner asks Backblaze to raise the account's limits. Then re-run the benchmark (`-get` for downloads, the upload levels for the migration speed), fill B2 with `cherry-assets upload` (a B2 `cloudflare.json` in a separate `CHERRY_DATA_DIR` with `r2_region us-west-004`, plus `-out` pointing at the real generated tree), and `verify`.
+  - Then cut over: a proxied CNAME from the asset hostname to `f004.backblazeb2.com`, a Transform Rule that prefixes `/file/cherry-assets`, and the existing Cache Rule. Later, switch the host's own credentials (needs the owner's go). R2 stays as the rollback. Do the qbe integration after the move, so its uploads land on B2.
 
 ## Status (revised 2026-11-30)
 
