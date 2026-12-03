@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-03 ~01:40 (Claude Code, main agent; HANDOFF INITIATED after the qbe survey (deferred), the faster uploader `54f56b8`, `r2_region` `79c64b4`, the test fix `af4a10c`, the B2 evaluation (abandoned) and the VPS sizing (TNAHosting Chicago); production still `2d895d2`. Before that 2026-12-02 ~18:10: HANDOFF ACCEPTED; earlier handoffs in HISTORY)
+Last revision: 2026-12-03 ~01:40 (Claude Code, main agent; HANDOFF INITIATED after the qbe survey (deferred), the faster uploader `54f56b8`, `r2_region` `79c64b4`, the test fix `af4a10c`, the B2 evaluation (abandoned) and the VPS sizing; production still `2d895d2`. Before that 2026-12-02 ~18:10: HANDOFF ACCEPTED; earlier handoffs in HISTORY)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -46,7 +46,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
    - But the new B2 account was throttled at ~50 uploads/s (S3 `503 SlowDown`) and ~20 public downloads/s (`429`), below R2's ~22 misses/s, despite the documented default of 500/s.
    - The owner's B2 bucket `cherry-assets` (`us-west-004`) and two keys still exist. The key files are `%TEMP%\opencode\cherry\qbe-survey-20261202\cherry-uploader.txt` and `cherry-server.txt`: the owner should revoke the keys and delete the files. Never print them.
    - Benchmark results and source: `%TEMP%\opencode\cherry\b2bench-20261202\`. DATASET.md §4 records the finding.
-5. **Hosting move decided.** The owner is buying a VPS to move Cherry off the shared Oracle host and to **serve everything from the VPS instead of R2**: **TNAHosting, Chicago, Illinois, USA: 8 vCPU, 16 GB RAM, 300 GB SSD, 60 TB/month at 1 Gbps, 1 IPv4 (IPv6 available).**
+5. **Hosting move decided.** The owner is buying a VPS to move Cherry off the shared Oracle host and to **serve everything from the VPS instead of R2**. **Location: Europe (owner, 2026-12-03; replaces the Chicago offer; provider not recorded).** Sizing target from the Chicago offer: 8 vCPU, 16 GB RAM, 300 GB SSD, 60 TB/month at 1 Gbps, 1 IPv4 (IPv6 available).
    - Advice given: Ubuntu 24.04 LTS (Debian 13 runner-up); a neutral hostname, never the staff hostname (the provider may publish it as PTR); check `systemd-detect-virt` = `kvm`.
    - Earlier candidates were rejected for being in the UK (a 4-core offer) or for lacking an Asian location within budget.
 6. **Client download behaviour settled** (static, main-agent-verified in IDA): `%TEMP%\opencode\cherry\download-conc-20261203\download-concurrency-spec.md`.
@@ -62,7 +62,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
    - **(A)** Keep R2 as the backing store, warm or prefill the VPS cache once (~352k reads, one time, well under the free 10M), and set `egress.json` OFF so Cherry serves files itself. R2 Class B then falls to the VPS's own cache misses, near 0.
    - **(B)** The same, plus Cloudflare in front of the files: `egress.json` points at a Cloudflare-proxied hostname whose origin is the VPS on port 443. That needs a small new route serving bucket keys from the local copy.
    - **(C)** No S3 at all. This needs a code change so that a local dataset directory is the archive source, which is an owner decision (AGENTS Policies: no runtime archive reads; DATASET.md).
-2. **Latency.** Chicago is about 200–250 ms round trip for Asian players. Estimates from the spec above:
+2. **Latency.** Europe is about 160–250 ms round trip for Asian players [I: typical Frankfurt–Singapore ~160 ms, –Bangkok ~190 ms, –Taipei/Tokyo ~230–250 ms]. Estimates from the spec above:
    - Without a CDN: first install +~5 min (12,900 files / 8 parallel × RTT), a shop page ~2.5 s instead of ~0.4 s, and each API call +~0.2 s, the same as EU/US players have today.
    - Option B removes most of the file penalty.
    - Old iOS builds without SNI stop looping once Cherry serves files itself (options A and C).
@@ -106,7 +106,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - Reading production player data (even counts) needs the owner's explicit authorization. Aggregate traffic and resource metrics were read on 2026-12-02 at the owner's request for VPS sizing.
 - Device tests on AVD Raspberry (aid 10) end the owner's iPhone session: ask first.
 - Logging stays complete (owner, 2026-11-30).
-- **2026-12-03:** B2 abandoned; R2 stays until the VPS move. qbe deferred. VPS = TNAHosting Chicago (specs above). The owner prefers serving everything from the VPS; option A/B/C is still open.
+- **2026-12-03:** B2 abandoned; R2 stays until the VPS move. qbe deferred. VPS in Europe (the Chicago offer is dropped). The owner prefers serving everything from the VPS; option A/B/C is still open.
 - **2026-12-02 and earlier:** GTS certificate plus Raspberry's bundled roots; keep the "Return to LINE PLAY" handoff page and the Custom Tabs preference; permit rooted Android (`[AA-004]`); stock Room Party tiers; and everything in the HISTORY handoffs (Garden fishing on 195 spots, official.json booleans default `true`, moderators draft / the owner reviews, client-render picture gate, owner-uploaded badge pictures, memory limits, restart banner, banner ≤ 34 chars, hearts rules, `egress.json` ON, never print banned words, never write private host values into tracked files).
 
 **Practical notes:**
