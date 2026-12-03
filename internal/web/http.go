@@ -168,11 +168,36 @@ const homeMenuIconPrefix = "cherry/menu/"
 // Menu is data/menu.json: the home menu labels and pictures, keyed by the link type of each row in homeLinks.
 //
 //	labels  {link type: name}: one non-empty name per home menu row; a key that no row uses is refused
+//	translations {language: {link type: name}}: optional labels per game language (menuLangs); a row without one shows
+//	        its label
 //	icons   {link type: file}: optional; a file name in data/menuicons (a row without one keeps the placeholder)
 type Menu struct {
 	opdata.Provenance
-	Labels map[string]string `json:"labels"`
-	Icons  map[string]string `json:"icons"`
+	Labels       map[string]string            `json:"labels"`
+	Translations map[string]map[string]string `json:"translations"`
+	Icons        map[string]string            `json:"icons"`
+}
+
+// menuLangs are the translation keys of menu.json: the game languages other than English (NaLanguage: tw, jp, kr, th).
+var menuLangs = []string{"zh-Hant", "ja", "ko", "th"}
+
+// clientLang is the menuLangs key of a request's Accept-Language ("" for English or anything else). The client sets the
+// header from its game language (NaLanguage::setAcceptLanguage); production saw en, th, ko, zh-Hant and ja.
+func clientLang(acceptLanguage string) string {
+	first, _, _ := strings.Cut(acceptLanguage, ",")
+	first, _, _ = strings.Cut(first, ";")
+	first = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(first), "_", "-"))
+	switch {
+	case strings.HasPrefix(first, "zh-hant"), first == "zh-tw", first == "zh-hk", first == "zh-mo", first == "tw":
+		return "zh-Hant"
+	case first == "ja" || strings.HasPrefix(first, "ja-") || first == "jp":
+		return "ja"
+	case first == "ko" || strings.HasPrefix(first, "ko-") || first == "kr":
+		return "ko"
+	case first == "th" || strings.HasPrefix(first, "th-"):
+		return "th"
+	}
+	return ""
 }
 
 var menuFile = opdata.New("menu.json", data.MenuJSON, checkMenu, nil)
@@ -209,6 +234,19 @@ func checkMenu(m *Menu) error {
 			return fmt.Errorf("label for %s must not be empty", link)
 		}
 	}
+	for _, lang := range slices.Sorted(maps.Keys(m.Translations)) {
+		if !slices.Contains(menuLangs, lang) {
+			return fmt.Errorf("translations %q: not one of %v", lang, menuLangs)
+		}
+		for _, link := range slices.Sorted(maps.Keys(m.Translations[lang])) {
+			if !slices.Contains(homeLinks, link) {
+				return fmt.Errorf("translations %s: label %q: no home menu row has that link type", lang, link)
+			}
+			if strings.TrimSpace(m.Translations[lang][link]) == "" {
+				return fmt.Errorf("translations %s: label for %s must not be empty", lang, link)
+			}
+		}
+	}
 	for _, link := range slices.Sorted(maps.Keys(m.Icons)) {
 		if !slices.Contains(homeLinks, link) {
 			return fmt.Errorf("icon %q: no home menu row has that link type", link)
@@ -227,11 +265,18 @@ type homeIconRow struct {
 }
 
 // homeIconRows pairs each row with its label and picture in the menu file in use.
-func homeIconRows() []homeIconRow {
+func homeIconRows() []homeIconRow { return homeIconRowsFor("") }
+
+// homeIconRowsFor is homeIconRows with the labels of lang (a menuLangs key; "" is English).
+func homeIconRowsFor(lang string) []homeIconRow {
 	menu := menuFile.Get()
 	rows := make([]homeIconRow, len(homeLinks))
 	for i, link := range homeLinks {
-		rows[i] = homeIconRow{Name: menu.Labels[link], LinkType: link}
+		name := menu.Labels[link]
+		if t, ok := menu.Translations[lang][link]; ok {
+			name = t
+		}
+		rows[i] = homeIconRow{Name: name, LinkType: link}
 		if file, ok := menu.Icons[link]; ok {
 			rows[i].Image = homeMenuIconPrefix + file
 		}
@@ -283,8 +328,10 @@ func gachaHomeLink(linkType string) string {
 	return ""
 }
 
-func buildHomeListExtBody() string {
-	rows := homeIconRows()
+func buildHomeListExtBody() string { return buildHomeListExtBodyFor("") }
+
+func buildHomeListExtBodyFor(lang string) string {
+	rows := homeIconRowsFor(lang)
 	icons := make([]homeIconEntry, len(rows))
 	for i, row := range rows {
 		icons[i] = homeIconEntry{ID: i + 1, Name: row.Name, Image: row.Image, LinkType: row.LinkType, Link: gachaHomeLink(row.LinkType)}
@@ -630,7 +677,7 @@ func handleHomeListExt(w http.ResponseWriter, r *http.Request) {
 		httpx.ServeNotFound(w)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, buildHomeListExtBody())
+	httpx.WriteJSON(w, http.StatusOK, buildHomeListExtBodyFor(clientLang(r.Header.Get("Accept-Language"))))
 }
 
 type closetInventoryItem struct {
