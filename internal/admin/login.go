@@ -65,7 +65,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.limits.loginMinute.Allow(ip, now) || !s.limits.loginHour.Allow(ip, now) {
 		s.logger.Printf("cherry: staff sign-in rate limited addr=%s", ip)
-		metrics.RateLimited.Add(1)
+		metrics.AuthRateLimited.Add(1)
 		s.fail(w, http.StatusTooManyRequests, textBlocked)
 		return
 	}
@@ -128,7 +128,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.limits.callbackMinute.Allow(ip, now) {
 		s.logger.Printf("cherry: staff callback rate limited addr=%s", ip)
-		metrics.RateLimited.Add(1)
+		metrics.AuthRateLimited.Add(1)
 		s.fail(w, http.StatusTooManyRequests, textBlocked)
 		return
 	}

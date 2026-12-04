@@ -249,6 +249,7 @@ func TestRefusalAndStaticCountersOnDashboard(t *testing.T) {
 
 	baseConn := metrics.ConnRefused.Load()
 	baseRate := metrics.RateLimited.Load()
+	baseAuthRate := metrics.AuthRateLimited.Load()
 	baseDrop := metrics.FramesDropped.Load()
 	baseFlood := metrics.FrameFloods.Load()
 	baseTotal := baseConn + baseRate + baseDrop + baseFlood
@@ -263,6 +264,7 @@ func TestRefusalAndStaticCountersOnDashboard(t *testing.T) {
 	fx.clk.advance(5 * time.Minute)
 	metrics.ConnRefused.Add(3)
 	metrics.RateLimited.Add(2)
+	metrics.AuthRateLimited.Add(6)
 	metrics.FramesDropped.Add(5)
 	metrics.FrameFloods.Add(1)
 	fx.s.sample()
@@ -298,6 +300,8 @@ func TestRefusalAndStaticCountersOnDashboard(t *testing.T) {
 	checkNum(js, "conn_refused_hour", 3)
 	checkNum(js, "rate_limited", baseRate+2)
 	checkNum(js, "rate_limited_hour", 2)
+	checkNum(js, "auth_rate_limited", baseAuthRate+6)
+	checkNum(js, "auth_rate_limited_hour", 6)
 	checkNum(js, "frames_dropped", baseDrop+5)
 	checkNum(js, "frames_dropped_hour", 5)
 	checkNum(js, "frame_floods", baseFlood+1)
@@ -317,6 +321,8 @@ func TestRefusalAndStaticCountersOnDashboard(t *testing.T) {
 		"<h2>Limits &amp; traffic</h2>",
 		`data-k="refusals_total">` + strconv.FormatInt(baseTotal+11, 10) + `<`,
 		`data-k="refusals_hour">11<`,
+		`data-k="auth_rate_limited">` + strconv.FormatInt(baseAuthRate+6, 10) + `<`,
+		`data-k="auth_rate_limited_hour">6<`,
 		`data-k="static_redirects">` + strconv.FormatInt(baseRedirects+4, 10) + `<`,
 		`data-k="static_served_size">` + humanBytes(baseBytes+1536) + `<`,
 	} {
@@ -332,11 +338,13 @@ func TestRefusalAndStaticCountersOnDashboard(t *testing.T) {
 	fx.clk.advance(time.Minute)
 	metrics.ConnRefused.Add(4)
 	metrics.RateLimited.Add(1)
+	metrics.AuthRateLimited.Add(2)
 	fx.s.sample()
 
 	js = readStats()
 	checkNum(js, "conn_refused_hour", 7)
 	checkNum(js, "rate_limited_hour", 3)
+	checkNum(js, "auth_rate_limited_hour", 8)
 	checkNum(js, "frames_dropped_hour", 5)
 	checkNum(js, "frame_floods_hour", 1)
 	checkNum(js, "refusals_hour", 16)
@@ -353,6 +361,8 @@ func TestRefusalAndStaticCountersOnDashboard(t *testing.T) {
 	checkNum(js, "conn_refused_hour", 4)
 	checkNum(js, "rate_limited", baseRate+3)
 	checkNum(js, "rate_limited_hour", 1)
+	checkNum(js, "auth_rate_limited", baseAuthRate+8)
+	checkNum(js, "auth_rate_limited_hour", 2)
 	checkNum(js, "frames_dropped", baseDrop+5)
 	checkNum(js, "frames_dropped_hour", 0)
 	checkNum(js, "frame_floods", baseFlood+3)

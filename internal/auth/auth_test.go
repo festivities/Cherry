@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"cherry/internal/config"
+	"cherry/internal/metrics"
 	"cherry/internal/store"
 )
 
@@ -498,6 +499,8 @@ func TestExchangeRefusesMalformedBodies(t *testing.T) {
 
 // TestRateLimitsTrip: start is 10 a minute and 60 an hour per address, exchange 20 a minute, discovery 30 a minute.
 func TestRateLimitsTrip(t *testing.T) {
+	gameBefore := metrics.RateLimited.Load()
+	authBefore := metrics.AuthRateLimited.Load()
 	env := newEnv(t, devConfig())
 	for i := 0; i < startPerMinute; i++ {
 		if rec := env.get(startTarget(nil), testIP); rec.Code != http.StatusFound {
@@ -534,6 +537,12 @@ func TestRateLimitsTrip(t *testing.T) {
 	}
 	if rec := env.get("/cherry/v1/info", testIP); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("31st discovery = %d, want 429", rec.Code)
+	}
+	if got := metrics.AuthRateLimited.Load() - authBefore; got != 4 {
+		t.Fatalf("AuthRateLimited delta = %d, want 4", got)
+	}
+	if got := metrics.RateLimited.Load() - gameBefore; got != 0 {
+		t.Fatalf("RateLimited delta = %d, want 0 (auth 429s must stay separate)", got)
 	}
 }
 

@@ -309,7 +309,7 @@ func (s *Service) handleStart(w http.ResponseWriter, r *http.Request) {
 	now := s.Now()
 	if !s.startMinute.Allow(ip, now) || !s.startHour.Allow(ip, now) {
 		s.logger.Printf("cherry: auth start rate limited")
-		metrics.RateLimited.Add(1)
+		metrics.AuthRateLimited.Add(1)
 		page(w, http.StatusTooManyRequests, textRateLimited)
 		return
 	}
@@ -340,6 +340,7 @@ func (s *Service) handleStart(w http.ResponseWriter, r *http.Request) {
 	if len(s.attempts) >= maxAttempts || s.openFor(ip) >= maxAttemptsPerIP {
 		s.mu.Unlock()
 		s.logger.Printf("cherry: auth start refused: open sign-in cap")
+		metrics.AuthRateLimited.Add(1)
 		page(w, http.StatusTooManyRequests, textRateLimited)
 		return
 	}
@@ -404,7 +405,7 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.callbackMinute.Allow(clientIP(r), s.Now()) {
 		s.logger.Printf("cherry: auth callback rate limited")
-		metrics.RateLimited.Add(1)
+		metrics.AuthRateLimited.Add(1)
 		page(w, http.StatusTooManyRequests, textRateLimited)
 		return
 	}
@@ -520,7 +521,7 @@ func (s *Service) handleExchange(w http.ResponseWriter, r *http.Request) {
 	now := s.Now()
 	if !s.exchangeMinute.Allow(clientIP(r), now) {
 		s.logger.Printf("cherry: auth exchange refused reason=rate_limited")
-		metrics.RateLimited.Add(1)
+		metrics.AuthRateLimited.Add(1)
 		httpx.WriteJSON(w, http.StatusTooManyRequests, `{"error":"rate_limited"}`)
 		return
 	}
@@ -586,7 +587,7 @@ func (s *Service) handleInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.infoMinute.Allow(clientIP(r), s.Now()) {
-		metrics.RateLimited.Add(1)
+		metrics.AuthRateLimited.Add(1)
 		httpx.WriteJSON(w, http.StatusTooManyRequests, `{"error":"rate_limited"}`)
 		return
 	}

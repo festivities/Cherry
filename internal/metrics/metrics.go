@@ -20,9 +20,10 @@ var ChatLogDropped atomic.Int64
 
 // ItemLookups counts the item-name lookups (httpx.IsItemNameLookup), logged or not. StaticReads counts the static GETs
 // (httpx.IsStaticGET), logged or not. ConnRefused counts the connections a cap turned away; RateLimited the 429 answers
-// of the rate limits; FramesDropped the frames over limits.frame-rate and FrameFloods the connections closed for a
-// flood (lpn framelimit.go).
-var ItemLookups, StaticReads, ConnRefused, RateLimited, FramesDropped, FrameFloods atomic.Int64
+// of the game/API/static rate limits (internal/web edge.go); AuthRateLimited the 429 answers of the Discord/staff
+// sign-in and discovery limiters (internal/auth, internal/admin); FramesDropped the frames over limits.frame-rate and
+// FrameFloods the connections closed for a flood (lpn framelimit.go).
+var ItemLookups, StaticReads, ConnRefused, RateLimited, AuthRateLimited, FramesDropped, FrameFloods atomic.Int64
 
 // TextRefused counts the chat messages and request bodies refused for text that breaks the text shape rule (stacked
 // combining marks that crash the client; httpx.SafeText).
@@ -83,6 +84,7 @@ func init() {
 	publish("static_reads", &StaticReads)
 	publish("conn_refused", &ConnRefused)
 	publish("rate_limited", &RateLimited)
+	publish("auth_rate_limited", &AuthRateLimited)
 	publish("frames_dropped", &FramesDropped)
 	publish("frame_floods", &FrameFloods)
 	publish("text_refused", &TextRefused)

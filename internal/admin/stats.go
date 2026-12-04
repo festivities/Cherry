@@ -39,35 +39,37 @@ type histBar struct {
 // stats is what the dashboard and /stats.json show. The JSON keys are the data-k names staff.js updates, so a rename is a
 // change in both places.
 type stats struct {
-	Time              string  `json:"time"`
-	Started           string  `json:"started"`
-	UptimeSeconds     int64   `json:"uptime_seconds"`
-	Uptime            string  `json:"uptime"`
-	Build             string  `json:"build"`
-	BuildTime         string  `json:"build_time"`
-	GoVersion         string  `json:"go_version"`
-	Accounts          int     `json:"accounts"`
-	SessionConns      int64   `json:"session_conns"`
-	GatewayConns      int64   `json:"gateway_conns"`
-	Online            int64   `json:"online"`
-	Requests          int64   `json:"requests"`
-	RequestsPerMin    float64 `json:"requests_per_min"`
-	ConnRefused       int64   `json:"conn_refused"`
-	ConnRefusedHour   int64   `json:"conn_refused_hour"`
-	RateLimited       int64   `json:"rate_limited"`
-	RateLimitedHour   int64   `json:"rate_limited_hour"`
-	FramesDropped     int64   `json:"frames_dropped"`
-	FramesDroppedHour int64   `json:"frames_dropped_hour"`
-	FrameFloods       int64   `json:"frame_floods"`
-	FrameFloodsHour   int64   `json:"frame_floods_hour"`
-	TextRefused       int64   `json:"text_refused"`
-	TextRefusedHour   int64   `json:"text_refused_hour"`
-	RefusalsTotal     int64   `json:"refusals_total"`
-	RefusalsHour      int64   `json:"refusals_hour"`
-	StaticReads       int64   `json:"static_reads"`
-	StaticRedirects   int64   `json:"static_redirects"`
-	StaticServedSize  string  `json:"static_served_size"`
-	ItemLookups       int64   `json:"item_lookups"`
+	Time                string  `json:"time"`
+	Started             string  `json:"started"`
+	UptimeSeconds       int64   `json:"uptime_seconds"`
+	Uptime              string  `json:"uptime"`
+	Build               string  `json:"build"`
+	BuildTime           string  `json:"build_time"`
+	GoVersion           string  `json:"go_version"`
+	Accounts            int     `json:"accounts"`
+	SessionConns        int64   `json:"session_conns"`
+	GatewayConns        int64   `json:"gateway_conns"`
+	Online              int64   `json:"online"`
+	Requests            int64   `json:"requests"`
+	RequestsPerMin      float64 `json:"requests_per_min"`
+	ConnRefused         int64   `json:"conn_refused"`
+	ConnRefusedHour     int64   `json:"conn_refused_hour"`
+	RateLimited         int64   `json:"rate_limited"`
+	RateLimitedHour     int64   `json:"rate_limited_hour"`
+	AuthRateLimited     int64   `json:"auth_rate_limited"`
+	AuthRateLimitedHour int64   `json:"auth_rate_limited_hour"`
+	FramesDropped       int64   `json:"frames_dropped"`
+	FramesDroppedHour   int64   `json:"frames_dropped_hour"`
+	FrameFloods         int64   `json:"frame_floods"`
+	FrameFloodsHour     int64   `json:"frame_floods_hour"`
+	TextRefused         int64   `json:"text_refused"`
+	TextRefusedHour     int64   `json:"text_refused_hour"`
+	RefusalsTotal       int64   `json:"refusals_total"`
+	RefusalsHour        int64   `json:"refusals_hour"`
+	StaticReads         int64   `json:"static_reads"`
+	StaticRedirects     int64   `json:"static_redirects"`
+	StaticServedSize    string  `json:"static_served_size"`
+	ItemLookups         int64   `json:"item_lookups"`
 	bandwidthStats
 	Saves         int64     `json:"saves"`
 	SaveAvg       string    `json:"save_avg"`
@@ -102,13 +104,15 @@ type sample struct {
 	total int64
 }
 
-// refusalCounts holds the five cumulative refusal counters from metrics.
+// refusalCounts holds the cumulative refusal counters from metrics. authRateLimited is tracked in the same 1h ring so
+// the dashboard can show it separately without inflating total() (actual game/API/static refusals).
 type refusalCounts struct {
-	connRefused   int64
-	rateLimited   int64
-	framesDropped int64
-	frameFloods   int64
-	textRefused   int64
+	connRefused     int64
+	rateLimited     int64
+	authRateLimited int64
+	framesDropped   int64
+	frameFloods     int64
+	textRefused     int64
 }
 
 func (c refusalCounts) total() int64 {
@@ -117,11 +121,12 @@ func (c refusalCounts) total() int64 {
 
 func readRefusals() refusalCounts {
 	return refusalCounts{
-		connRefused:   metrics.ConnRefused.Load(),
-		rateLimited:   metrics.RateLimited.Load(),
-		framesDropped: metrics.FramesDropped.Load(),
-		frameFloods:   metrics.FrameFloods.Load(),
-		textRefused:   metrics.TextRefused.Load(),
+		connRefused:     metrics.ConnRefused.Load(),
+		rateLimited:     metrics.RateLimited.Load(),
+		authRateLimited: metrics.AuthRateLimited.Load(),
+		framesDropped:   metrics.FramesDropped.Load(),
+		frameFloods:     metrics.FrameFloods.Load(),
+		textRefused:     metrics.TextRefused.Load(),
 	}
 }
 
@@ -192,11 +197,12 @@ func (r *rateRing) lastHour(now time.Time, cur refusalCounts) refusalCounts {
 		return refusalCounts{}
 	}
 	return refusalCounts{
-		connRefused:   max(0, cur.connRefused-from.counts.connRefused),
-		rateLimited:   max(0, cur.rateLimited-from.counts.rateLimited),
-		framesDropped: max(0, cur.framesDropped-from.counts.framesDropped),
-		frameFloods:   max(0, cur.frameFloods-from.counts.frameFloods),
-		textRefused:   max(0, cur.textRefused-from.counts.textRefused),
+		connRefused:     max(0, cur.connRefused-from.counts.connRefused),
+		rateLimited:     max(0, cur.rateLimited-from.counts.rateLimited),
+		authRateLimited: max(0, cur.authRateLimited-from.counts.authRateLimited),
+		framesDropped:   max(0, cur.framesDropped-from.counts.framesDropped),
+		frameFloods:     max(0, cur.frameFloods-from.counts.frameFloods),
+		textRefused:     max(0, cur.textRefused-from.counts.textRefused),
 	}
 }
 
@@ -286,6 +292,7 @@ func (s *Server) statsAt(now time.Time) (stats, error) {
 		Requests: requests, RequestsPerMin: math.Round(s.rate.perMinute(now, requests)*10) / 10,
 		ConnRefused: refusals.connRefused, ConnRefusedHour: refusalsHour.connRefused,
 		RateLimited: refusals.rateLimited, RateLimitedHour: refusalsHour.rateLimited,
+		AuthRateLimited: refusals.authRateLimited, AuthRateLimitedHour: refusalsHour.authRateLimited,
 		FramesDropped: refusals.framesDropped, FramesDroppedHour: refusalsHour.framesDropped,
 		FrameFloods: refusals.frameFloods, FrameFloodsHour: refusalsHour.frameFloods,
 		TextRefused: refusals.textRefused, TextRefusedHour: refusalsHour.textRefused,
