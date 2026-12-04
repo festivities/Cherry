@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-03 ~01:40 (Claude Code, main agent; HANDOFF INITIATED after the qbe survey (deferred), the faster uploader `54f56b8`, `r2_region` `79c64b4`, the test fix `af4a10c`, the B2 evaluation (abandoned) and the VPS sizing; production still `2d895d2`. Before that 2026-12-02 ~18:10: HANDOFF ACCEPTED; earlier handoffs in HISTORY)
+Last revision: 2026-12-04 ~23:30 (Claude Code, main agent; HANDOFF ACCEPTED and the move to the VPS done: production on `24839da` there since 23:11, files served from a local bucket, Oracle frozen. Before that 2026-12-03 ~01:40: HANDOFF INITIATED; earlier handoffs in HISTORY)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -57,7 +57,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
    - Cherry's game HTTPS `IdleTimeout` is 30 s.
    - The server snapshot agrees: most client addresses hold 7–13 open HTTPS connections.
 
-**Next: the VPS migration (planned, not started; every host step needs the owner's go; Oracle host work stays main-agent-only).**
+**Next: the VPS migration — DONE 2026-12-04 (see HANDOFF ACCEPTED below); the plan as written then:**
 1. **Design point:** Cherry reads every original through `assets.Archive`, a local read-through cache (`/var/cache/cherry/static`) backed by the S3 store named in `cloudflare.json`. Without that file, originals are 404/placeholders. "Serve everything from the VPS" therefore means one of three options. **Option A is recommended; the owner has not chosen yet.**
    - **(A)** Keep R2 as the backing store, warm or prefill the VPS cache once (~352k reads, one time, well under the free 10M), and set `egress.json` OFF so Cherry serves files itself. R2 Class B then falls to the VPS's own cache misses, near 0.
    - **(B)** The same, plus Cloudflare in front of the files: `egress.json` points at a Cloudflare-proxied hostname whose origin is the VPS on port 443. That needs a small new route serving bucket keys from the local copy.
@@ -114,6 +114,25 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Host ops:** read `/home/cherry/AGENTS.md` first (`privileged-command`, single line only). Deploy only via `systemd-run --unit=cherry-deploy-<c>`; recheck healthz after ~20 s. Append a log line to the host notes after every host change.
 - **Gate:** `gofmt -l cmd internal data`; `go vet ./...`; the Linux arm64 build and vet; `go test -race -count=1 -timeout 550s ./...`; `CHERRY_TEST_NO_ARCHIVE=1 go test -count=1 -timeout 550s ./...`.
 - **Bash heredocs on this PC mangle `\n` and `\b` inside Python snippets** (twice this session): write scripts with the file tool.
+
+### HANDOFF ACCEPTED — 2026-12-04 ~22:00 host time (Claude Code, main agent; this session did everything itself at the owner's request, no subagents)
+
+**State corrections:** the VPS is in Europe (provider, place, address and names only in the private notes): 8 vCPU, 16 GB RAM, a **100 GB disk** (the plan said 140 GB; the owner may ask the provider), 40 TB/month at 1 Gbps, one backup slot, Ubuntu **26.04.1** LTS (not 24.04), amd64. Reached with its own SSH MCP tools as `root` (key only; tool names in the private notes). The owner chose (2026-12-04): **no R2 for game files** (option C: a local folder), keep **both R2 buckets idle** (the asset bucket as a cold copy, the backup bucket keeps the daily DB backup), **Cloudflare CDN later** once stable, and the owner removes every trace of Cherry from the Oracle host after confirming the data is intact and players report no problems.
+
+**What this session did (2026-12-04 ~21:30 → ~23:30):**
+1. **`24839da`** `assets: local_dir bucket`: `cloudflare.json` `{"local_dir": "/abs"}` makes the bucket a local folder (read-only client: Get/Head/ListPage from disk, Put/Delete refused; the store serves files in place, `ItemDir` points at the bucket folder). Gate green twice, CI green. DATASET.md §4 (old §4 → §5, §5 → §6).
+2. **New host built:** user `cherry` and the Oracle layout (`/home/cherry`, `/var/lib/cherry`, `/var/cache/cherry`, `/var/log/cherry`), clock `Etc/GMT-8`, ufw (22 + the five Cherry ports), BBR/fq + no slow start after idle, pinned Go 1.27.1 amd64, `cherry-build`/`cherry-deploy`/`cherry-backup`/`cherry-cert-deploy`, units (no CPU cap, `GOMEMLIMIT=9GiB`, `MemoryHigh=12G`, `MemoryMax=13G`, `TasksMax=4096`, `LimitNOFILE=262144`), the whole certbot tree (GTS account, lineage `cherry`, Cloudflare token). Host notes `/home/cherry/AGENTS.md` (the Oracle notes kept as `AGENTS-oracle.md`).
+3. **Data path:** Oracle pushed to a temporary restricted user `cherry-migrate` (key `/home/cherry/.ssh/migrate` on the Oracle host; both public keys were redacted in tool output, so the key went host to host over a one-minute listener open only to the Oracle address, and both sides compared hashes). The R2 bucket was mirrored into `/var/lib/cherry/bucket` (352,302 objects, 2.4 GB; per-prefix parallel rclone because one 352k-key listing ran at ~100 keys/s; `dress` fetched by key list from the Oracle originals index; `rclone check` both ways clean on all 25 prefixes).
+4. **Rehearsal** on a consistent snapshot (full `integrity_check` ok, schema 14), loopback only: checkresource2 (adr + ios) and the five update lists byte-identical to production's; 200/200 sampled list entries/packs and 180/180 item files served correctly. A first try failed closed (`CUSH003E1 has no art`) because of a permissions race of the copy, which shows the startup checks catch an incomplete bucket.
+5. **Cutover 23:09:32 → 23:11:58 (down 2 min 26 s):** banner to 755 sessions, clean stop, Oracle unit disabled plus a start-skipping drop-in, Oracle backup timer off; final push 82 s; SHA-256 of `cherry.db` matched before and after the install, `quick_check` ok; the owner repointed both A records. First minutes on the VPS: 0 5xx/429/frame limits/panics/conn refusals, `checkSession` 109×200 1×404, no forced re-sign-ins, every file served locally.
+6. CONTRACT §10: request to Raspberry for more parallel file downloads (owner's go).
+
+**Open after the move:**
+1. **Owner:** Owner Settings → Server limits → "Connections in total" 12,000 → about 40,000 (live; the unit allows it). With redirects off every download connection now lands on Cherry.
+2. **Owner confirms → decommission the Oracle host** (main agent, with the owner's go): units + drop-in, `/usr/local/sbin/cherry-*`, user `cherry` and its home (incl. `/home/cherry/.ssh/migrate` and `/home/cherry/migrate/`), `/var/lib/cherry`, `/var/cache/cherry`, `/var/log/cherry`, the firewall line `cherry` (rules.v4 + live), the certbot lineage `cherry` and its renewal/hook; the owner removes the OCI ingress rules. On the VPS then remove the `cherry-migrate` user. Cloudflare afterwards (owner, guided): TTL back to Auto; the R2 custom domain and its cache rule are no longer used by players (keep or remove; removing it stops any public read of the cold copy).
+3. **Staff dashboard bandwidth card** projects against Oracle's 10 TB/month (`internal/admin/bandwidth.go` constant; a label only, nothing is capped): make it a config key, 40 TB on the VPS, with the next deploy (owner asked about it 2026-12-04).
+4. **Watch** on the VPS: evening peak CPU (`sar -u`; sysstat installed), steal, transfer against 40 TB/month, `frames_dropped`, `save_ns_max`, Network Error reports from players. Then the CDN step (owner: later).
+5. The backlog of the 2026-12-03 handoff (qbe deferred, first-run levers, Raspberry follow-ups, carried items) stands.
 
 ## Status (revised 2026-11-30)
 
