@@ -215,17 +215,6 @@ func TestGrantRefusalsChangeNothingHTTP(t *testing.T) {
 	if n := len(auditRows(t)); n != auditBefore {
 		t.Fatalf("refused grants wrote %d audit rows", n-auditBefore)
 	}
-
-	// A sign-in older than the fresh window: the grant is refused and the sign-in page says so.
-	fx.clk.advance(6 * time.Minute)
-	stale := c.post(grant, url.Values{"csrf": {csrf}, "currency": {"gems"}, "delta": {"10"}, "reason": {"x"}})
-	expect(t, stale, http.StatusForbidden)
-	if !strings.Contains(stale.body, "needs a Discord sign-in") {
-		t.Fatal("the stale grant does not ask for a fresh sign-in")
-	}
-	if p := playerOf(t, id); p.Gems != 500 {
-		t.Fatalf("a stale grant changed gems to %d", p.Gems)
-	}
 }
 
 // TestBanAndUnbanFromThePage: a ban needs a reason, is refused twice, shows on the page, and lifting it is audited; a
@@ -412,16 +401,6 @@ func TestRenameFromThePage(t *testing.T) {
 	if !hasAudit(rows, "dev-owner", "rename", `"old":"Old"`) || !hasAudit(rows, "dev-owner", "rename", `"new":"Newname"`) {
 		t.Fatal("the rename has no audit row with the old and new name")
 	}
-
-	fx.clk.advance(6 * time.Minute)
-	stale := c.post(rename, url.Values{"csrf": {c.csrf()}, "name": {"Late"}, "reason": {"x"}})
-	expect(t, stale, http.StatusForbidden)
-	if !strings.Contains(stale.body, "needs a Discord sign-in") {
-		t.Fatal("the stale rename does not ask for a fresh sign-in")
-	}
-	if p := playerOf(t, id); p.Name != "Newname" {
-		t.Fatalf("a stale rename changed the name to %q", p.Name)
-	}
 }
 
 // TestWritingRemovalsFromThePage: the player page lists the player's newest posts, guestbook entries and comments with a
@@ -493,12 +472,6 @@ func TestWritingRemovalsFromThePage(t *testing.T) {
 	}
 	if hasAudit(rows, "dev-owner", "remove-post", "the writer") {
 		t.Fatal("a removal's audit row names the removed text")
-	}
-
-	fx.clk.advance(6 * time.Minute)
-	expect(t, c.post(base+"/posts/"+cut+"/remove", url.Values{"csrf": {c.csrf()}, "reason": {"x"}}), http.StatusForbidden)
-	if !postExists(cut) {
-		t.Fatal("a stale removal removed the post")
 	}
 }
 

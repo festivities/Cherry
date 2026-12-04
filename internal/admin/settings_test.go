@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"cherry/internal/config"
 	"cherry/internal/store"
@@ -83,18 +82,6 @@ func TestSettingsNeedSessionAndFreshSignIn(t *testing.T) {
 	expect(t, anon.post("/settings/chat-days/reset", url.Values{"csrf": {"x"}}), http.StatusUnauthorized)
 	expect(t, anon.post("/settings/staff/add", url.Values{"csrf": {"x"}, "identity": {"dev-helper"}}), http.StatusUnauthorized)
 	expect(t, anon.post("/settings/staff/remove", url.Values{"csrf": {"x"}, "identity": {"dev-helper"}}), http.StatusUnauthorized)
-
-	c := fx.client()
-	c.signInDev("owner")
-	fx.clk.advance(6 * time.Minute)
-	stale := c.post("/settings/chat-days", url.Values{"csrf": {c.csrf()}, "days": {"7"}})
-	expect(t, stale, http.StatusForbidden)
-	if !strings.Contains(stale.body, "needs a Discord sign-in") {
-		t.Fatal("the stale change does not ask for a fresh sign-in")
-	}
-	if _, set, _ := store.ChatRetentionSetting(); set {
-		t.Fatal("a stale change set the retention")
-	}
 }
 
 // TestChatRetentionFromSettings: the owner sets 7 days and the chat page says 7; the reset brings the configured 30 back. Bad
@@ -261,15 +248,6 @@ func TestMaintWhitelistOwnerOnlyAndFreshSignIn(t *testing.T) {
 		if !strings.Contains(r.body, "Only the owner can change the settings.") {
 			t.Errorf("%s: non-owner refusal does not name the owner", p.path)
 		}
-	}
-
-	owner := fx.client()
-	owner.signInDev("owner")
-	fx.clk.advance(6 * time.Minute)
-	stale := owner.post("/settings/maintenance-whitelist/add", url.Values{"csrf": {owner.csrf()}, "aid": {"1001"}})
-	expect(t, stale, http.StatusForbidden)
-	if !strings.Contains(stale.body, "needs a Discord sign-in") {
-		t.Fatal("stale add did not ask for a fresh sign-in")
 	}
 	if list, _ := store.MaintenanceWhitelist(); len(list) != 0 {
 		t.Fatalf("refused requests added %d entries", len(list))

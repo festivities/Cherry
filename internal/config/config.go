@@ -83,6 +83,8 @@ type Config struct {
 	LogDir      string
 	LogKeepDays int
 	LogMaxBytes int64
+	// StaffOutboundTB is the host's monthly outbound allowance in decimal TB for the staff dashboard's bandwidth card.
+	StaffOutboundTB int
 }
 
 // setting is one row of the table. The flag is the key with dashes for dots, the environment name is CHERRY_ plus the
@@ -116,6 +118,7 @@ var settings = []setting{
 	{"staff.tls-key-file", "", "PEM private key for staff.tls-cert-file"},
 	{"staff.owner", "", "the owner's Discord user id (required with listen.staff in discord mode; dev-<name> in dev-fake)"},
 	{"staff.allowlist-file", "", "text file of other staff: Discord ids, one per line, same format as auth.allowlist-file (dev-<name> in dev-fake); re-read on change, fail closed"},
+	{"staff.monthly-outbound-tb", "10", "the host's monthly outbound allowance in decimal TB that the staff dashboard's bandwidth card projects against (a label only: nothing is capped; at least 1)"},
 	{"staff.discord.redirect", "", "the exact staff OAuth callback registered with Discord: https://<staff.hostname>[:port]/auth/callback (the client id and secret are auth.discord.*)"},
 	{"uploads.enabled", "true", "picture uploads (diary photos, My Room thumbnails, profile pictures); false refuses new uploads with 503, reads still serve"},
 	{"uploads.quota-bytes", "52428800", "bytes of pictures each account may hold, diary, room and profile together (default 50 MiB; 1 MiB to 10 GiB)"},
@@ -300,13 +303,16 @@ func parse(args []string, lookup func(string) (string, bool)) (Config, error) {
 		{"limits.max-players", &c.MaxPlayers},
 		{"retention.deleted-days", &c.DeletedDays}, {"retention.idle-token-days", &c.IdleTokenDays},
 		{"retention.chat-days", &c.ChatDays}, {"retention.ledger-days", &c.LedgerDays},
-		{"log.keep-days", &c.LogKeepDays},
+		{"log.keep-days", &c.LogKeepDays}, {"staff.monthly-outbound-tb", &c.StaffOutboundTB},
 	} {
 		v, err := strconv.Atoi(values[n.key])
 		if err != nil || v < 0 {
 			return Config{}, fmt.Errorf("config: %s: %q is not a whole number of zero or more", n.key, values[n.key])
 		}
 		*n.dst = v
+	}
+	if c.StaffOutboundTB < 1 {
+		return Config{}, fmt.Errorf("config: staff.monthly-outbound-tb: %q must be at least 1", values["staff.monthly-outbound-tb"])
 	}
 	c.MaxPlayersUnlimited = c.MaxPlayers == 0
 	return c, nil

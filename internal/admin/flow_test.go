@@ -52,7 +52,7 @@ func TestCookieAttributes(t *testing.T) {
 	wantAll(t, "pre-login", pre, "Path=/", "Max-Age=600", "HttpOnly", "Secure", "SameSite=Lax")
 	done := c.get(start.Header.Get("Location"))
 	staff := rawCookie(t, done, "__Host-cherry-staff")
-	wantAll(t, "session", staff, "Path=/", "Max-Age=28800", "HttpOnly", "Secure", "SameSite=Strict")
+	wantAll(t, "session", staff, "Path=/", "Max-Age=2592000", "HttpOnly", "Secure", "SameSite=Strict")
 	for _, raw := range []string{pre, staff} {
 		if strings.Contains(strings.ToLower(raw), "domain=") || strings.Contains(strings.ToLower(raw), "expires=") {
 			t.Errorf("cookie carries Domain or Expires: %s", raw)

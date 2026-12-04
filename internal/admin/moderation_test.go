@@ -325,14 +325,6 @@ func TestPhotoRemovalFromThePhotoPage(t *testing.T) {
 		t.Fatal("a refused removal deleted the row")
 	}
 
-	// The fresh sign-in window is five minutes: an older sign-in gets the sign-in page and removes nothing.
-	fx.clk.advance(6 * time.Minute)
-	expect(t, c.post(remove, url.Values{"csrf": {c.csrf()}, "reason": {"stale"}}), http.StatusForbidden)
-	if _, found, _ := store.MediaRowByFile(row.File); !found {
-		t.Fatal("a removal without a fresh sign-in deleted the row")
-	}
-	c.signInDev("owner")
-
 	r := c.post(remove, url.Values{"csrf": {c.csrf()}, "reason": {"unwanted picture"}})
 	expect(t, r, http.StatusSeeOther)
 	if loc := r.Header.Get("Location"); loc != "/photos?notice=picture-removed" {

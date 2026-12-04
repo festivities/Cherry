@@ -207,15 +207,6 @@ func TestDiaryRemovePostAndComment(t *testing.T) {
 	expect(t, c.post("/diary/remove-post", url.Values{"csrf": {c.csrf()}, "player_id": {strconv.FormatInt(pidAuthor, 10)}, "no": {"abc"}, "reason": {"spam"}}), http.StatusBadRequest)
 	expect(t, c.post("/diary/remove-post", url.Values{"csrf": {c.csrf()}, "player_id": {strconv.FormatInt(pidAuthor, 10)}, "no": {"21"}, "reason": {strings.Repeat("r", 201)}}), http.StatusBadRequest)
 
-	// Fresh login check: stale login returns 403 and redirects back to /diary after re-login.
-	fx.clk.advance(6 * time.Minute)
-	stale := c.post("/diary/remove-post", url.Values{"csrf": {c.csrf()}, "player_id": {strconv.FormatInt(pidAuthor, 10)}, "no": {"21"}, "reason": {"stale"}})
-	expect(t, stale, http.StatusForbidden)
-	if !strings.Contains(stale.body, `/auth/login?next=%2Fdiary`) {
-		t.Fatalf("stale fresh-login redirect did not point back to /diary: %s", stale.body)
-	}
-	c.signInDev("owner")
-
 	// Remove post 21 -> redirects to /diary?notice=post-removed.
 	rp := c.post("/diary/remove-post", url.Values{"csrf": {c.csrf()}, "player_id": {strconv.FormatInt(pidAuthor, 10)}, "no": {"21"}, "reason": {"spam post"}})
 	expect(t, rp, http.StatusSeeOther)

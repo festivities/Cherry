@@ -156,14 +156,6 @@ func TestMailRefusalsSendNothing(t *testing.T) {
 	noCSRFSend := c.post("/mail/send", sendForm("", "abcdefghijklmnopqrstuvwx", "player", id, 1, "gems", "5", "", "", "", "reason"))
 	expect(t, noCSRFSend, http.StatusForbidden)
 
-	// A sign-in older than the fresh window: the send is refused and the sign-in page says so.
-	fx.clk.advance(6 * time.Minute)
-	stale := c.post("/mail/send", sendForm(c.csrf(), "abcdefghijklmnopqrstuvwx", "player", id, 1, "gems", "5", "", "", "", "reason"))
-	expect(t, stale, http.StatusForbidden)
-	if !strings.Contains(stale.body, "needs a Discord sign-in") {
-		t.Fatal("the stale send does not ask for a fresh sign-in")
-	}
-
 	// A signed-in staff member who is not the owner: mail to every account is refused, at review and at send.
 	st := fx.client()
 	st.signInDev("staff")

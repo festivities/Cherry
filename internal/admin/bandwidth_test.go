@@ -224,6 +224,18 @@ func TestBandwidthMonthlyProjections(t *testing.T) {
 		t.Fatalf("<3d over pace forecast = %q", st.BWForecast)
 	}
 
+	// 2b) The same pace against a 40 TB allowance (staff.monthly-outbound-tb) is within it.
+	btOver40 := makeTracker(map[string]int64{
+		"2026-11-01": 500_000_000_000,
+		"2026-11-02": 500_000_000_000,
+	}, 1000)
+	btOver40.budgetTB = 40
+	btOver40.sample(nowEarly)
+	st = btOver40.snapshot(nowEarly)
+	if !strings.Contains(st.BWForecast, "current pace is within 40 TB/mo") || !strings.Contains(st.BWPaceMonth, "/ 40.0 TB") {
+		t.Fatalf("40 TB forecast = %q, pace %q", st.BWForecast, st.BWPaceMonth)
+	}
+
 	// 3) >=3 full days, growing and exceeding 10 TB (check exceed-day estimate).
 	// Nov 1..10 growing +30 GB/day from 180 GB to 450 GB -> crosses 10 TB late in Nov.
 	nowMid := time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)

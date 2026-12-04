@@ -421,16 +421,6 @@ func TestKickIsRefusedWithoutItsGuards(t *testing.T) {
 	if len(*closed) != 0 || len(auditRows(t)) != before {
 		t.Fatalf("a refused kick closed %v or wrote an audit row", *closed)
 	}
-
-	fx.clk.advance(freshWindow + time.Minute)
-	r := c.post(playerURL(id)+"/kick", url.Values{"csrf": {c.csrf()}, "reason": {"too late"}})
-	expect(t, r, http.StatusForbidden)
-	if !strings.Contains(r.body, "needs a Discord sign-in in the last five minutes") {
-		t.Error("the stale kick does not ask for a fresh sign-in")
-	}
-	if len(*closed) != 0 {
-		t.Fatalf("a stale kick closed %v", *closed)
-	}
 }
 
 // seedEconomy inserts the economy's ledger for the fixture's clock: two accounts that earn and spend, one reason per kind.

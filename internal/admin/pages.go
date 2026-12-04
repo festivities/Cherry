@@ -290,13 +290,10 @@ func reportsBadge(groups []navGroup) {
 	}
 }
 
-// sessionLeft is the time a session lasts from now: to the idle timeout after its last request, or the absolute lifetime,
-// whichever is first. Less than a minute is "under a minute".
+// sessionLeft is the time a session lasts from now without another request: the idle timeout after its last request.
+// Less than a minute is "under a minute".
 func sessionLeft(sess session, now time.Time) string {
 	end := sess.lastSeen.Add(idleTimeout)
-	if abs := sess.created.Add(absoluteTimeout); abs.Before(end) {
-		end = abs
-	}
 	left := end.Sub(now)
 	if left < time.Minute {
 		return "under a minute"

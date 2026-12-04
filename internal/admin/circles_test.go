@@ -161,15 +161,8 @@ func TestCirclesEditKickAndDisband(t *testing.T) {
 	economy.CircleRoomHook = func(ev economy.CircleRoomEvent) { events = append(events, ev) }
 	t.Cleanup(func() { economy.CircleRoomHook = oldHook })
 
-	// CSRF and fresh-login checks on POST actions.
+	// The CSRF check on POST actions.
 	expect(t, c.post("/circles/1940000001/edit", url.Values{"name": {"Alpha2"}, "intro": {"x"}, "reason": {"r"}}), http.StatusForbidden)
-	fx.clk.advance(6 * time.Minute)
-	stale := c.post("/circles/1940000001/edit", url.Values{"csrf": {c.csrf()}, "name": {"Alpha2"}, "intro": {"x"}, "reason": {"r"}})
-	expect(t, stale, http.StatusForbidden)
-	if !strings.Contains(stale.body, "/auth/login?next=%2Fcircles%2F1940000001") {
-		t.Fatalf("stale sign-in redirect = %.300s", stale.body)
-	}
-	c.signInDev("owner")
 
 	// Validation refusals on edit.
 	expect(t, c.post("/circles/1940000001/edit", url.Values{"csrf": {c.csrf()}, "name": {"Beta"}, "intro": {"x"}, "reason": {"dup"}}), http.StatusBadRequest)

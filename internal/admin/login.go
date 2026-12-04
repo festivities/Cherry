@@ -195,7 +195,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.endSession(r)
-	setCookie(w, cookieSession, id, sessionMaxAge, http.SameSiteStrictMode)
+	setCookie(w, cookieSession, id, sessionCookieMaxAge, http.SameSiteStrictMode)
 	s.logger.Printf("cherry: staff signed in identity=%s", auth.MaskIdentity(identity))
 	loc := ls.next
 	if !validNext(loc) {
@@ -401,13 +401,4 @@ func validNext(p string) bool {
 		return false
 	}
 	return !hasQuery || onlyChars(query, "-._~=&")
-}
-
-// loginPath is the sign-in link for a page that needs a fresh login: the page itself comes back after it, when the path is
-// a safe one.
-func loginPath(page string) string {
-	if !validNext(page) {
-		return loginURL
-	}
-	return loginURL + "?next=" + url.QueryEscape(page)
 }

@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	// monthlyOutboundBudgetBytes is the OCI Always Free monthly outbound allowance (10 TB decimal).
-	monthlyOutboundBudgetBytes int64 = 10_000_000_000_000
+	// defaultOutboundTB is the monthly outbound allowance the card projects against when staff.monthly-outbound-tb is not
+	// set (decimal TB; the Oracle host's Always Free allowance). A label only: nothing is capped.
+	defaultOutboundTB int64 = 10
 
 	bwFlushInterval = 5 * time.Minute
 	bwKeepDays      = 62
@@ -84,6 +85,8 @@ type bandwidthTracker struct {
 	rateCount int
 
 	buckets [bw24hSlots]bwBucket
+
+	budgetTB int64 // the host's monthly outbound allowance in decimal TB (staff.monthly-outbound-tb)
 }
 
 func newBandwidthTracker(
@@ -96,6 +99,7 @@ func newBandwidthTracker(
 		loadState: loadState,
 		saveState: saveState,
 		days:      map[string]int64{},
+		budgetTB:  defaultOutboundTB,
 	}
 }
 
@@ -452,10 +456,12 @@ func (b *bandwidthTracker) snapshot(now time.Time) bandwidthStats {
 		dailyPace = float64(mtdBytes) / float64(mtdDays)
 	}
 	paceMonth := float64(mtdBytes) + dailyPace*remainingDays
-	pacePct := paceMonth * 100.0 / float64(monthlyOutboundBudgetBytes)
+	budgetBytes := b.budgetTB * 1_000_000_000_000
+	budgetLabel := fmt.Sprintf("%d TB", b.budgetTB)
+	pacePct := paceMonth * 100.0 / float64(budgetBytes)
 	out.BWPaceMonth = fmt.Sprintf("%s / %s (%.1f%%)",
 		humanBytesDecimalFloat(paceMonth),
-		humanBytesDecimal(monthlyOutboundBudgetBytes),
+		humanBytesDecimal(budgetBytes),
 		pacePct,
 	)
 
@@ -471,10 +477,10 @@ func (b *bandwidthTracker) snapshot(now time.Time) bandwidthStats {
 	}
 
 	if len(completedKeys) < 3 {
-		if paceMonth > float64(monthlyOutboundBudgetBytes) {
-			out.BWForecast = fmt.Sprintf("Collecting daily trend (%d/3 full days); current pace EXCEEDS 10 TB/mo", len(completedKeys))
+		if paceMonth > float64(budgetBytes) {
+			out.BWForecast = fmt.Sprintf("Collecting daily trend (%d/3 full days); current pace EXCEEDS %s/mo", len(completedKeys), budgetLabel)
 		} else {
-			out.BWForecast = fmt.Sprintf("Collecting daily trend (%d/3 full days); current pace is within 10 TB/mo", len(completedKeys))
+			out.BWForecast = fmt.Sprintf("Collecting daily trend (%d/3 full days); current pace is within %s/mo", len(completedKeys), budgetLabel)
 		}
 		return out
 	}
@@ -506,7 +512,7 @@ func (b *bandwidthTracker) snapshot(now time.Time) bandwidthStats {
 	remTodayFrac := tomorrow.Sub(nowUTC).Hours() / 24.0
 	remFullDays := daysInMonth - nowUTC.Day()
 
-	budget := float64(monthlyOutboundBudgetBytes)
+	budget := float64(budgetBytes)
 	cum := float64(mtdBytes)
 	exceedDay := 0
 	if cum >= budget {
@@ -536,11 +542,11 @@ func (b *bandwidthTracker) snapshot(now time.Time) bandwidthStats {
 	}
 
 	if cum > budget {
-		out.BWForecast = fmt.Sprintf("%s — projected %s this month (EXCEEDS 10 TB around day %d)",
-			trendPrefix, humanBytesDecimalFloat(cum), exceedDay)
+		out.BWForecast = fmt.Sprintf("%s — projected %s this month (EXCEEDS %s around day %d)",
+			trendPrefix, humanBytesDecimalFloat(cum), budgetLabel, exceedDay)
 	} else {
-		out.BWForecast = fmt.Sprintf("%s — projected %s this month (within 10 TB)",
-			trendPrefix, humanBytesDecimalFloat(cum))
+		out.BWForecast = fmt.Sprintf("%s — projected %s this month (within %s)",
+			trendPrefix, humanBytesDecimalFloat(cum), budgetLabel)
 	}
 	return out
 }

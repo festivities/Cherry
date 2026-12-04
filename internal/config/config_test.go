@@ -112,6 +112,19 @@ func TestHostnamesAreListed(t *testing.T) {
 	}
 }
 
+// The staff bandwidth card's allowance defaults to the Oracle host's 10 TB, takes the operator's value, and refuses 0.
+func TestStaffOutboundAllowance(t *testing.T) {
+	if c, err := Load(nil, none); err != nil || c.StaffOutboundTB != 10 {
+		t.Fatalf("default = %d, err %v", c.StaffOutboundTB, err)
+	}
+	if c, err := Load([]string{"-staff-monthly-outbound-tb", "40"}, none); err != nil || c.StaffOutboundTB != 40 {
+		t.Fatalf("40 = %d, err %v", c.StaffOutboundTB, err)
+	}
+	if _, err := Load([]string{"-staff-monthly-outbound-tb", "0"}, none); err == nil || !strings.Contains(err.Error(), "staff.monthly-outbound-tb") {
+		t.Fatalf("0 accepted: %v", err)
+	}
+}
+
 func TestValidationErrors(t *testing.T) {
 	cases := []struct {
 		name string
