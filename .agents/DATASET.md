@@ -43,14 +43,18 @@ Two top-level trees. They never mix (AGENTS "R2 layout"):
 6. **Check gaps at runtime.** Delete `%LOCALAPPDATA%\Cherry\static\.items.json` if items changed, start Cherry with the credentials (wait for `https listening`), then read its log. A file the client asks for and the bucket lacks shows as a 404 for that path: `scripts/summarize-log.py <log>` lists method, path and status. Match each 404 to §2 and find it in another source, or record it as missing. The archive missing a file does not prove the original game lacked it (AGENTS "Policies"). Also search image files by sight, not only by name (the lab missed the butler cards this way once).
 7. **Optional: converted items.** `cherry-assets convert` turns 2014 iOS `item.zip` items that no backup has into the 10.1 format (Cherry-made, recipe `itemconv-v1`, `cherry/item/`, switch `data/itemconv.json`). Skip it when the user has no such zip.
 
-## 4. Other S3-compatible stores
+## 4. A local folder instead of a bucket (since 2026-12-04)
+
+A host can serve everything from its own disk with no S3 store at all: `cloudflare.json` holds only `{"local_dir": "/absolute/folder"}`, a folder with the bucket's keys as files (`<folder>/static/…`, `<folder>/cherry/manifest/…`, `<folder>/cherry/item/…`). The `r2_*` fields are then ignored. Cherry reads the indexes and the originals from that folder and serves the files in place (nothing is copied into `static\` under the cache directory), and the originals index (`.items.json`) is built by walking it. The folder is read-only to Cherry: fill it with a copy of a bucket (e.g. `rclone sync` from the old bucket, then `rclone check`) or with the files `cherry-assets` would upload. `cherry-assets upload` refuses a `local_dir` target; update the folder by syncing it from a bucket. Keep `egress.json` off on such a host (there is no public bucket copy to redirect to). The owner's production has run this way since the move off R2 (2026-12-04).
+
+## 5. Other S3-compatible stores
 
 `internal/assets/r2.go` is a small stdlib SigV4 client (HEAD, GET, PUT, DELETE, ListObjectsV2). Its signing region is `"auto"` (R2) unless the credentials file sets `r2_region` (since 2026-12-02); most providers reject a signature whose region scope is wrong. R2 runs in production. **Backblaze B2 was tested on 2026-12-02** (region `us-west-004`): path-style requests, PUT, DELETE and ListObjectsV2 work. But a new self-service B2 account was throttled at about 50 uploads/s (S3 `503 SlowDown`, "Your account has made too many requests") and about 20 public downloads/s (`429`), not the 500 requests/s its rate-limit page states. A CDN in front of such an account fails players at peak, so get the limits raised by Backblaze first. The measurements are in `%TEMP%\opencode\cherry\b2bench-20261202\` and the benchmark source is in `src\`. For MinIO, Wasabi, AWS S3 or similar:
 - Check `objectPath` against the provider's addressing style (path-style `https://<endpoint>/<bucket>/<key>`, the form R2 accepts; MinIO accepts it too; AWS prefers virtual-hosted style).
 - There is no D1 mirror any more (removed 2026-11-16, user decision): nothing read it. R2 is the only store, and the upload tool needs only the R2 keys.
 - Keep the dependency rule (AGENTS "Policies", Dependencies: stdlib only, except `modernc.org/sqlite` for the database; any other module needs the user's yes). The S3 client stays stdlib.
 
-## 5. Don'ts
+## 6. Don'ts
 
 - Never commit game assets, credentials, account stores or logs (AGENTS "Policies"). The repository is public.
 - Never put a Cherry-made file under `static/`, or an original under `cherry/`.

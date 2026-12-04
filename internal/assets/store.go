@@ -167,7 +167,11 @@ func Open() (*Store, error) {
 	}
 	s := New(cfg, filepath.Join(cacheDir, "static"))
 	s.streaming = flagFile.Get().Enabled
-	log.Printf("cherry: R2 bucket %s, streaming %v", cfg.Bucket, s.streaming)
+	if cfg.Dir != "" {
+		log.Printf("cherry: local bucket %s, streaming %v", cfg.Dir, s.streaming)
+	} else {
+		log.Printf("cherry: R2 bucket %s, streaming %v", cfg.Bucket, s.streaming)
+	}
 	return s, nil
 }
 
@@ -561,6 +565,10 @@ func (s *Store) mountPrefix(key string) string {
 func (s *Store) fetch(ctx context.Context, key string) (string, error) {
 	if s.client == nil {
 		return s.mounted(key)
+	}
+	if s.client.cfg.Dir != "" { // a local bucket is its own copy: served in place, never copied into the cache
+		local, _, err := s.client.localFile(key)
+		return local, err
 	}
 	local := filepath.Join(s.cacheDir, filepath.FromSlash(strings.TrimPrefix(key, "static/")))
 	if fi, err := os.Stat(local); err == nil && fi.Mode().IsRegular() {

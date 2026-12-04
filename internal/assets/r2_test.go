@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -158,6 +159,70 @@ func TestLoadConfigRegion(t *testing.T) {
 		if s := strings.TrimSpace(bad); s != "" && strings.Contains(err.Error(), s) {
 			t.Fatalf("r2_region %q: error echoes the value: %v", bad, err)
 		}
+	}
+}
+
+// local_dir makes the bucket a folder: reads and listings come from disk, keys cannot leave the folder, writes are
+// refused, and the store serves the folder's files in place instead of copying them into the cache.
+func TestLocalDirBucket(t *testing.T) {
+	dir := t.TempDir()
+	for key, body := range map[string]string{"static/item/custom/123/dp.png": "png", "static/item/custom/456/a.png": "aa", "cherry/manifest/packs.json": "{}"} {
+		p := filepath.Join(dir, filepath.FromSlash(key))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := LoadConfig(writeCloudflareJSON(t, map[string]string{"local_dir": dir}))
+	if err != nil || cfg.Dir != filepath.Clean(dir) {
+		t.Fatalf("local_dir: cfg %+v, err %v", cfg, err)
+	}
+	for _, bad := range []string{"relative/dir", filepath.Join(dir, "absent")} {
+		if _, err := LoadConfig(writeCloudflareJSON(t, map[string]string{"local_dir": bad})); err == nil {
+			t.Fatalf("local_dir %q accepted", bad)
+		}
+	}
+	c, ctx := NewClient(cfg), context.Background()
+	resp, err := c.Get(ctx, "static/item/custom/123/dp.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != "png" || resp.ContentLength != 3 {
+		t.Fatalf("get: %q, length %d", body, resp.ContentLength)
+	}
+	for _, key := range []string{"static/item/custom/999/dp.png", "static/item", "static/../../outside", "/etc/passwd"} {
+		if _, err := c.Get(ctx, key); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("get %q: %v; want ErrNotFound", key, err)
+		}
+	}
+	if o, err := c.Head(ctx, "static/item/custom/456/a.png"); err != nil || o.Size != 2 {
+		t.Fatalf("head: %+v, %v", o, err)
+	}
+	objs, next, err := c.ListPage(ctx, "static/item/custom/1", "")
+	if err != nil || next != "" || len(objs) != 1 || objs[0].Key != "static/item/custom/123/dp.png" || objs[0].Size != 3 {
+		t.Fatalf("list: %+v, next %q, err %v", objs, next, err)
+	}
+	if objs, _, err := c.ListPage(ctx, "static/none/", ""); err != nil || len(objs) != 0 {
+		t.Fatalf("list of an absent folder: %+v, %v", objs, err)
+	}
+	if err := c.Put(ctx, "static/x", []byte("x"), "text/plain"); err == nil {
+		t.Fatal("put into a local bucket succeeded")
+	}
+	cache := t.TempDir()
+	s := New(cfg, cache)
+	local, err := s.Local("static/item/custom/456/a.png")
+	if err != nil || local != filepath.Join(dir, "static", "item", "custom", "456", "a.png") {
+		t.Fatalf("store local copy %q, %v; want the bucket file itself", local, err)
+	}
+	if got, ok := s.ItemDir("custom", 456); !ok || got != filepath.Join(dir, "static", "item", "custom", "456") {
+		t.Fatalf("item dir %q, %v; want the bucket folder", got, ok)
+	}
+	if _, err := os.Stat(filepath.Join(cache, "item")); err == nil {
+		t.Fatal("the cache got item copies; a local bucket is served in place")
 	}
 }
 

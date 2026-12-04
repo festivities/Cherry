@@ -608,9 +608,12 @@ func (s *Store) ReadItem(kind string, id int64, name string) ([]byte, error) {
 	return s.ReadFile(OriginalItemKey(kind, id, name))
 }
 
-// localPath is where key lives locally: its cache copy, or for a mounted store the file under the first folder of its
-// longest mount prefix. It does not test that the file exists.
+// localPath is where key lives locally: its cache copy, the file itself in a local_dir bucket, or for a mounted store the
+// file under the first folder of its longest mount prefix. It does not test that the file exists.
 func (s *Store) localPath(key string) (string, bool) {
+	if s.client != nil && s.client.cfg.Dir != "" {
+		return filepath.Join(s.client.cfg.Dir, filepath.FromSlash(key)), true
+	}
 	if s.client != nil {
 		return filepath.Join(s.cacheDir, filepath.FromSlash(strings.TrimPrefix(key, "static/"))), true
 	}

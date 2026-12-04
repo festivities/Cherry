@@ -10,6 +10,10 @@
 // legacy manifest/ keys as a fallback until migrate-manifests has run) and Cherry-generated Garden packs
 // (cherry/garden/<name>, GeneratedPackKey).
 //
+// cloudflare.json may instead name a local folder (local_dir) that holds the bucket's keys as files, for a host that
+// serves everything from its own disk without any S3 store; that client is read-only and the store serves the files in
+// place (Config.Dir).
+//
 // Streaming is on only when streaming.json enables it AND %LOCALAPPDATA%\Cherry\cloudflare.json exists
 // (Open). The checkresource2 versions then come from the manifests, so the patcher fetches every category
 // list again and downloads each entry whose path + MD5 is not in its saved list. The lab devices still hold
@@ -31,9 +35,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -61,6 +67,7 @@ type Config struct {
 	AccessKey string
 	SecretKey string
 	Region    string // SigV4 signing region; "" means "auto" (R2). Backblaze B2 needs its own, e.g. us-west-004.
+	Dir       string // local_dir: an absolute folder holding the bucket's keys as files (<Dir>/static/...); no network, read-only
 }
 
 // LoadConfig reads the r2_* fields of a cloudflare.json file; the other fields are ignored.
@@ -75,10 +82,17 @@ func LoadConfig(path string) (Config, error) {
 		AccessKey string `json:"r2_access_key_id"`
 		SecretKey string `json:"r2_secret_access_key"`
 		Region    string `json:"r2_region"`
+		Dir       string `json:"local_dir"`
 	}
 	// The decoder's message can quote the bad byte, so it is not included.
 	if err := json.Unmarshal(b, &f); err != nil {
 		return Config{}, fmt.Errorf("%s: not valid JSON", path)
+	}
+	if f.Dir != "" { // a local bucket: the r2_* fields are ignored
+		if fi, err := os.Stat(f.Dir); !filepath.IsAbs(f.Dir) || err != nil || !fi.IsDir() {
+			return Config{}, fmt.Errorf("%s: local_dir must be an existing absolute folder", path)
+		}
+		return Config{Dir: filepath.Clean(f.Dir)}, nil
 	}
 	cfg := Config{Endpoint: strings.TrimRight(f.Endpoint, "/"), Bucket: f.Bucket, AccessKey: f.AccessKey, SecretKey: f.SecretKey}
 	if u, err := url.Parse(cfg.Endpoint); err != nil || u.Scheme != "https" || u.Host == "" {
@@ -121,8 +135,69 @@ type Object struct {
 	ETag string
 }
 
+// errLocalReadOnly refuses writes to a local_dir bucket: its folder is filled outside Cherry (a copy of the bucket).
+var errLocalReadOnly = errors.New("assets: the local_dir bucket is read-only")
+
+// localFile is key's file in a local_dir bucket. A key that is not a plain relative path, or names no regular file, is
+// ErrNotFound.
+func (c *Client) localFile(key string) (string, fs.FileInfo, error) {
+	rel := filepath.FromSlash(key)
+	if !filepath.IsLocal(rel) {
+		return "", nil, ErrNotFound
+	}
+	p := filepath.Join(c.cfg.Dir, rel)
+	fi, err := os.Stat(p)
+	if errors.Is(err, fs.ErrPermission) {
+		return "", nil, err // a setup fault, worth a log line
+	}
+	if err != nil || !fi.Mode().IsRegular() {
+		return "", nil, ErrNotFound
+	}
+	return p, fi, nil
+}
+
+// localList is ListPage for a local_dir bucket: every key under prefix, in one page.
+func (c *Client) localList(prefix string) ([]Object, string, error) {
+	base := prefix[:strings.LastIndex(prefix, "/")+1] // the folder part of the prefix
+	if base != "" && !filepath.IsLocal(filepath.FromSlash(strings.TrimSuffix(base, "/"))) {
+		return nil, "", nil
+	}
+	var objs []Object
+	err := filepath.WalkDir(filepath.Join(c.cfg.Dir, filepath.FromSlash(base)), func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return filepath.SkipAll
+			}
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		rel, err := filepath.Rel(c.cfg.Dir, p)
+		if err != nil {
+			return err
+		}
+		if key := filepath.ToSlash(rel); strings.HasPrefix(key, prefix) {
+			fi, err := d.Info()
+			if err != nil {
+				return err
+			}
+			objs = append(objs, Object{Key: key, Size: fi.Size()})
+		}
+		return nil
+	})
+	return objs, "", err
+}
+
 // Head returns the size and ETag of key; ErrNotFound when it is absent.
 func (c *Client) Head(ctx context.Context, key string) (Object, error) {
+	if c.cfg.Dir != "" {
+		_, fi, err := c.localFile(key)
+		if err != nil {
+			return Object{}, err
+		}
+		return Object{Key: key, Size: fi.Size()}, nil
+	}
 	resp, err := c.do(ctx, http.MethodHead, c.objectPath(key), "", nil, nil)
 	if err != nil {
 		return Object{}, err
@@ -137,6 +212,17 @@ func (c *Client) Head(ctx context.Context, key string) (Object, error) {
 // Get fetches key. The caller closes the body. A 404 is ErrNotFound. The body is abandoned when no
 // byte arrives for requestTimeout.
 func (c *Client) Get(ctx context.Context, key string) (*http.Response, error) {
+	if c.cfg.Dir != "" {
+		p, fi, err := c.localFile(key)
+		if err != nil {
+			return nil, err
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, ContentLength: fi.Size(), Body: f}, nil
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	resp, err := c.do(ctx, http.MethodGet, c.objectPath(key), "", nil, nil)
 	if err == nil {
@@ -156,6 +242,9 @@ func (c *Client) Get(ctx context.Context, key string) (*http.Response, error) {
 
 // Put stores body under key in one request. R2 checks the Content-MD5 header.
 func (c *Client) Put(ctx context.Context, key string, body []byte, contentType string) error {
+	if c.cfg.Dir != "" {
+		return errLocalReadOnly
+	}
 	sum := md5.Sum(body)
 	hdr := http.Header{}
 	hdr.Set("Content-Md5", base64.StdEncoding.EncodeToString(sum[:]))
@@ -170,6 +259,9 @@ func (c *Client) Put(ctx context.Context, key string, body []byte, contentType s
 
 // Delete removes key. R2 answers 204 for an absent key too, so a missing key is not an error.
 func (c *Client) Delete(ctx context.Context, key string) error {
+	if c.cfg.Dir != "" {
+		return errLocalReadOnly
+	}
 	resp, err := c.do(ctx, http.MethodDelete, c.objectPath(key), "", nil, nil)
 	if err != nil {
 		return err
@@ -184,6 +276,9 @@ func (c *Client) Delete(ctx context.Context, key string) error {
 // ListPage returns one ListObjectsV2 page of keys under prefix and the token for the next page
 // ("" after the last page).
 func (c *Client) ListPage(ctx context.Context, prefix, token string) ([]Object, string, error) {
+	if c.cfg.Dir != "" {
+		return c.localList(prefix)
+	}
 	q := url.Values{"list-type": {"2"}, "max-keys": {"1000"}, "prefix": {prefix}}
 	if token != "" {
 		q.Set("continuation-token", token)
