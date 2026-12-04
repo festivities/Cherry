@@ -44,7 +44,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 4. **Backblaze B2 behind Cloudflare: evaluated and then abandoned (owner, 2026-12-03).**
    - B2's API calls and its egress to Cloudflare are free.
    - But the new B2 account was throttled at ~50 uploads/s (S3 `503 SlowDown`) and ~20 public downloads/s (`429`), below R2's ~22 misses/s, despite the documented default of 500/s.
-   - The owner's B2 bucket `cherry-assets` (`us-west-004`) and two keys still exist. The key files are `%TEMP%\opencode\cherry\qbe-survey-20261202\cherry-uploader.txt` and `cherry-server.txt`: the owner should revoke the keys and delete the files. Never print them.
+   - **2026-12-05:** the owner deleted the two test keys and their key files; the test bucket `cherry-assets` (`us-west-004`) is kept by the owner's choice (it shares the account's free 10 GB with the backup bucket).
    - Benchmark results and source: `%TEMP%\opencode\cherry\b2bench-20261202\`. DATASET.md §5 records the finding.
 5. **Hosting move decided.** The owner is buying a VPS to move Cherry off the shared Oracle host and to **serve everything from the VPS instead of R2**. **Location: Europe (owner, 2026-12-03; replaces the Chicago offer; provider not recorded).** Sizing target from the Chicago offer: 8 vCPU, 16 GB RAM, 300 GB SSD, 60 TB/month at 1 Gbps, 1 IPv4 (IPv6 available).
    - Advice given: Ubuntu 24.04 LTS (Debian 13 runner-up); a neutral hostname, never the staff hostname (the provider may publish it as PTR); check `systemd-detect-virt` = `kvm`.
