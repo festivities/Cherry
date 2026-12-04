@@ -131,7 +131,7 @@ func newLimited(next http.Handler, cfg config.Config) http.Handler {
 	address, account, guest, static := b.address, b.account, b.guest, b.static
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
-		addr := httpx.RemoteHost(r.RemoteAddr)
+		addr := httpx.ClientIP(r)
 		if httpx.IsStaticGET(r) || httpx.IsItemNameLookup(r) {
 			if !static.Allow(addr, now) {
 				refuseRateLimited(w)

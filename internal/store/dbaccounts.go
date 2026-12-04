@@ -43,38 +43,52 @@ func accountRow(acc *Account) (guest, data, sum string, err error) {
 // dbNow is the timestamp of the created, updated and last_used columns.
 func dbNow() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
+type preparedAccountRow struct {
+	guest, data, sum string
+}
+
+// insertAccountRowPreparedTx writes the pre-marshaled row of an account that has none and returns its id.
+func insertAccountRowPreparedTx(tx *sql.Tx, acc *Account, row preparedAccountRow) (int64, error) {
+	now := dbNow()
+	res, err := tx.Exec(`INSERT INTO accounts (aid, name, identity, guest_code_hash, created, updated, data_hash, data)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, acc.Aid, acc.Name, acc.Identity, row.guest, now, now, row.sum, row.data)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
 // insertAccountRowTx writes the row of an account that has none and returns its id and checksum.
 func insertAccountRowTx(tx *sql.Tx, acc *Account) (int64, string, error) {
 	guest, data, sum, err := accountRow(acc)
 	if err != nil {
 		return 0, "", err
 	}
-	now := dbNow()
-	res, err := tx.Exec(`INSERT INTO accounts (aid, name, identity, guest_code_hash, created, updated, data_hash, data)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, acc.Aid, acc.Name, acc.Identity, guest, now, now, sum, data)
-	if err != nil {
-		return 0, "", err
-	}
-	id, err := res.LastInsertId()
+	id, err := insertAccountRowPreparedTx(tx, acc, preparedAccountRow{guest, data, sum})
 	return id, sum, err
 }
 
-// updateAccountRowTx rewrites the row id with the current fields of acc and returns the checksum.
+// updateAccountRowPreparedTx rewrites the row id with the pre-marshaled fields of acc.
 // ponytail: one JSON column, so a save writes the whole account; split the column when the WAL numbers ask (PLAN P2).
+func updateAccountRowPreparedTx(tx *sql.Tx, id int64, acc *Account, row preparedAccountRow) error {
+	res, err := tx.Exec(`UPDATE accounts SET aid = ?, name = ?, identity = ?, guest_code_hash = ?, updated = ?, data_hash = ?, data = ?
+		WHERE id = ?`, acc.Aid, acc.Name, acc.Identity, row.guest, dbNow(), row.sum, row.data, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return errors.New("account row: missing")
+	}
+	return nil
+}
+
+// updateAccountRowTx rewrites the row id with the current fields of acc and returns the checksum.
 func updateAccountRowTx(tx *sql.Tx, id int64, acc *Account) (string, error) {
 	guest, data, sum, err := accountRow(acc)
 	if err != nil {
 		return "", err
 	}
-	res, err := tx.Exec(`UPDATE accounts SET aid = ?, name = ?, identity = ?, guest_code_hash = ?, updated = ?, data_hash = ?, data = ?
-		WHERE id = ?`, acc.Aid, acc.Name, acc.Identity, guest, dbNow(), sum, data, id)
-	if err != nil {
-		return "", err
-	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return "", errors.New("account row: missing")
-	}
-	return sum, nil
+	return sum, updateAccountRowPreparedTx(tx, id, acc, preparedAccountRow{guest, data, sum})
 }
 
 // addTokenRowTx writes the token row of a pending token of the account whose row is id. Only the hash is stored.

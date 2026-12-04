@@ -85,6 +85,11 @@ type Config struct {
 	LogMaxBytes int64
 	// StaffOutboundTB is the host's monthly outbound allowance in decimal TB for the staff dashboard's bandwidth card.
 	StaffOutboundTB int
+	// TrustCloudflare trusts CF-Connecting-IP when the TCP peer is inside Cloudflare's published IP ranges.
+	TrustCloudflare bool
+	// AssetsGzipOff disables in-transit gzip compression of eligible static text assets (.plist/.aniproj/.xml/.json/.ast/.ini).
+	// The zero value is false (enabled).
+	AssetsGzipOff bool
 }
 
 // setting is one row of the table. The flag is the key with dashes for dots, the environment name is CHERRY_ plus the
@@ -102,6 +107,8 @@ var settings = []setting{
 	{"cache.dir", "", "re-downloadable caches: static, dp-cache"},
 	{"server.public", "false", "public server: needs auth.mode discord, no DNS sink"},
 	{"server.hostnames", "", "operator hostnames, added to the certificate names (comma-separated)"},
+	{"server.trust-cloudflare", "false", "trust CF-Connecting-IP when the TCP peer is in Cloudflare's published IP ranges (for a Cloudflare CDN in front of static paths)"},
+	{"assets.gzip", "true", "gzip-compress eligible static text assets (.plist/.aniproj/.xml/.json/.json2/.ast/.ini) in transit when the client sends Accept-Encoding: gzip (files on disk stay unmodified)"},
 	{"tls.cert-file", "", "PEM certificate chain (RSA) for the server.hostnames names on the game HTTPS listener; reloaded when the file changes; empty = self-signed only"},
 	{"tls.key-file", "", "PEM private key for tls.cert-file"},
 	{"auth.mode", AuthLabGuest, "lab-guest, discord or dev-fake"},
@@ -227,6 +234,14 @@ func parse(args []string, lookup func(string) (string, bool)) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("config: uploads.enabled: %q is not true or false", values["uploads.enabled"])
 	}
+	trustCF, err := strconv.ParseBool(values["server.trust-cloudflare"])
+	if err != nil {
+		return Config{}, fmt.Errorf("config: server.trust-cloudflare: %q is not true or false", values["server.trust-cloudflare"])
+	}
+	assetsGzip, err := strconv.ParseBool(values["assets.gzip"])
+	if err != nil {
+		return Config{}, fmt.Errorf("config: assets.gzip: %q is not true or false", values["assets.gzip"])
+	}
 	quotaBytes, err := strconv.ParseInt(values["uploads.quota-bytes"], 10, 64)
 	if err != nil {
 		return Config{}, fmt.Errorf("config: uploads.quota-bytes: %q is not a whole number", values["uploads.quota-bytes"])
@@ -269,6 +284,7 @@ func parse(args []string, lookup func(string) (string, bool)) (Config, error) {
 		TLSCert:       values["tls.cert-file"], TLSKey: values["tls.key-file"],
 		GeoCountryURL: strings.TrimSpace(values["geo.country-url"]),
 		LogDir:        strings.TrimSpace(values["log.dir"]), LogMaxBytes: logMaxBytes,
+		TrustCloudflare: trustCF, AssetsGzipOff: !assetsGzip,
 	}
 	if c.Signup == "" {
 		c.Signup = DefaultSignup(c.AuthMode)
@@ -773,6 +789,12 @@ func UploadMaxPNGBytes() int64 { return active.cfg.EffectiveUploadMaxPNGBytes() 
 
 // MaxPlayers is the concurrent player cap (limits.max-players, default 200; 0 means unlimited).
 func MaxPlayers() int { return active.cfg.EffectiveMaxPlayers() }
+
+// TrustCloudflare reports whether CF-Connecting-IP is trusted from Cloudflare's published IP ranges (server.trust-cloudflare).
+func TrustCloudflare() bool { return active.cfg.TrustCloudflare }
+
+// AssetsGzip reports whether eligible static text assets may be gzipped in transit when the client accepts gzip (assets.gzip).
+func AssetsGzip() bool { return !active.cfg.AssetsGzipOff }
 
 // DataDir is the state directory: stores, media, config, secrets and converted items. It must survive a cache wipe.
 func DataDir() (string, error) {

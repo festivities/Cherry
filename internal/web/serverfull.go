@@ -111,7 +111,7 @@ func handleSetInitConf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if lpn.ServerFull() {
-		addr := httpx.RemoteHost(r.RemoteAddr)
+		addr := httpx.ClientIP(r)
 		rememberFullNotice(addr, time.Now())
 		log.Printf("cherry: setInitConf refused: server full")
 		httpx.WriteJSON(w, http.StatusServiceUnavailable, `{"errorCode":"503","errorMessage":"cherry: server full"}`)
@@ -123,8 +123,9 @@ func handleSetInitConf(w http.ResponseWriter, r *http.Request) {
 // handleMaintenanceNotice serves GET notice/notice.json2: the server-full popup for an address just refused at
 // setInitConf, else 404 = no maintenance (ErrMaintenanceWithCachePolicy 0x1a50d4c does nothing), as before.
 func handleMaintenanceNotice(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	now := time.Now()
-	if r.Method != http.MethodGet || !takeFullNotice(httpx.RemoteHost(r.RemoteAddr), now) {
+	if r.Method != http.MethodGet || !takeFullNotice(httpx.ClientIP(r), now) {
 		httpx.ServeNotFound(w)
 		return
 	}

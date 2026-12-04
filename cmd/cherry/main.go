@@ -138,6 +138,19 @@ func main() {
 	if err := loadOperatorData(); err != nil {
 		logger.Fatalf("cherry: operator data: %v", err)
 	}
+	// Keep every map pack in the bucket servable, but list only packs referenced by gardens/squares/circle in the
+	// client's first-run animation update list (saves 137 unreferenced packs / ~12.8 MB per fresh install).
+	referencedPacks := map[string]bool{}
+	for _, p := range economy.ReferencedGardenPacks() {
+		referencedPacks[p] = true
+	}
+	for _, p := range economy.ReferencedCirclePacks() {
+		referencedPacks[p] = true
+	}
+	for _, p := range lpn.ReferencedSquarePacks() {
+		referencedPacks[p] = true
+	}
+	assets.Archive.SetListedPacks(referencedPacks)
 	// The first-use reads of requests (the shop catalog, the string table) happen now, after every operator file is
 	// loaded: no request waits for them, and the catalog is built from the files requests will use.
 	if err := economy.WarmArchive(); err != nil {
@@ -198,7 +211,7 @@ func main() {
 		Handler:           httpx.WithLogging(web.NewGameMux(svc), logger),
 		ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
 		TLSNextProto:      map[string]func(*http.Server, *tls.Conn, http.Handler){},
 		TLSConfig: &tls.Config{
 			Certificates: certs,
@@ -268,7 +281,7 @@ func main() {
 		Handler:           httpx.WithLogging(web.NewPlainMux(), logger), // client port 80: the paths the client asks for, nothing else
 		ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 	go func() {
 		errc <- httpSrv.Serve(httpLn)

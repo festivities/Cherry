@@ -86,9 +86,9 @@ func ServeNotFound(w http.ResponseWriter) {
 	WriteJSON(w, http.StatusNotFound, NotFoundBody)
 }
 
-// gzipMinBytes is the smallest JSON reply WriteJSON compresses. The shop lists run to 2.9 MB (fashion ACC, 9,626 rows on
-// 2026-11-30); uncompressed, slow phones spent up to the 30 s write deadline on them and stayed on "loading".
-const gzipMinBytes = 16 << 10
+// gzipMinBytes is the smallest JSON reply WriteJSON compresses. Lowered from 16 KiB to 2 KiB (2026-12-05) so medium
+// replies (friends, diary, closet subsets) fit in fewer TCP round trips for high-RTT players.
+const gzipMinBytes = 2 << 10
 
 // WriteJSON writes a JSON reply. A large one goes gzip-compressed when the request asked for it (WithLogging records
 // that): the client's ADI layer sends "Accept-Encoding: gzip" itself (ADIRequest::SetGZip) and inflates a reply whose
@@ -112,8 +112,8 @@ func WriteJSON(w http.ResponseWriter, status int, body string) {
 	_, _ = w.Write([]byte(body))
 }
 
-// acceptsGzip reports whether r's Accept-Encoding lists gzip with a non-zero weight.
-func acceptsGzip(r *http.Request) bool {
+// AcceptsGzip reports whether r's Accept-Encoding lists gzip with a non-zero weight.
+func AcceptsGzip(r *http.Request) bool {
 	for _, v := range r.Header.Values("Accept-Encoding") {
 		for _, part := range strings.Split(v, ",") {
 			coding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
@@ -200,7 +200,7 @@ func WithLogging(next http.Handler, logger *log.Logger) http.Handler {
 			metrics.StaticReads.Add(1)
 		}
 		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, gzip: r.Method != http.MethodHead && acceptsGzip(r)}
+		rec := &statusRecorder{ResponseWriter: w, gzip: r.Method != http.MethodHead && AcceptsGzip(r)}
 		next.ServeHTTP(rec, r)
 		status := rec.status
 		if status == 0 {

@@ -95,6 +95,24 @@ type Tile struct {
 
 var squaresFile = opdata.New("squares.json", data.SquaresJSON, checkSquares, verifySquares)
 
+// ReferencedSquarePacks returns the "world/<stem>.mworldpack" names referenced by the active squares.json (including all
+// seasonal map revisions).
+func ReferencedSquarePacks() []string {
+	s := squaresFile.Get()
+	var out []string
+	for _, sq := range s.Squares {
+		if sq.Map != "" {
+			out = append(out, "world/"+sq.Map+".mworldpack")
+		}
+		for _, ss := range sq.Seasons {
+			if ss.Map != "" {
+				out = append(out, "world/"+ss.Map+".mworldpack")
+			}
+		}
+	}
+	return out
+}
+
 // verifySquares refuses a Square or season map the bucket's pack index does not list: the client would wait for a map
 // it never receives. Without an index to ask (no store, streaming data unreadable) nothing is checked.
 func verifySquares(s *Squares) error {

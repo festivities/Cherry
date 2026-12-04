@@ -582,11 +582,13 @@ func serveMediaFile(w http.ResponseWriter, r *http.Request, path string, keepFor
 		}
 		w.Header().Set("Content-Type", "image/jpeg")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "public, max-age=3600, no-transform")
 		http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(buf.Bytes()))
 		return
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=3600, no-transform")
 	http.ServeContent(w, r, "", info.ModTime(), file)
 }
 

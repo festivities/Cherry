@@ -378,6 +378,17 @@ func commitLocked(lines []LedgerLine, named []*Account, removeID int64, site str
 	}
 	sums := make([]string, len(rows))
 	if database.Load() != nil {
+		// Pre-marshal and hash each account row once BEFORE opening the SQLite write transaction (previously accountRow ran
+		// twice per modified account inside BEGIN IMMEDIATE).
+		prepared := make([]preparedAccountRow, len(rows))
+		for i, acc := range rows {
+			guest, data, sum, err := accountRow(acc)
+			if err != nil {
+				return err
+			}
+			prepared[i] = preparedAccountRow{guest, data, sum}
+			sums[i] = sum
+		}
 		var inserted []*rowState
 		err := database.Load().Update(func(tx *sql.Tx) error {
 			if removeID != 0 { // first: a moved avatar takes the identity of a removed row (accounts_identity is unique)
@@ -389,14 +400,15 @@ func commitLocked(lines []LedgerLine, named []*Account, removeID int64, site str
 				rs := accountRows[acc]
 				var err error
 				if rs.id == 0 {
-					if rs.id, sums[i], err = insertAccountRowTx(tx, acc); err != nil {
+					if rs.id, err = insertAccountRowPreparedTx(tx, acc, prepared[i]); err != nil {
 						return err
 					}
 					inserted = append(inserted, rs)
-				} else if _, _, sum, serr := accountRow(acc); serr == nil && sum == rs.sum {
-					sums[i] = sum // the row is as the database has it (an alias-only save, e.g. checkSession): no rewrite
-				} else if sums[i], err = updateAccountRowTx(tx, rs.id, acc); err != nil {
-					return err
+				} else if prepared[i].sum != rs.sum {
+					// If sum == rs.sum the row is as the database has it (an alias-only save, e.g. checkSession): no rewrite.
+					if err = updateAccountRowPreparedTx(tx, rs.id, acc, prepared[i]); err != nil {
+						return err
+					}
 				}
 				if rs.revoke { // ResetIdentityLocked: every token row of the account goes before the pending ones are written
 					if _, err := tx.Exec(`DELETE FROM tokens WHERE account_id = ?`, rs.id); err != nil {

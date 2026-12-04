@@ -570,6 +570,9 @@ func dpPlaceholderPNG(kind string) []byte {
 
 func dpWritePNG(w http.ResponseWriter, b []byte) {
 	w.Header().Set("Content-Type", "image/png")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable, no-transform")
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b)
 }

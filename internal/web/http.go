@@ -360,8 +360,20 @@ func loadArtsStrings() []byte {
 func NewMux() http.Handler { return newMux(nil) }
 
 // NewGameMux is the game HTTPS mux: NewMux plus the sign-in and discovery routes of svc (CONTRACT §3, §4), behind the
-// request limits of config limits.* (edge.go).
-func NewGameMux(svc *auth.Service) http.Handler { return newLimited(newMux(svc), config.Current()) }
+// request limits of config limits.* (edge.go). Static/manifest paths under /img/read/ (the iOS static base, allowed by
+// plainPathAllowed) reach the mux without that prefix, matching NewPlainMux so a CDN or HTTPS-upgraded iOS client works
+// cleanly over HTTPS too.
+func NewGameMux(svc *auth.Service) http.Handler {
+	mux := newMux(svc)
+	strip := http.StripPrefix("/img/read", mux)
+	return newLimited(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/img/read/") && !strings.HasPrefix(r.URL.Path, "/img/read/arts_item_") && plainPathAllowed(r.URL.Path) {
+			strip.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}), config.Current())
+}
 
 func newMux(svc *auth.Service) http.Handler {
 	mux := http.NewServeMux()
@@ -735,6 +747,7 @@ func handleCheckResource2(w http.ResponseWriter, r *http.Request) {
 		httpx.ServeNotFound(w)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	if assets.Archive.Streaming() {
 		assets.Archive.WriteCheckResource2(w)
 		return

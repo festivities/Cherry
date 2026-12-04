@@ -1,6 +1,8 @@
 package assets
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/md5"
 	"encoding/hex"
@@ -10,11 +12,13 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +26,7 @@ import (
 
 	"cherry/data"
 	"cherry/internal/config"
+	"cherry/internal/httpx"
 	"cherry/internal/metrics"
 	"cherry/internal/opdata"
 )
@@ -80,6 +85,7 @@ type Store struct {
 	overlay      *overlaySet               // the animation overlay in use (overlay.go); guarded by loadMu
 	overlayByVer map[int]*overlaySet       // the overlays of recent animation versions; guarded by loadMu
 	overlayVers  []int                     // overlayByVer's versions, oldest first
+	listedPacks  map[string]bool           // nil = list every pack in packs.json; non-nil = only list these "<dir>/<name>" packs in animation.ini; guarded by loadMu
 }
 
 // Archive is the store the server reads original assets from (economy, thumbs, web). It is nil when
@@ -175,6 +181,30 @@ func Open() (*Store, error) {
 	return s, nil
 }
 
+// SetListedPacks restricts which map packs appear in the animation update list to allowed ("<dir>/<name>"), without
+// removing any pack from the bucket or from servePack. A nil map lists every pack in packs.json. Calling it after the
+// manifests are loaded rebuilds checkresource2 and the animation list immediately.
+func (s *Store) SetListedPacks(allowed map[string]bool) {
+	if s == nil {
+		return
+	}
+	var cp map[string]bool
+	if allowed != nil {
+		cp = make(map[string]bool, len(allowed))
+		for k, v := range allowed {
+			if v {
+				cp[k] = true
+			}
+		}
+	}
+	s.loadMu.Lock()
+	defer s.loadMu.Unlock()
+	s.listedPacks = cp
+	if cur := s.state.Load(); cur != nil {
+		s.state.Store(s.buildState(cur.mans, cur.pm))
+	}
+}
+
 // WriteCheckResource2 writes checkresource2.json from the manifests. While they cannot be read it
 // answers 503, so the patcher retries instead of recording stale versions.
 func (s *Store) WriteCheckResource2(w http.ResponseWriter) {
@@ -185,6 +215,7 @@ func (s *Store) WriteCheckResource2(w http.ResponseWriter) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, st.check)
 }
@@ -208,8 +239,20 @@ func (s *Store) ServeRoute(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		body := st.ini[cat]
+		if config.AssetsGzip() && len(body) >= staticGzipMinBytes && httpx.AcceptsGzip(r) {
+			if gz, ok := gzipBytes([]byte(body)); ok {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("Content-Length", strconv.Itoa(len(gz)))
+				w.Header().Add("Vary", "Accept-Encoding")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(gz)
+				return true
+			}
+		}
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, st.ini[cat])
+		_, _ = io.WriteString(w, body)
 		return true
 	}
 	if head, rest, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/"); ok && rest == DirProbePath && animationDir("/"+head) {
@@ -271,24 +314,73 @@ func (s *Store) load() (*state, error) {
 	return st, nil
 }
 
+// junkBulkEntry identifies leftover non-game artifacts in original device dumps (measured 2026-12-03, firstrun-20261203):
+// omitted from the download lists while keeping the bucket untouched.
+func junkBulkEntry(cat, rel string) bool {
+	if cat != "ui" {
+		return false
+	}
+	switch rel {
+	case "UIImage_hd/desktop.ini",
+		"checker.ini",
+		"UIImage_hd/square_disney_21_easter_change_bg.png.r47909",
+		"UIImage_hd/square_disney_21_easter_change_bg.png.r48015":
+		return true
+	}
+	return false
+}
+
 // buildState makes the lists and checkresource2 from the indexes and the overlay in use. Caller holds loadMu.
 func (s *Store) buildState(mans []*Manifest, pm *PackManifest) *state {
 	st := &state{ini: make(map[string]string, len(Categories)), packs: make(map[string]string, len(pm.Entries)), keys: map[string]bool{},
 		mans: mans, pm: pm, overlay: s.overlay}
+	var listedPacks []PackEntry
 	for _, p := range pm.Entries {
-		st.packs[p.Dir+"/"+p.Name] = p.Key()
+		rel := p.Dir + "/" + p.Name
+		st.packs[rel] = p.Key()
 		st.keys[p.Key()] = true
+		if s.listedPacks == nil || s.listedPacks[rel] {
+			listedPacks = append(listedPacks, p)
+		}
+	}
+	// Index ui (path -> MD5) so subui entries that duplicate an identical ui file (both write to files/UIResource/) are not downloaded twice.
+	uiByPath := map[string]string{}
+	for i, cat := range Categories {
+		if cat == "ui" {
+			for _, e := range mans[i].Entries {
+				if !junkBulkEntry(cat, e.Path) {
+					uiByPath[e.Path] = strings.ToUpper(e.MD5)
+				}
+			}
+		}
 	}
 	versions := make(map[string]int, len(Categories))
 	for i, cat := range Categories {
+		filtered := make([]Entry, 0, len(mans[i].Entries))
 		for _, e := range mans[i].Entries {
 			st.keys["static/"+cat+"/"+e.Path] = true
+			if junkBulkEntry(cat, e.Path) {
+				continue
+			}
+			if cat == "subui" && uiByPath[e.Path] == strings.ToUpper(e.MD5) {
+				continue
+			}
+			filtered = append(filtered, e)
 		}
 		var packs []PackEntry
-		versions[cat] = mans[i].Version
 		m := mans[i]
+		if len(filtered) != len(mans[i].Entries) {
+			m = &Manifest{Cat: cat, Entries: filtered}
+			if len(filtered) == 0 {
+				versions[cat] = 0
+			} else {
+				versions[cat] = Version(filtered)
+			}
+		} else {
+			versions[cat] = mans[i].Version
+		}
 		if cat == "animation" { // the map packs and the overlay are listed with the animation category only
-			packs = pm.Entries
+			packs = listedPacks
 			m = &Manifest{Cat: cat, Entries: withOverlay(m.Entries, s.overlay)}
 			versions[cat] = AnimationVersion(m.Entries, packs)
 			if s.overlay != nil {
@@ -381,8 +473,38 @@ func (s *Store) fetchManifest(cat string) (*Manifest, error) {
 	return &m, nil
 }
 
+const (
+	staticGzipMinBytes = 512
+	staticGzipMaxBytes = 16 << 20
+)
+
+// isGzippableStaticExt reports whether ext is one of the exact text/structured extensions on which LINE PLAY's native
+// downloader sends Accept-Encoding: gzip and inflates Content-Encoding: gzip in ADIRequest::_EndCall
+// (client-http-spec.md section 5). Binary assets (.png, .ogg, .mworldpack, .artsitem, .avb, .avc) are never gzipped.
+func isGzippableStaticExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".plist", ".aniproj", ".xml", ".json", ".json2", ".ast", ".ini":
+		return true
+	}
+	return false
+}
+
+// gzipBytes returns raw compressed with gzip.BestSpeed when the result is smaller than raw.
+func gzipBytes(raw []byte) ([]byte, bool) {
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+	if _, err := zw.Write(raw); err != nil {
+		return nil, false
+	}
+	if err := zw.Close(); err != nil || buf.Len() >= len(raw) {
+		return nil, false
+	}
+	return buf.Bytes(), true
+}
+
 // serve writes the R2 object at key (from the local copy when there is one) and reports true, or false
-// when the object is absent or cannot be fetched.
+// when the object is absent or cannot be fetched. Original files on disk are never modified; eligible text
+// extensions are gzipped in transit only when the client sends Accept-Encoding: gzip (assets.gzip).
 func (s *Store) serve(w http.ResponseWriter, r *http.Request, key string) bool {
 	local, err := s.fetch(r.Context(), key)
 	if err != nil {
@@ -400,13 +522,41 @@ func (s *Store) serve(w http.ResponseWriter, r *http.Request, key string) bool {
 	if err != nil {
 		return false
 	}
-	if r.Method == http.MethodGet {
-		// A Range request (the client sends none) is counted as the whole file.
-		metrics.CountStaticBytes(staticKind(key), fi.Size())
+	// Permanent game assets: tell CDNs to cache long-term and never strip Content-Length with on-the-fly re-encoding.
+	// Respect any Cache-Control already set by the caller (e.g. staff UI private previews).
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable, no-transform")
 	}
 	// The servers' 30 s WriteTimeout cut a 101 MB animation file off for a slow emulator (AVD Jerry, 2026-10-26:
 	// "Network Error" at 92 MB). An asset copy has no deadline; a stalled client still closes on its own.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	if config.AssetsGzip() && r.Method == http.MethodGet && r.Header.Get("Range") == "" &&
+		fi.Size() >= staticGzipMinBytes && fi.Size() <= staticGzipMaxBytes &&
+		isGzippableStaticExt(path.Ext(key)) && httpx.AcceptsGzip(r) {
+		raw, err := io.ReadAll(io.LimitReader(f, staticGzipMaxBytes+1))
+		if err == nil && int64(len(raw)) == fi.Size() {
+			if gz, ok := gzipBytes(raw); ok {
+				ct := mime.TypeByExtension(path.Ext(key))
+				if ct == "" {
+					ct = "application/octet-stream"
+				}
+				w.Header().Set("Content-Type", ct)
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("Content-Length", strconv.Itoa(len(gz)))
+				w.Header().Add("Vary", "Accept-Encoding")
+				w.Header().Set("Last-Modified", fi.ModTime().UTC().Format(http.TimeFormat))
+				metrics.CountStaticBytes(staticKind(key), int64(len(gz)))
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(gz)
+				return true
+			}
+		}
+		_, _ = f.Seek(0, io.SeekStart)
+	}
+	if r.Method == http.MethodGet {
+		// A Range request (the client sends none) is counted as the whole file.
+		metrics.CountStaticBytes(staticKind(key), fi.Size())
+	}
 	http.ServeContent(w, r, path.Base(key), fi.ModTime(), f)
 	return true
 }

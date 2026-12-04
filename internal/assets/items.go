@@ -278,6 +278,9 @@ func ServeGeneratedItem(w http.ResponseWriter, r *http.Request) bool {
 		httpx.ServeNotFound(w)
 		return true
 	}
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable, no-transform")
+	}
 	http.ServeContent(w, r, name, fi.ModTime(), f)
 	return true
 }

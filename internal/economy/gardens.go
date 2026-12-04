@@ -184,6 +184,21 @@ func (e GardenEntry) FishSpots() []GardenFish {
 
 var gardensFile = opdata.New("gardens.json", data.GardensJSON, checkGardens, nil)
 
+// ReferencedGardenPacks returns the "<dir>/<stem>.mworldpack" names referenced by the active gardens.json.
+func ReferencedGardenPacks() []string {
+	g := gardensFile.Get()
+	out := make([]string, 0, len(g.Gardens)+1)
+	if g.Default != "" {
+		out = append(out, "garden/"+g.Default+".mworldpack")
+	}
+	for _, e := range g.Gardens {
+		if e.Map != "" {
+			out = append(out, "garden/"+e.Map+".mworldpack")
+		}
+	}
+	return out
+}
+
 // checkGardens: every map is digits only and listed once, a landscape is a landscape item code listed
 // once and named, generated needs a landscape, a fish spot names a host, a dword@0 above 0 and a tile on
 // the map, and the default is one of them.

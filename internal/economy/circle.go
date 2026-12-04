@@ -199,6 +199,21 @@ type CircleArt struct {
 
 var circleFile = opdata.New("circle.json", data.CircleJSON, checkCircleData, verifyCircleData)
 
+// ReferencedCirclePacks returns the "<dir>/<stem>.mworldpack" pack referenced by the active circle.json room map.
+func ReferencedCirclePacks() []string {
+	m := circleFile.Get().Room.Map
+	if m == "" {
+		return nil
+	}
+	if rest, ok := strings.CutPrefix(m, "../world/"); ok {
+		return []string{"world/" + rest + ".mworldpack"}
+	}
+	if rest, ok := strings.CutPrefix(m, "../garden/"); ok {
+		return []string{"garden/" + rest + ".mworldpack"}
+	}
+	return []string{"circle/" + m + ".mworldpack"}
+}
+
 // circleArtFS is the original picture tree (the device files/ tree) read from the store. The pictures are originals: the
 // client's default pair (UIResource/UIImage_hd) and the symbols and backgrounds of the robo iOS cache (cache/circle_symbol_image/).
 var circleArtFS fs.FS = assets.DeviceFiles("")
