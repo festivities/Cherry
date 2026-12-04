@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"testing"
+	"time"
 
 	"cherry/internal/auth"
 	"cherry/internal/store"
@@ -79,6 +80,15 @@ func makeAvatar(t *testing.T, game http.Handler, as, name string) (aid, av strin
 	tok := guestGenerateCode(t, devSignUp(t, game, as))
 	av = avAuthValue(t, createSession(t, tok))
 	aid = createAvatarID(t, av, `{"name":"`+name+`","avatarType":"FEMALE","nationCode":"JP","skinColor":"1","itemCodes":["CUON00164"]}`)
+	store.AccountsMu.Lock()
+	if acc := store.AccountByAidLocked(aid); acc != nil {
+		acc.AvatarCreated = time.Now().Add(-store.MinArchivedAvatarAge - time.Hour).UnixMilli()
+		if err := store.SaveLocked(nil, acc); err != nil {
+			store.AccountsMu.Unlock()
+			t.Fatal(err)
+		}
+	}
+	store.AccountsMu.Unlock()
 	return aid, av
 }
 

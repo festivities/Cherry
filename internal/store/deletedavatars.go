@@ -12,18 +12,37 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Deleted avatars (2026-11-21, user: avatar ids are never reused, so a deleted avatar and all its data stay viewable in the
-// staff panel, with no expiry). Delete Avatar keeps one row of deleted_avatars (schema v8) before it removes the avatar: the
-// whole record as JSON. The avatar's pictures are not removed (their rows and files keep the deleted aid as owner).
+// staff panel, with no expiry; updated 2026-12-05: avatars younger than MinArchivedAvatarAge (3 days) at deletion are not
+// archived and pre-existing archive rows younger than that are pruned, so throwaway heart-farming alts do not bloat
+// deleted_avatars). Delete Avatar keeps one row of deleted_avatars (schema v8) before it removes an eligible avatar: the
+// whole record as JSON. Archived avatars' pictures are not removed (their rows and files keep the deleted aid as owner);
+// unarchived avatars' pictures are cleaned up by PruneStaleMedia.
 
 const (
+	// MinArchivedAvatarAge is the minimum age of an avatar (between AvatarCreated and deletion) required to archive it in
+	// deleted_avatars. Younger deleted avatars are dropped without archiving and existing rows younger than this are pruned.
+	MinArchivedAvatarAge = 72 * time.Hour
+
 	deletedImportKey  = "deleted_avatars.imported" // meta key: the jsonl records are imported (value: how many)
 	deletedJSONLName  = "deleted-accounts.jsonl"   // the file the records were kept in before schema v8
 	deletedListMax    = 200                        // rows a search or a list may ask for
 	deletedImportNote = ".imported"
+	deletedPruneBatch = 500 // rows deleted per transaction in PruneYoungDeletedAvatars
 )
+
+// ShouldArchiveDeletedAvatar reports whether an avatar created at avatarCreatedMs (Unix ms) should be archived in
+// deleted_avatars when deleted at deletedAt. Avatars whose creation time is unknown (avatarCreatedMs <= 0) are archived so
+// legacy records and tests without a creation timestamp are preserved.
+func ShouldArchiveDeletedAvatar(avatarCreatedMs int64, deletedAt time.Time) bool {
+	if avatarCreatedMs <= 0 {
+		return true
+	}
+	return deletedAt.Sub(time.UnixMilli(avatarCreatedMs)) >= MinArchivedAvatarAge
+}
 
 // AvatarRecord is what Delete Avatar keeps of an avatar: its account as the store saves it (no access tokens, session keys or
 // code hashes), its social rows, its chat, Treasure World board, circle and picture rows. It is the data column of a
@@ -191,6 +210,68 @@ func InsertAvatarRecordLocked(acc *Account, rec AvatarRecord) (int64, error) {
 		return 0, err
 	}
 	return id, nil
+}
+
+// PruneYoungDeletedAvatars removes unrestored deleted_avatars rows whose account age at deletion (deleted_at minus
+// account.avatarCreated) is strictly less than minAge. Rows with unknown creation time or already restored are kept.
+// Deletions run in small transactions so large cleanups do not starve live saves.
+func PruneYoungDeletedAvatars(minAge time.Duration) (int64, error) {
+	d := attachedDB()
+	if d == nil || minAge <= 0 {
+		return 0, nil
+	}
+	var ids []int64
+	err := d.View(func(q Querier) error {
+		rows, err := q.Query(`SELECT id, deleted_at, CAST(json_extract(data, '$.account.avatarCreated') AS INTEGER)
+			FROM deleted_avatars WHERE restored_at = ''`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var deletedAt string
+			var created sql.NullInt64
+			if err := rows.Scan(&id, &deletedAt, &created); err != nil {
+				return err
+			}
+			if !created.Valid || created.Int64 <= 0 {
+				continue
+			}
+			delTime, err := time.Parse(time.RFC3339Nano, deletedAt)
+			if err != nil {
+				continue
+			}
+			if delTime.Sub(time.UnixMilli(created.Int64)) < minAge {
+				ids = append(ids, id)
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil || len(ids) == 0 {
+		return 0, err
+	}
+	var removed int64
+	for i := 0; i < len(ids); i += deletedPruneBatch {
+		chunk := ids[i:min(i+deletedPruneBatch, len(ids))]
+		placeholders := strings.Repeat("?,", len(chunk)-1) + "?"
+		args := make([]any, len(chunk))
+		for j, id := range chunk {
+			args[j] = id
+		}
+		if err := d.Update(func(tx *sql.Tx) error {
+			res, err := tx.Exec(`DELETE FROM deleted_avatars WHERE restored_at = '' AND id IN (`+placeholders+`)`, args...)
+			if err != nil {
+				return err
+			}
+			n, _ := res.RowsAffected()
+			removed += n
+			return nil
+		}); err != nil {
+			return removed, err
+		}
+	}
+	return removed, nil
 }
 
 // UndoAvatarRecord removes the row InsertAvatarRecordLocked made, when the delete that made it failed after the insert. The

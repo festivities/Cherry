@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-05 ~02:30 (Claude Code, main agent; HANDOFF INITIATED after the move to the VPS, the Oracle decommission, B2 backups and two undeployed staff-UI changes; production on `24839da`. Before that 2026-12-04 ~23:30: HANDOFF ACCEPTED; earlier handoffs in HISTORY)
+Last revision: 2026-12-05 01:50 (Antigravity, main agent; HANDOFF ACCEPTED; Thai player Discord ID follow-up closed per owner; production on `24839da`, repo `main` at `b40be40`. Before that 2026-12-05 ~02:30: HANDOFF INITIATED; earlier handoffs in HISTORY)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -36,6 +36,19 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 5. The backlog of the 2026-12-03 handoff (qbe deferred, first-run download levers, Raspberry follow-ups, carried items) stands; it is in HISTORY with that handoff.
 
 **Practical notes:** VPS work is main-agent-only, as root through its MCP tools; single-line commands only (upload multi-line scripts with `sftp-upload`), long jobs via `systemd-run`, ~2-minute call limit; tool output redacts high-entropy strings (keys, some config lines): verify by count/hash instead. Logs: `/var/log/cherry/cherry-YYYYMMDD-HH.log` (filter player addresses before printing). Gate as before (`gofmt -l cmd internal data`, vet, Linux amd64 + arm64 builds, race tests, no-archive tests).
+
+### HANDOFF ACCEPTED — 2026-12-05 01:50 host time (Antigravity, main agent)
+
+**Loaded context:** read `.agents/` (`AGENTS.md`, `PLAN.md`, `CONTRACT.md`, `DATASET.md`, `TESTING.md`, `HISTORY.md` 2026-12-03/04 handoff pair), Raspberry's `.agents/CONTRACT.md` (read-only; newest entry 2026-12-02 bundled roots), private `%LOCALAPPDATA%\Cherry\deploy\vps.md`, static download specs (`download-concurrency-spec.md`, `client-http-spec.md`, `firstrun-20261203/analysis.txt`), and live server HTTP/asset/TLS code (`cmd/cherry/main.go`, `internal/assets/{store,egress,manifest}.go`, `internal/web/{http,edge,media}.go`, `internal/httpx/httpx.go`, `internal/netsvc/cert.go`).
+
+**State corrections & updates:**
+- Repo `main` is at `b40be40` (cleanly carries the two undeployed staff changes plus the 2026-12-05 handoff docs; production remains untouched on `24839da`).
+- Working tree has 12 (not 14) CRLF→LF-only modified files under `internal/{admin,economy,lpn,store,thumbs}`; ignore and stage named paths only.
+- **Closed (owner, 2026-12-05):** the Thai player Discord ID follow-up from the previous session is closed; no further account lookup needed.
+- **Built on `main` (committed, NOT deployed yet — owner has not given deploy go):**
+  - `1774ff1`: isolated Discord/staff sign-in rate limits (`metrics.AuthRateLimited` / `cherry.auth_rate_limited`) from gameplay/API/static rate limits (`cherry.rate_limited`) and the dashboard `Refusals` headline; shown on its own line on the dashboard card. (Investigation of production's 48/48 `429`s confirmed all 48 were `auth/v1/discord/start` from 4 multi-instance heart/like-farming addresses; 0 gameplay/static 429s across 12.5M requests.)
+  - Deleted-avatar 3-day age threshold (`store.MinArchivedAvatarAge = 72h`): `deleteAccount` skips archiving into `deleted_avatars` when `AvatarCreated > 0` and account age `< 3 days`; `store.PruneYoungDeletedAvatars` runs in `cmd/cherry/maintain.go` `sweep()` (batched, before `PruneStaleMedia`, never deleting restored or unknown-age rows). Read-only production check: 60,188 of 60,261 rows (80.2 MiB, 886 media refs, 0 restored) are `< 3 days` old; 73 rows (`>= 3 days`) stay.
+- **Next focus (owner, 2026-12-05):** optimization for Asian players — Cloudflare CDN setup for static files, client-side latency/download patches to request from Raspberry (`CONTRACT.md` §10), and paired Cherry server-side improvements. No production changes or deploys without explicit owner go.
 
 ## Status (revised 2026-11-30)
 

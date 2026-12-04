@@ -131,10 +131,15 @@ func deleteAccount(acc *store.Account) error {
 		return fmt.Errorf("no avatar to delete") // an identity without an avatar: nothing to remove
 	}
 	aid := acc.Aid
+	now := time.Now().UTC()
+	archive := store.ShouldArchiveDeletedAvatar(acc.AvatarCreated, now)
 	// The parts of the record that take the circle and Treasure World locks go before the social lock (the lock order).
-	rec := store.AvatarRecord{Time: time.Now().UTC().Format(time.RFC3339), Account: store.AvatarAccountOf(acc)}
-	if err := store.GatherAvatarHistoryLocked(&rec, aid); err != nil {
-		return err
+	var rec store.AvatarRecord
+	if archive {
+		rec = store.AvatarRecord{Time: now.Format(time.RFC3339), Account: store.AvatarAccountOf(acc)}
+		if err := store.GatherAvatarHistoryLocked(&rec, aid); err != nil {
+			return err
+		}
 	}
 	store.SocialMu.Lock()
 	defer store.SocialMu.Unlock()
@@ -179,11 +184,15 @@ func deleteAccount(acc *store.Account) error {
 			newFriends[i].State = "removed"
 		}
 	}
-	rec.Posts, rec.Guestbook, rec.Friendships, rec.Comments, rec.Likes, rec.Replies = posts, book, rels, comments, likes, replies
-	rec.GuestbookRead = store.GuestbookRead[aid]
-	recID, err := store.InsertAvatarRecordLocked(acc, rec)
-	if err != nil {
-		return err
+	var recID int64
+	if archive {
+		rec.Posts, rec.Guestbook, rec.Friendships, rec.Comments, rec.Likes, rec.Replies = posts, book, rels, comments, likes, replies
+		rec.GuestbookRead = store.GuestbookRead[aid]
+		var err error
+		recID, err = store.InsertAvatarRecordLocked(acc, rec)
+		if err != nil {
+			return err
+		}
 	}
 	// fail gives back the record of a delete that did not happen (the reset or the social save failed).
 	fail := func(err error) error {
@@ -193,8 +202,9 @@ func deleteAccount(acc *store.Account) error {
 		return err
 	}
 
-	lines := []store.LedgerLine{{Time: time.Now().UTC().Format(time.RFC3339), Aid: aid, Reason: "account deleted"}}
+	lines := []store.LedgerLine{{Time: now.Format(time.RFC3339), Aid: aid, Reason: "account deleted"}}
 	var undo func() error
+	var err error
 	if config.IdentityMode() {
 		undo, err = store.ResetIdentityLocked(acc, lines)
 	} else {

@@ -13,8 +13,8 @@ import (
 // maintain runs the housekeeping of the stores until ctx ends (PLAN 8.6b part 4): every few minutes the batched writes of the
 // tokens' last use and the country lookup of online players without one (geocountry.go), and once an hour the pruning of
 // idle and superseded alias tokens (retention.idle-token-days), the deletion of old chat messages (retention.chat-days), the
-// daily ledger rollups and the deletion of raw ledger lines older than retention.ledger-days. Deleted avatars are kept with
-// no expiry (deleted_avatars, 2026-11-21).
+// daily ledger rollups and the deletion of raw ledger lines older than retention.ledger-days. Deleted avatars at least
+// store.MinArchivedAvatarAge (3 days) old at deletion are kept with no expiry; younger archive rows are pruned.
 // A failure is logged and the next round tries again.
 func maintain(ctx context.Context, logger *log.Logger, c config.Config) {
 	flush := time.NewTicker(5 * time.Minute)
@@ -70,6 +70,11 @@ func sweep(logger *log.Logger, c config.Config) {
 		logger.Printf("cherry: prune idle tokens failed: %v", err)
 	} else if n > 0 {
 		logger.Printf("cherry: pruned %d idle (unused for %d days) or superseded alias tokens", n, c.IdleTokenDays)
+	}
+	if n, err := store.PruneYoungDeletedAvatars(store.MinArchivedAvatarAge); err != nil {
+		logger.Printf("cherry: prune young deleted avatars failed: %v", err)
+	} else if n > 0 {
+		logger.Printf("cherry: pruned %d deleted avatars younger than %s", n, store.MinArchivedAvatarAge)
 	}
 	if rows, freed, orphans, err := store.PruneStaleMedia(now, time.Hour); err != nil {
 		logger.Printf("cherry: prune stale media failed: %v", err)

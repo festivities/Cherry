@@ -308,3 +308,71 @@ func insertDeletedRowForTest(t *testing.T, aid string) {
 		t.Fatal(err)
 	}
 }
+
+func TestShouldArchiveDeletedAvatar(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name    string
+		created int64
+		want    bool
+	}{
+		{"unknown zero", 0, true},
+		{"just under 3d", now.Add(-MinArchivedAvatarAge + time.Millisecond).UnixMilli(), false},
+		{"ten minutes old", now.Add(-10 * time.Minute).UnixMilli(), false},
+		{"exactly 3d", now.Add(-MinArchivedAvatarAge).UnixMilli(), true},
+		{"four days old", now.Add(-96 * time.Hour).UnixMilli(), true},
+	}
+	for _, tc := range cases {
+		if got := ShouldArchiveDeletedAvatar(tc.created, now); got != tc.want {
+			t.Errorf("%s: ShouldArchiveDeletedAvatar = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestPruneYoungDeletedAvatars(t *testing.T) {
+	d := attachTestDB(t)
+	delAt := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	delStr := delAt.Format(time.RFC3339)
+	insert := func(aid string, age time.Duration, hasCreated bool, restored string) {
+		t.Helper()
+		data := `{"account":{}}`
+		if hasCreated {
+			data = `{"account":{"avatarCreated":` + strconv.FormatInt(delAt.Add(-age).UnixMilli(), 10) + `}}`
+		}
+		if err := d.Update(func(tx *sql.Tx) error {
+			_, err := tx.Exec(`INSERT INTO deleted_avatars (aid, identity, name, deleted_at, restored_at, data) VALUES (?, '', 'P', ?, ?, ?)`,
+				aid, delStr, restored, data)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("101", 5*time.Minute, true, "")
+	insert("102", 71*time.Hour, true, "")
+	insert("103", 10*time.Minute, true, delStr) // restored: keep
+	insert("104", 72*time.Hour, true, "")       // exact boundary: keep
+	insert("105", 96*time.Hour, true, "")       // older: keep
+	insert("106", 0, false, "")                 // unknown age: keep
+
+	n, err := PruneYoungDeletedAvatars(MinArchivedAvatarAge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("pruned = %d, want 2", n)
+	}
+	rows := rawDeletedRows(t, d)
+	if len(rows) != 4 {
+		t.Fatalf("remaining = %d, want 4", len(rows))
+	}
+	want := []string{"103", "104", "105", "106"}
+	for i, w := range want {
+		if rows[i][0] != w {
+			t.Fatalf("row %d aid = %q, want %q", i, rows[i][0], w)
+		}
+	}
+	// Idempotent on a second run.
+	if n2, err := PruneYoungDeletedAvatars(MinArchivedAvatarAge); err != nil || n2 != 0 {
+		t.Fatalf("second prune = %d (%v), want 0", n2, err)
+	}
+}

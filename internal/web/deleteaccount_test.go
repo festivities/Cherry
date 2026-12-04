@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"cherry/internal/config"
 	"cherry/internal/httpx"
@@ -333,5 +334,51 @@ func TestDeleteAccountKeepsItsPictures(t *testing.T) {
 	}
 	if code := download("9502", "1760000300"); code == http.StatusNotFound {
 		t.Fatalf("the game refuses another player's picture too (%d): the route check is not what the test shows", code)
+	}
+}
+
+// TestDeleteAccountYoungAvatarNotArchived: an avatar younger than store.MinArchivedAvatarAge (3 days) is still deleted
+// cleanly (account, tokens, social rows, ledger line) without writing a deleted_avatars archive row.
+func TestDeleteAccountYoungAvatarNotArchived(t *testing.T) {
+	f := delSetup(t)
+	store.AccountsMu.Lock()
+	f.acc.AvatarCreated = time.Now().Add(-10 * time.Minute).UnixMilli()
+	store.AccountsMu.Unlock()
+	// Even if deleted_avatars refuses inserts, deleting a young avatar does not touch it.
+	if err := store.AttachedDB().Update(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`CREATE TRIGGER deleted_refused BEFORE INSERT ON deleted_avatars BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.del(t, "dtok"); rec.Code != http.StatusOK || rec.Body.String() != `{"result":true}` {
+		t.Fatalf("young delete = %d %s", rec.Code, rec.Body.String())
+	}
+	if rows, _, err := store.DeletedAvatarList(0, 10); err != nil || len(rows) != 0 {
+		t.Fatalf("young deleted avatar was archived: %d (%v)", len(rows), err)
+	}
+	store.AccountsMu.Lock()
+	gone := store.AccountByAidLocked("9501") == nil
+	store.AccountsMu.Unlock()
+	if !gone {
+		t.Fatal("young account was not removed")
+	}
+	if l := readLedger(t); len(l) != 1 || l[0].Reason != "account deleted" {
+		t.Fatalf("ledger = %+v", l)
+	}
+}
+
+// TestDeleteAccountOldAvatarArchived: an avatar at least store.MinArchivedAvatarAge (3 days) old is archived on delete.
+func TestDeleteAccountOldAvatarArchived(t *testing.T) {
+	f := delSetup(t)
+	store.AccountsMu.Lock()
+	f.acc.AvatarCreated = time.Now().Add(-store.MinArchivedAvatarAge - time.Hour).UnixMilli()
+	store.AccountsMu.Unlock()
+	if rec := f.del(t, "dtok"); rec.Code != http.StatusOK || rec.Body.String() != `{"result":true}` {
+		t.Fatalf("old delete = %d %s", rec.Code, rec.Body.String())
+	}
+	det := newestDeleted(t)
+	if det.Aid != "9501" {
+		t.Fatalf("archived aid = %q, want 9501", det.Aid)
 	}
 }
