@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-06 (Claude Code, main agent; HANDOFF ACCEPTED + second qbe diff by content hash against production and every archive, read-only)
+Last revision: 2026-12-06 ~14:20 (Claude Code, main agent; qbe donation integrated: uploader root + export, assets live in production)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -78,6 +78,15 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
     - Circle room choice; 4 Treasure World season looks.
     - The 21 completed pets need only a device check.
   - **Next:** design proposals, one per piece, after the owner has had the chance to raise effort. The export path comes first, since every other piece needs the upload.
+- **Later, 2026-12-06 14:11: the qbe assets are in production** (owner's go).
+  - **How:** `cherry-assets export` was committed as `1b9a6ff`, and CI passed. The tar went over with Windows OpenSSH `scp` (Git Bash's ssh cannot read the key file). It was staged and checked, applied, and the server restarted (listening 14:12:09).
+  - **Check:** all 547,285 files were checked by MD5 against the plan. First minutes: 0 5xx/429/panics and 0 item-file 404s (274 in the 6 minutes before).
+  - **Rollback:** `/var/lib/cherry/backup-pre-qbe1-20261206/rollback.sh`. **Delete that folder around 2026-12-13** if nothing broke.
+  - **Next export's base:** `%TEMP%\opencode\cherry\qbe-export-20261206\qbe-1.tar.plan.tsv`, which matches production as of now.
+  - **R2** is stale; the owner decides later whether to delete it.
+  - **Next:**
+    - proposals for the tw table merge, the places (6 Squares, 5 Gardens, Circle room choice) and the features (Voice Book, frames, spins, dyes, background 27, Treasure World looks); pause for effort first;
+    - a device check of the 21 repaired pets, when the owner wants one.
 
 ## Status (revised 2026-11-30)
 
