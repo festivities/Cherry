@@ -174,6 +174,19 @@ func uploadWithClient(ctx context.Context, client *assets.Client, logger *log.Lo
 // writeItems uploads cherry/manifest/items.json: one entry per converted item file, with the md5 this run uploaded.
 // Without converted items it writes nothing.
 func writeItems(ctx context.Context, client *assets.Client, objs []*object) error {
+	body, n, err := itemsBody(objs)
+	if err != nil || n == 0 {
+		return err
+	}
+	if err := retry(ctx, func() error { return client.Put(ctx, assets.ItemManifestKey, body, "application/json") }); err != nil {
+		return fmt.Errorf("manifest items: %w", err)
+	}
+	fmt.Printf("manifest items: %d entries written\n", n)
+	return nil
+}
+
+// itemsBody builds cherry/manifest/items.json from the converted item objects (md5 set); n = 0 means there are none.
+func itemsBody(objs []*object) ([]byte, int, error) {
 	m := &assets.ItemManifest{}
 	for _, o := range objs {
 		if !o.generated || itemRef(o.key) == "" {
@@ -182,22 +195,15 @@ func writeItems(ctx context.Context, client *assets.Client, objs []*object) erro
 		parts := strings.Split(o.key, "/")
 		id, err := strconv.ParseInt(parts[3], 10, 64)
 		if err != nil {
-			return fmt.Errorf("%s: %w", o.key, err)
+			return nil, 0, fmt.Errorf("%s: %w", o.key, err)
 		}
 		m.Entries = append(m.Entries, assets.ItemEntry{Kind: parts[2], ID: id, Name: parts[4], Size: o.size, MD5: o.md5, Origin: assets.OriginCherry})
 	}
 	if len(m.Entries) == 0 {
-		return nil
+		return nil, 0, nil
 	}
 	body, err := assets.EncodeItemManifest(m)
-	if err != nil {
-		return err
-	}
-	if err := retry(ctx, func() error { return client.Put(ctx, assets.ItemManifestKey, body, "application/json") }); err != nil {
-		return fmt.Errorf("manifest items: %w", err)
-	}
-	fmt.Printf("manifest items: %d entries written\n", len(m.Entries))
-	return nil
+	return body, len(m.Entries), err
 }
 
 // uploader counts what each object did; the counters are read after the workers finish.
@@ -310,24 +316,42 @@ func writeManifests(ctx context.Context, client *assets.Client, objs []*object, 
 		byCat[o.cat] = append(byCat[o.cat], assets.Entry{Path: o.rel, Size: o.size, MD5: o.md5})
 	}
 	for _, cat := range cats {
-		entries := byCat[cat]
-		sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-		m := assets.Manifest{Cat: cat, Version: assets.Version(entries), Entries: entries}
-		body, err := json.Marshal(m)
+		m, body, err := manifestBody(cat, byCat[cat])
 		if err != nil {
 			return nil, err
 		}
 		if err := retry(ctx, func() error { return client.Put(ctx, assets.ManifestKey(cat+".json"), body, "application/json") }); err != nil {
 			return nil, fmt.Errorf("manifest %s: %w", cat, err)
 		}
-		fmt.Printf("manifest %-9s %5d entries, version %d\n", cat, len(entries), m.Version)
+		fmt.Printf("manifest %-9s %5d entries, version %d\n", cat, len(m.Entries), m.Version)
 	}
 	return byCat, nil
+}
+
+// manifestBody builds cherry/manifest/<cat>.json from a category's entries (sorted here by path).
+func manifestBody(cat string, entries []assets.Entry) (assets.Manifest, []byte, error) {
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
+	m := assets.Manifest{Cat: cat, Version: assets.Version(entries), Entries: entries}
+	body, err := json.Marshal(m)
+	return m, body, err
 }
 
 // writePacks writes cherry/manifest/packs.json from the uploaded map packs, sorted by directory and name, each with
 // its origin (generated packs are cherry, the rest original).
 func writePacks(ctx context.Context, client *assets.Client, objs []*object) error {
+	body, n, err := packsBody(objs)
+	if err != nil {
+		return err
+	}
+	if err := retry(ctx, func() error { return client.Put(ctx, assets.ManifestKey("packs.json"), body, "application/json") }); err != nil {
+		return fmt.Errorf("manifest packs: %w", err)
+	}
+	fmt.Printf("manifest packs: %d entries written\n", n)
+	return nil
+}
+
+// packsBody builds cherry/manifest/packs.json from the map pack objects (md5 set) and returns its entry count.
+func packsBody(objs []*object) ([]byte, int, error) {
 	var entries []assets.PackEntry
 	for _, o := range objs {
 		if o.pack == "" {
@@ -343,14 +367,7 @@ func writePacks(ctx context.Context, client *assets.Client, objs []*object) erro
 		return entries[i].Dir+"/"+entries[i].Name < entries[j].Dir+"/"+entries[j].Name
 	})
 	body, err := json.Marshal(assets.PackManifest{Entries: entries})
-	if err != nil {
-		return err
-	}
-	if err := retry(ctx, func() error { return client.Put(ctx, assets.ManifestKey("packs.json"), body, "application/json") }); err != nil {
-		return fmt.Errorf("manifest packs: %w", err)
-	}
-	fmt.Printf("manifest packs: %d entries written\n", len(entries))
-	return nil
+	return body, len(entries), err
 }
 
 // runVerify lists static/, cherry/ and the legacy manifest/ keys and compares them with the plan. Any legacy

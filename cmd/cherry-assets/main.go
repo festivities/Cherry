@@ -16,6 +16,7 @@
 //	cherry-assets verify               list the bucket and compare it with the plan; fails while legacy manifest/ keys remain
 //	cherry-assets migrate-manifests    one-time: copy manifest/ to cherry/manifest/, then delete the legacy keys (no dataset)
 //	cherry-assets convert              local only: convert the 2014 iOS item.zip items no backup has into the generated tree
+//	cherry-assets export -base F -tar T local only: one tar of what a local_dir host lacks (changes vs base + indexes)
 //
 // Other hosts bring their own dataset: .agents/DATASET.md says how to point the roots below at it.
 //
@@ -694,7 +695,7 @@ func printPlan(objs []*object) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: cherry-assets plan|upload|verify|prune|migrate-manifests|convert [flags]")
+		fmt.Fprintln(os.Stderr, "usage: cherry-assets plan|upload|export|verify|prune|migrate-manifests|convert [flags]")
 		os.Exit(2)
 	}
 	// The same resolver as the server: CHERRY_DATA_DIR and CHERRY_CACHE_DIR, else the lab folder.
@@ -715,6 +716,8 @@ func main() {
 	zipFlag := flags.String("zip", itemZipPath, "the 2014 iOS item.zip to convert (convert)")
 	yes := flags.Bool("yes", false, "delete the stale objects (prune; without it prune only counts them)")
 	outFlag := flags.String("out", assets.GeneratedItemRoot, "the generated item tree: convert writes it, plan/upload read it")
+	baseFlag := flags.String("base", "", "what the host's bucket folder holds now: key<TAB>md5 lines (export)")
+	tarFlag := flags.String("tar", "", "the tar file to write (export)")
 	_ = flags.Parse(args)
 	if cmd == "upload" {
 		if (*packsOnly && *only != "") || (*catFlag != "" && (*packsOnly || *only != "")) || (*missingOnly && (*packsOnly || *only != "" || *catFlag != "")) {
@@ -781,6 +784,10 @@ func main() {
 	case "verify":
 		if err := runVerify(context.Background(), objs); err != nil {
 			fail("verify: %v", err)
+		}
+	case "export":
+		if err := runExport(objs, *baseFlag, *tarFlag); err != nil {
+			fail("export: %v", err)
 		}
 	case "prune":
 		if err := runPrune(context.Background(), objs, *yes); err != nil {
