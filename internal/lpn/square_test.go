@@ -112,6 +112,7 @@ var squareTestMaps = map[uint64]string{
 	6: "2108176000", 3: "2202250100", 4: "2310272600", 5: "2201202900",
 	16: "2202253000", squareCityThemeID: "2401039000", 8: "2202254000", 10: "2208251100",
 	27: "2208162700", 17: "2210312600", 15: "2304052600", 18: "1511241826", 19: "1704051900", 20: "1704052000",
+	23: "1911132700", 24: "2007132600", 25: "2006182700", 26: "2011122603", 12: "1911112606", 13: "1904292600",
 }
 
 // todayMap is the map a Square enter names today: the Square's own, or its season's (squares.json seasons).
@@ -260,7 +261,7 @@ func TestSquareThemeList(t *testing.T) {
 	a.send(1, pbVar(nil, 1, 0))
 	id, body := a.read()
 	infos, result := themeList(t, body)
-	if id != 1 || result != 0 || len(infos) != 14 {
+	if id != 1 || result != 0 || len(infos) != 20 {
 		t.Fatalf("themelist msgid=%d result=%d entries=%d", id, result, len(infos))
 	}
 	want := []themeInfo{
@@ -278,6 +279,12 @@ func TestSquareThemeList(t *testing.T) {
 		{id: 18, index: 11, group: 18, count: 0, visible: 1, enabled: 1, name: "LINE Stadium", listName: "LINE Stadium"},
 		{id: 19, index: 12, group: 19, count: 0, visible: 1, enabled: 1, name: "Dance Hall Square", listName: "Dance Hall Square"},
 		{id: 20, index: 13, group: 20, count: 0, visible: 1, enabled: 1, name: "Secret Square", listName: "Secret Square"},
+		{id: 23, index: 14, group: 23, count: 0, visible: 1, enabled: 1, name: "Frozen 2 Square", listName: "Frozen 2 Square"},
+		{id: 24, index: 15, group: 24, count: 0, visible: 1, enabled: 1, name: "UNDER THE SEA Square", listName: "UNDER THE SEA Square"},
+		{id: 25, index: 16, group: 25, count: 0, visible: 1, enabled: 1, name: "Marvel Square", listName: "Marvel Square"},
+		{id: 26, index: 17, group: 26, count: 0, visible: 1, enabled: 1, name: "8th Anniversary Square", listName: "8th Anniversary Square"},
+		{id: 12, index: 18, group: 12, count: 0, visible: 1, enabled: 1, name: "Lucky 7 Play Party", listName: "Lucky 7 Play Party"},
+		{id: 13, index: 19, group: 13, count: 0, visible: 1, enabled: 1, name: "Pepper Square", listName: "Pepper Square"},
 	}
 	for i := range want {
 		if infos[i] != want[i] {

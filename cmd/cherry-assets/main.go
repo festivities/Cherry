@@ -161,7 +161,10 @@ var bulkSources = []bulkSource{
 			"squarethumb_dd.png", "squarethumb_HM.png", "square_thum_sanrio.png",
 			// LINE Stadium's trophy and the Beauty and the Beast picture (Dance Hall and Secret Square), 2026-11-28; both
 			// are in the robo and Quacky caches.
-			"square_thum_stadium.png", "theme_icon_19_beauty_01.png"}},
+			"square_thum_stadium.png", "theme_icon_19_beauty_01.png",
+			// qbe donation Squares (2026-12-06): Frozen 2, UNDER THE SEA, Marvel, Lucky 7, 8th Anniversary, Pepper.
+			"squarethumb_frozen2.png", "squarethumb_underthesea.png", "square_thum_marvel.png",
+			"square_thum_7th.png", "8th_square_icon.png", "square_thumb_pepper.png"}},
 }
 
 // object is one R2 object to upload. Bulk objects also feed their category's index.

@@ -43,7 +43,7 @@ func TestLandscapeCodeFormula(t *testing.T) {
 	}
 }
 
-// TestGardensLandscapeData: the shipped gardens.json lists 24 landscapes, 10 original and 14 generated,
+// TestGardensLandscapeData: the shipped gardens.json lists 29 landscapes, 17 original and 12 generated,
 // each once and named. GULS0004V and GULS0005B (no map) are not sold.
 func TestGardensLandscapeData(t *testing.T) {
 	var g Gardens
@@ -65,8 +65,8 @@ func TestGardensLandscapeData(t *testing.T) {
 	}
 	// 2026-11-16: Moonlit lawn and Under the sea got their original landscapes (robo GULS0001E, GULS00035); their
 	// generated ids GULS0255N and GULS0255I are retired, never reused (devices keep the old files).
-	if len(lands) != 24 || len(generated) != 12 {
-		t.Fatalf("%d landscapes, %d generated, want 24 and 12", len(lands), len(generated))
+	if len(lands) != 29 || len(generated) != 12 {
+		t.Fatalf("%d landscapes, %d generated, want 29 and 12", len(lands), len(generated))
 	}
 	slices.Sort(generated)
 	if generated[0] != 428499986 || generated[11] != 428499999 || slices.Contains(generated, 428499995) || slices.Contains(generated, 428499990) {
@@ -135,8 +135,8 @@ func TestLandscapeShopRows(t *testing.T) {
 		return rec
 	}
 	rows := landscapeRows(t, list("URCMD"))
-	if len(rows) != 23 {
-		t.Fatalf("landscape rows = %d, want the 23 unowned gardens.json landscapes", len(rows))
+	if len(rows) != 28 {
+		t.Fatalf("landscape rows = %d, want the 28 unowned gardens.json landscapes", len(rows))
 	}
 	for code, row := range rows {
 		if row["price"] != float64(30) || row["discountedPrice"] != float64(30) || row["paymentType"] != "CASH" {

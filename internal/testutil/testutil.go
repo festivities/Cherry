@@ -133,7 +133,7 @@ func ArchiveMounts(items ...string) map[string][]string {
 	return map[string][]string{
 		"static/":                       {lpFiles}, // the rest of the device tree (DailyBonus), as the old in-place reads did
 		"static/item/":                  items,
-		"static/garden/":                {filepath.Join(santiFiles, "garden"), filepath.Join(lpFiles, "garden")},
+		"static/garden/":                {filepath.Join(santiFiles, "garden"), filepath.Join(lpFiles, "garden"), filepath.Join(qbeCaches, "garden")},
 		"static/ui/":                    {filepath.Join(santiFiles, "UIResource"), filepath.Join(lpFiles, "UIResource")},
 		"static/animation/":             {filepath.Join(santiFiles, "animation"), filepath.Join(lpFiles, "animation")},
 		"static/tx/":                    {filepath.Join(santiFiles, "stringtable")},

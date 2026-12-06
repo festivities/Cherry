@@ -27,6 +27,13 @@ func TestSquareSpawnPx(t *testing.T) {
 		{"Disney Disco", 140, 71, 95, 4640, 2260},
 		{"Hatsune Miku Square", 140, 81, 77, 5760, 2420},
 		{"SANRIO CHARACTERS Square", 160, 117, 111, 6640, 1820},
+		// The AVATAR_START of the six qbe Squares (2026-12-06).
+		{"Frozen 2 Square", 140, 93, 65, 6720, 2420},
+		{"UNDER THE SEA Square", 140, 86, 82, 5760, 2220},
+		{"Marvel Square", 180, 135, 131, 7360, 1860},
+		{"8th Anniversary Square", 140, 98, 85, 6120, 1920},
+		{"Lucky 7 Play Party", 120, 75, 75, 4800, 1780},
+		{"Pepper Square", 160, 107, 102, 6600, 2200},
 	} {
 		sq := Square{Name: tc.name, MapSize: tc.size, Spawn: Tile{X: tc.x, Y: tc.y}}
 		if x, y := sq.spawnPx(); x != tc.px || y != tc.py {
@@ -56,14 +63,14 @@ func TestSquaresListedEntries(t *testing.T) {
 	}
 }
 
-// The embedded default lists the fourteen Squares in order, each on its own map. Treasure Island (theme 6) and LINE City
+// The embedded default lists the twenty Squares in order, each on its own map. Treasure Island (theme 6) and LINE City
 // (theme 1) keep their list positions (5 and 0).
 func TestSquaresDefaultList(t *testing.T) {
 	list := squaresFile.Get().listed()
-	if len(list) != 14 {
-		t.Fatalf("listed = %d, want 14", len(list))
+	if len(list) != 20 {
+		t.Fatalf("listed = %d, want 20", len(list))
 	}
-	for i, theme := range []uint64{squareCityThemeID, 3, 4, 5, 16, squareThemeID, 8, 10, 27, 17, 15, 18, 19, 20} {
+	for i, theme := range []uint64{squareCityThemeID, 3, 4, 5, 16, squareThemeID, 8, 10, 27, 17, 15, 18, 19, 20, 23, 24, 25, 26, 12, 13} {
 		if list[i].Theme != theme || list[i].Map != squareTestMaps[theme] {
 			t.Fatalf("entry %d = theme %d map %s", i, list[i].Theme, list[i].Map)
 		}
