@@ -35,7 +35,7 @@
       {"bg": "luckyspin_0/resource_1747_BG_IMG_en.png", "deco": "luckyspin_0/resource_1747_DECO_IMG_common.png"},
       {"bg": "luckyspin_0/resource_1769_BG_IMG_en.png", "deco": "luckyspin_0/resource_1769_DECO_IMG_common.png"},
       {"bg": "luckyspin_0/resource_428_BG_IMG_en.png", "deco": "luckyspin_0/resource_428_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_428_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_428_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_428_ITEM_LIST_TITLE_BG_IMG_common.png"},
-      {"bg": "luckyspin_0/resource_467_BG_IMG_zh.png", "deco": "luckyspin_0/resource_467_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_467_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_467_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1689_BG_IMG_en.png", "deco": "luckyspin_0/resource_1689_DECO_IMG_common.png"},
       {"bg": "luckyspin_0/resource_497_BG_IMG_zh.png", "deco": "luckyspin_0/resource_497_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_497_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_497_ITEM_LIST_TITLE_BG_IMG_common.png"}
     ],
     "tiers": [
@@ -67,7 +67,7 @@
       "title_bg": "luckyspin_0/resource_1647_ITEM_LIST_TITLE_BG_IMG_common.png"
     },
     "themes": [
-      {"bg": "luckyspin_0/resource_1689_BG_IMG_en.png", "deco": "luckyspin_0/resource_1689_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_467_BG_IMG_zh.png", "deco": "luckyspin_0/resource_467_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_467_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_467_ITEM_LIST_TITLE_BG_IMG_common.png"},
       {"bg": "luckyspin_0/resource_679_BG_IMG_en.png", "deco": "luckyspin_0/resource_679_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_679_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_679_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_679_ITEM_LIST_TITLE_BG_IMG_common.png"},
       {"bg": "luckyspin_0/resource_304_BG_IMG_zh.png", "deco": "luckyspin_0/resource_304_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_304_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_304_ITEM_LIST_TITLE_BG_IMG_common.png"},
       {"bg": "luckyspin_0/resource_338_BG_IMG_zh.png", "deco": "luckyspin_0/resource_338_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_338_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_338_ITEM_LIST_TITLE_BG_IMG_common.png"},

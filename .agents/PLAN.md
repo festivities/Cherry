@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-06 ~17:16 (Antigravity, main agent; handoff initiated — P6, P2, P3+P4, and P5 all built, pushed and CI green; nothing deployed yet; receiving agent focuses on reviewing all commits pushed in this session)
+Last revision: 2026-12-06 ~18:00 (Claude Code, main agent; handoff accepted, review of `c501815..5c38a00` done: one spin-theme defect fixed, the rest checked; nothing exported or deployed)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -54,6 +54,27 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 **Open items carried:**
 1. Device check of the 21 completed pets, new items, and post-deploy P2–P6 features (AVD Raspberry signs in aid 10 and ends the owner's iPhone session: ask first).
 2. From the 2026-12-05 handoff: optional Cloudflare Purge Everything on the CDN hostname (owner); watch CDN hit ratio, `static_reads`, 429s by Cloudflare addresses, evening CPU, B2 weekly backup (Monday 06:00); max players 1,500; rollback folder cleanup around 2026-12-13 (ask owner first); earlier backlog in HISTORY (2026-12-03 handoff).
+
+### HANDOFF ACCEPTED — 2026-12-06 ~18:00 host time (Claude Code, main agent; review done by the main agent, no subagents)
+
+- **State verified:** read every `.agents` file (HISTORY by its latest handoff pairs, REFERENCE by section). `main` = `origin/main` = `e1f8f4f`; the tree had only the 11 CRLF→LF-only files; `.opencode/line-play-artifacts` has 11 entries, ignored at `.gitignore:35`. CI green on every pushed commit (`47622989042` … `47632459831`). Production, AVD Raspberry and the export were not touched.
+- **Review of `c501815..5c38a00`:** one real defect, fixed. Everything else checked out.
+  - **Fixed (P6 spins):** the Lucky rotation held a Jackpot background (`resource_467`, title "JACKPOT Animal Club") and the Jackpot rotation a Lucky one (`resource_1689`, title "Lucky Spin"). The two entries now swap places in `data/spin.json`, so counts stay 24/9. Contact sheets of all 33 backgrounds confirm every title now matches its spin. The `_zh`/`_ko` file suffixes are only the cached language: those pictures carry English titles.
+  - **Fixed (nit):** a stale "cat hot spa" comment on `economy.CircleRoom`.
+  - **Checked, no change:**
+    - **Treasure World looks:** the three looked-up boards (`skin_1598508720`, `1555394303`, `1559276716`) match `treasureOriginalRing` tile by tile. `skin_1577958258` really differs, so excluding it was right. Looks 0 and 3 share a board and background and differ only in banners: cosmetic, owner-visible.
+    - **P2 (tw table):** the per-language list, the tx version (all languages refetch the list once; only tw downloads), the immutable `/arts_tx_tw_<v>/` route (also on `/img/read/` and the plain port), the read-only `mode=ro&immutable=1` opens (exercised on Linux by the CI synthetic test) and the merge rules (the printf check only ever falls back to English) are all sound.
+    - **P5 wire shapes, IDA per-job copy (deleted; pristine `.i64` unchanged):** none of the new messages has required fields (`IsInitialized` = `return 1`), so no frame-drop risk.
+      - `SapiSkinShopInfo`: 5, 11, 12, 13 int32; 16 bool; the rest strings.
+      - `SapiCircleInven`: 2, 6 int32; the rest strings.
+      - Buy request: 1, 2, 4 strings; 3 int32. Buy reply: 1, 2, 4 int32; 3 string.
+      - `sc_room_enter_res` f7 = `SkinInfo`.
+      - `sc_room_respawn_push`: f1 `npc_list`, f2 int64 revision, f3 map name, f4 `SkinInfo`. Its handler `LP_sc_room_respawn_push` (`0x24e9d0c`) stores f3 and f4's pictures, then posts msg 12699.
+      - All of these match what Cherry sends.
+    - **Spawns:** all 12 skin rooms and the 6 new Squares match their packs' grid size and `AVATAR_START` exactly (read from the `.mworld` header of each pack).
+    - **P5 transactions:** buy goes through `circleTxAid` (circle save + ledger, compensated on failure); `Clone` copies `OwnedSkins`; a re-join keeps the reset spawn, so no avatar is duplicated.
+- **Deploy readiness (reference check):** every file the new data names (spin themes, season looks, dye tubes, background 27, 6×44 voices, 20 frames, all Square/Garden/Circle packs, the 5 landscape items) is already in production's plan (`qbe-1.tar.plan.tsv`) except the 31 the next export must carry: 24 `static/cache/circleskin/…` pictures, 6 `animation/world_icon/` Square icons and `static/tx-tw/arts_strings.ast`. **Until that export is applied, this code refuses to start on production**: `verifyCircleData` fails on the embedded `circle.json` skin pictures, and `cmd/cherry` treats an operator-data error as fatal (`opdata` `LoadFrom` → `loadOperatorData` → `Fatalf`). Export and apply first, then deploy the binary.
+- **Still open for the deploy (owner's go needed):** the combined export, the binary, the `published_documents` check (`squares.json` v1 on production shadows the six new Squares and their packs) and a device check on AVD Raspberry (ask first). On the device, check the Circle respawn after a skin change (does the client re-send relay start and redraw the others?), the tw table in game language 14, the Square theme 12/13 "Invite Friend" quirk, and one `diary*` frame.
 
 ## Status (revised 2026-11-30)
 

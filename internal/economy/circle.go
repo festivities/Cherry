@@ -179,7 +179,7 @@ type CircleProduct struct {
 }
 
 // CircleRoom is the circle room's map: its folder id, its size in tiles per side and the spawn tile (the same
-// conversion as a Square's). The map is the original cat hot spa room (robo iOS cache; data/circle.json note).
+// conversion as a Square's). The default is the original Cozy Library room, the default skin (qbe iOS cache; data/circle.json note).
 type CircleRoom struct {
 	Map     string     `json:"map"`
 	MapSize uint64     `json:"map_size"`
