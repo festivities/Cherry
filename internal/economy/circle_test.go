@@ -143,9 +143,9 @@ func TestCircleDataFileValidation(t *testing.T) {
 		{"art with a folder below the picture folder", `"art": "UIResource/UIImage_hd/circle_logo_sd_dp.png"`, `"art": "UIResource/UIImage_hd/x/circle_logo_sd_dp.png"`, "art must be"},
 		{"art outside the picture folders", `"art": "UIResource/UIImage_hd/circle_logo_sd_dp.png"`, `"art": "circle_logo_sd_dp.png"`, "art must be"},
 		{"picture listed twice", `"art": "cache/circle_symbol_image/circle_logo_sb_2.png"`, `"art": "cache/circle_symbol_image/circle_logo_sb_1.png"`, "listed twice"},
-		{"room map not digits", `"map": "2012221744"`, `"map": "2012-221744"`, "room.map must"},
-		{"room map size 0", `"map_size": 60`, `"map_size": 0`, "room.map_size"},
-		{"room spawn outside the map", `"x": 40`, `"x": 60`, "room.spawn"},
+		{"room map not digits", `"map": "1804191437"`, `"map": "1804-191437"`, "room.map must"},
+		{"room map size 0", `"map_size": 40`, `"map_size": 0`, "room.map_size"},
+		{"room spawn outside the map", `"x": 31`, `"x": 40`, "room.spawn"},
 		{"unknown key", `"max_members": 30`, `"max_members": 30, "bogus": 1`, "bogus"},
 	} {
 		raw := noteValue.ReplaceAllString(base, `"note": " "`) // the blank-note case

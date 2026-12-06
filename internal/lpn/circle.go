@@ -88,6 +88,7 @@ const (
 const (
 	circleRcLogin        = 0
 	circleRcRoomEnter    = 1
+	circleRcRoomRespawn  = 2
 	circleRcRelayStart   = 3
 	circleRcRoomExit     = 4
 	circleRcAddUser      = 5
@@ -229,6 +230,22 @@ func (rs *circleRooms) clearReserves(aids []uint64) {
 	rs.sweepReservesLocked(rs.nowTime())
 	for _, aid := range aids {
 		delete(rs.reserves, aid)
+	}
+}
+
+// clearCircleReserves drops every disconnect reservation belonging to circleID (called when the room skin changes,
+// since saved coordinates from the previous room map may be out of bounds on the new map).
+func (rs *circleRooms) clearCircleReserves(circleID int64) {
+	if rs == nil {
+		return
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.sweepReservesLocked(rs.nowTime())
+	for aid, res := range rs.reserves {
+		if res.circleID == circleID {
+			delete(rs.reserves, aid)
+		}
 	}
 }
 
@@ -378,6 +395,16 @@ func (r *circleRoom) setRoles(members []store.CircleMember) {
 				p.role = m.Role
 			}
 		}
+	}
+}
+
+// resetPositions moves every player currently in the room to (spawnX, spawnY, 0), used before sc_room_respawn_push so
+// each client's follow-up cs_room_relaystart_req places everyone on the new skin's AVATAR_START tile.
+func (r *circleRoom) resetPositions(spawnX, spawnY uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.players {
+		p.x, p.y, p.d = spawnX, spawnY, 0
 	}
 }
 
@@ -569,6 +596,14 @@ func (s *circleSession) handleData(frame []byte) error {
 		return s.fire(frame, data)
 	case circleCsMasterChange:
 		return s.masterChange(frame, data)
+	case circleCsSkinInven:
+		return s.skinInven(frame)
+	case circleCsSkinChange:
+		return s.skinChange(frame, data)
+	case circleCsSkinShop:
+		return s.skinShop(frame)
+	case circleCsSkinBuy:
+		return s.skinBuy(frame, data)
 	case circleCsUpgradeShop:
 		return s.upgradeShop(frame)
 	case circleCsUpgradeBuy:
@@ -645,13 +680,16 @@ func (s *circleSession) enter(frame []byte, resume bool) error {
 	}
 	s.circleID, s.entered = id, true
 	online := s.rooms.presence(id)
-	mapData := economy.ActiveCircleData().Room
+	mapData, skinInfo, hasSkin := economy.CircleActiveRoom(id)
 	body := pbVar(nil, 1, circleEnterResult)
 	body = pbVar(body, 3, 1) // clientMapRevision
 	body = pbLen(body, 4, []byte(mapData.Map))
 	body = pbVar(body, 5, economy.CirclePlayerType(role))
 	for _, m := range members {
 		body = pbLen(body, 6, circleMemberInfo(m, online, true))
+	}
+	if hasSkin {
+		body = pbLen(body, 7, circleSkinInvenBytes(skinInfo))
 	}
 	s.logger.Printf("CIRCLE enter aid=%d circle=%d resume=%v members=%d map=%s", s.aid, id, resume, len(members), mapData.Map)
 	return s.reply(frame, circleRcRoomEnter, body)
@@ -697,7 +735,7 @@ func (s *circleSession) relayStart(frame []byte) error {
 	room := s.rooms.room(s.circleID)
 	p := &circlePlayer{aid: s.aid, conn: s.conn, b1: frame[1], avatar: circleAvatarInfo(s.aid), role: role}
 	copy(p.sid[:], frame[2:10])
-	mapData := economy.ActiveCircleData().Room
+	mapData, _, _ := economy.CircleActiveRoom(s.circleID)
 	spawnX, spawnY := tilePx(mapData.MapSize, Tile{X: mapData.Spawn.X, Y: mapData.Spawn.Y})
 	if s.resumePos != nil && (s.resumePos[0] != 0 || s.resumePos[1] != 0) {
 		spawnX, spawnY, p.d = s.resumePos[0], s.resumePos[1], s.resumePos[2]
@@ -964,6 +1002,138 @@ func (s *circleSession) fire(frame, data []byte) error {
 	return nil
 }
 
+// skinShop answers cs_circle_skin_shop_list_req (msgid 26) with sc_circle_skin_shop_list_res (38).
+func (s *circleSession) skinShop(frame []byte) error {
+	rows, err := economy.CircleSkinShopList(s.aidText())
+	if err != nil {
+		return s.reply(frame, circleRcSkinShop, pbVar(nil, 1, circleRefused))
+	}
+	body := pbVar(nil, 1, 0)
+	for _, row := range rows {
+		body = pbLen(body, 2, circleSkinShopBytes(row))
+	}
+	return s.reply(frame, circleRcSkinShop, body)
+}
+
+// skinBuy answers cs_circle_skin_buy_req (msgid 27: ItemCode, CoinUnit, Price, Cpid) with sc_circle_skin_buy_res (39):
+// Result, Balance, BalanceUnit ("GEM") and GainPoint. Any circle member may buy; a foreign Cpid or non-GEM unit is
+// refused. When GainPoint > 0, the circle's updated point state is broadcast to everyone currently in the room.
+func (s *circleSession) skinBuy(frame, data []byte) error {
+	code, _, _ := pbBytesField(data, 1)
+	unit, _, _ := pbBytesField(data, 2)
+	price, _ := protobufUintField(data, 3)
+	cpID, found, _ := pbBytesField(data, 4)
+	if found && len(cpID) > 0 && string(cpID) != economy.CircleCpID {
+		s.logger.Printf("CIRCLE skin buy foreign cpId refused")
+	}
+	now := economy.NowFunc()
+	res, err := economy.BuyCircleSkin(s.aidText(), string(code), string(unit), string(cpID), int64(price), now)
+	if err != nil {
+		s.logger.Printf("CIRCLE skin buy aid=%d code=%s refused: %v", s.aid, code, err)
+		rc := uint64(circleRefused)
+		if c := economy.CircleErrorCode(err); c == economy.CircleSkinErrAlreadyOwned || c == economy.CircleSkinErrUpdated {
+			rc = uint64(c)
+		}
+		return s.reply(frame, circleRcSkinBuy, pbVar(nil, 1, rc))
+	}
+	s.logger.Printf("CIRCLE skin buy aid=%d circle=%d code=%s gems balance=%d gainPoint=%d", s.aid, res.CircleID, code, res.Balance, res.GainPoint)
+	queueMoneySync(s.aid)
+	body := pbVar(nil, 1, 0)
+	body = pbVar(body, 2, uint64(res.Balance))
+	body = pbLen(body, 3, []byte("GEM"))
+	body = pbVar(body, 4, uint64(res.GainPoint))
+	if err := s.reply(frame, circleRcSkinBuy, body); err != nil {
+		return err
+	}
+	if res.GainPoint > 0 {
+		if room := s.rooms.find(res.CircleID); room != nil {
+			for _, p := range room.members(nil) {
+				info := economy.CirclePointInfoOf(strconv.FormatUint(p.aid, 10), now)
+				p.send(s.logger, circleRcPointRefresh, pbLen(nil, 1, circlePointInfoBytes(info)))
+			}
+		}
+	}
+	return nil
+}
+
+// skinInven answers cs_circle_skin_inven_list_req (msgid 24) with sc_circle_skin_inven_list_res (36).
+func (s *circleSession) skinInven(frame []byte) error {
+	rows, err := economy.CircleSkinInvenList(s.aidText())
+	if err != nil {
+		return s.reply(frame, circleRcSkinInven, pbVar(nil, 1, circleRefused))
+	}
+	body := pbVar(nil, 1, 0)
+	for _, row := range rows {
+		body = pbLen(body, 2, circleSkinInvenBytes(row))
+	}
+	return s.reply(frame, circleRcSkinInven, body)
+}
+
+// skinChange answers cs_circle_skin_change_req (msgid 25: ItemCode) with sc_circle_skin_change_res (37) and broadcasts
+// sc_room_respawn_push (msgid 2: MapFileName, SkinInfo) to every player in the circle room so they reload into the new
+// skin at its AVATAR_START spawn. Leader only.
+func (s *circleSession) skinChange(frame, data []byte) error {
+	code, _, _ := pbBytesField(data, 1)
+	id, mapData, skin, err := economy.ApplyCircleSkin(s.aidText(), string(code), economy.NowFunc())
+	if err != nil {
+		s.logger.Printf("CIRCLE skin change aid=%d code=%s refused: %v", s.aid, code, err)
+		return s.reply(frame, circleRcSkinChange, pbVar(nil, 1, circleRefused))
+	}
+	s.logger.Printf("CIRCLE skin change aid=%d circle=%d code=%s map=%s", s.aid, id, code, mapData.Map)
+	if err := s.reply(frame, circleRcSkinChange, pbVar(nil, 1, 0)); err != nil {
+		return err
+	}
+	s.rooms.clearCircleReserves(id)
+	if room := s.rooms.find(id); room != nil {
+		spawnX, spawnY := tilePx(mapData.MapSize, Tile{X: mapData.Spawn.X, Y: mapData.Spawn.Y})
+		room.resetPositions(spawnX, spawnY)
+		push := pbVar(nil, 2, 1) // clientMapRevision
+		push = pbLen(push, 3, []byte(mapData.Map))
+		push = pbLen(push, 4, circleSkinInvenBytes(skin))
+		room.broadcast(s.logger, nil, circleRcRoomRespawn, push)
+	}
+	return nil
+}
+
+// circleSkinShopBytes encodes SapiSkinShopInfo (IDA 0x17b684c / 0x25c7dc0):
+// 1 ItemCode, 2-4 ItemName(Ko/Ja/En), 5 ItemSizeType (1=S, 2=M, 3=L), 6 ItemImagePath, 7 ItemDpImagePath,
+// 8 CpId (never empty), 9 SellingIconType, 10 CoinUnit ("GEM"), 11 ItemPrice, 12 DiscntPrice (= ItemPrice),
+// 13 LimitType (0=permanent), 14-15 SellingStart/End, 16 Exist (owned bool), 17-18 DiscountStart/End.
+func circleSkinShopBytes(row economy.CircleSkinShopRow) []byte {
+	b := pbLen(nil, 1, []byte(row.Code))
+	b = pbLen(b, 2, []byte(row.Name))
+	b = pbLen(b, 3, []byte(row.Name))
+	b = pbLen(b, 4, []byte(row.Name))
+	b = pbVar(b, 5, uint64(row.SizeType))
+	b = pbLen(b, 6, []byte(row.Image))
+	b = pbLen(b, 7, []byte(row.Preview))
+	b = pbLen(b, 8, []byte(economy.CircleCpID))
+	b = pbLen(b, 10, []byte("GEM"))
+	b = pbVar(b, 11, uint64(row.PriceGems))
+	b = pbVar(b, 12, uint64(row.PriceGems))
+	b = pbVar(b, 13, 0)
+	b = pbLen(b, 14, []byte("0"))
+	b = pbLen(b, 15, []byte("0"))
+	b = pbVar(b, 16, boolUint(row.Owned))
+	b = pbLen(b, 17, []byte("0"))
+	return pbLen(b, 18, []byte("0"))
+}
+
+// circleSkinInvenBytes encodes SapiCircleInven (IDA 0x17b58cc / 0x25c804c):
+// 1 ItemCode, 2 ItemStatus (1=in use, 0=owned), 3-5 ItemName(Ko/Ja/En), 6 ItemSizeType, 7 ItemImagePath,
+// 8 ItemDpImagePath, 9 PurchaseDate (Unix ms string).
+func circleSkinInvenBytes(row economy.CircleSkinInvenRow) []byte {
+	b := pbLen(nil, 1, []byte(row.Code))
+	b = pbVar(b, 2, boolUint(row.InUse))
+	b = pbLen(b, 3, []byte(row.Name))
+	b = pbLen(b, 4, []byte(row.Name))
+	b = pbLen(b, 5, []byte(row.Name))
+	b = pbVar(b, 6, uint64(row.SizeType))
+	b = pbLen(b, 7, []byte(row.Image))
+	b = pbLen(b, 8, []byte(row.Preview))
+	return pbLen(b, 9, []byte(strconv.FormatInt(row.PurchasedAt, 10)))
+}
+
 // upgradeShop answers cs_circle_upgrade_shop_info_req (msgid 28) with sc_circle_upgrade_shop_info_res (40): Result and
 // the next cap step as one SapiUpgradeShopInfo (the client reads a single message, not a list). A player in no circle is
 // refused.
@@ -1185,23 +1355,11 @@ func init() {
 	economy.CircleRoomHook = func(ev economy.CircleRoomEvent) { pushCircleEvent(defaultCircleRooms, log.Default(), ev) }
 }
 
-// stub answers the requests whose features are not built yet (skins, achievements, buffs, pet rides, the button
+// stub answers the requests whose features are not built yet (achievements, buffs, pet rides, the button
 // update) with the empty or refused shape of their reply, so no screen waits forever. Requests with no reply in the
-// client's table are dropped. Nothing here spends money: every purchase is refused, and a real-money id (Cpid) is
-// refused with no other check.
+// client's table are dropped.
 func (s *circleSession) stub(frame []byte, msgid uint16, data []byte) error {
 	switch msgid {
-	case circleCsSkinInven: // empty inventory
-		return s.reply(frame, circleRcSkinInven, pbVar(nil, 1, 0))
-	case circleCsSkinShop: // empty shop (no skins are made)
-		return s.reply(frame, circleRcSkinShop, pbVar(nil, 1, 0))
-	case circleCsSkinChange:
-		return s.reply(frame, circleRcSkinChange, pbVar(nil, 1, circleRefused))
-	case circleCsSkinBuy: // no skins are made, so every purchase is refused (a Cpid is refused with no other check)
-		if _, found, _ := pbBytesField(data, 4); found {
-			s.logger.Printf("CIRCLE msgid=%d real-money id refused", msgid)
-		}
-		return s.reply(frame, circleRcSkinBuy, pbVar(nil, 1, circleRefused))
 	case circleCsAchievements: // no achievements
 		// Result 590081 with no list: NaCircleChatMgr::SetCircleAchievementInfo 0x2519604 treats 590081/589831 as done; any
 		// other result (0, with or without an empty item) takes the branch that reads its empty item vector at

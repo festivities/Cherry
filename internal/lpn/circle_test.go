@@ -29,7 +29,13 @@ var (
 	cirChatInfo   = lpMsg{1: {wire: 0, req: true}, 2: {wire: 2}, 3: {wire: 0, req: true}, 4: {wire: 0}, 5: {wire: 2, req: true}, 6: {wire: 0}}
 	cirResult     = lpMsg{1: {wire: 0, req: true}}
 	cirLogin      = lpMsg{1: {wire: 0, req: true}, 2: {wire: 0}}
-	cirEnter      = lpMsg{1: {wire: 0, req: true}, 3: {wire: 0}, 4: {wire: 2}, 5: {wire: 0}, 6: {wire: 2, rep: true, msg: cirMemberInfo}}
+	cirSkinInven  = lpMsg{1: {wire: 2, req: true}, 2: {wire: 0}, 3: {wire: 2}, 4: {wire: 2}, 5: {wire: 2}, 6: {wire: 0}, 7: {wire: 2}, 8: {wire: 2}, 9: {wire: 2}}
+	cirSkinShop   = lpMsg{1: {wire: 2, req: true}, 2: {wire: 2}, 3: {wire: 2}, 4: {wire: 2}, 5: {wire: 0}, 6: {wire: 2}, 7: {wire: 2}, 8: {wire: 2}, 9: {wire: 0}, 10: {wire: 2}, 11: {wire: 0}, 12: {wire: 0}, 13: {wire: 0}, 14: {wire: 2}, 15: {wire: 2}, 16: {wire: 0}, 17: {wire: 2}, 18: {wire: 2}}
+	cirEnter      = lpMsg{1: {wire: 0, req: true}, 3: {wire: 0}, 4: {wire: 2}, 5: {wire: 0}, 6: {wire: 2, rep: true, msg: cirMemberInfo}, 7: {wire: 2, msg: cirSkinInven}}
+	cirRespawn    = lpMsg{2: {wire: 0, req: true}, 3: {wire: 2, req: true}, 4: {wire: 2, msg: cirSkinInven}}
+	cirSkinInvRes = lpMsg{1: {wire: 0, req: true}, 2: {wire: 2, rep: true, msg: cirSkinInven}}
+	cirSkinShpRes = lpMsg{1: {wire: 0, req: true}, 2: {wire: 2, rep: true, msg: cirSkinShop}}
+	cirSkinBuyRes = lpMsg{1: {wire: 0, req: true}, 2: {wire: 0}, 3: {wire: 2}, 4: {wire: 0}}
 	cirButton     = lpMsg{3: {wire: 2, req: true}, 6: {wire: 2, req: true}, 7: {wire: 2, req: true}}
 	cirRelay      = lpMsg{1: {wire: 0, req: true}, 2: {wire: 2, rep: true, msg: cirPlayer}, 6: {wire: 2, rep: true, msg: cirButton}, 7: {wire: 2, msg: cirPoint}}
 	cirAdd        = lpMsg{1: {wire: 2, req: true, msg: cirPlayer}}
@@ -61,12 +67,12 @@ var (
 
 // cirShapes maps each inbound msgid this file reads to its strict shape. The exit reply is empty and is checked by its test.
 var cirShapes = map[uint16]lpMsg{
-	circleRcLogin: cirLogin, circleRcRoomEnter: cirEnter, circleRcRelayStart: cirRelay, circleRcAddUser: cirAdd,
+	circleRcLogin: cirLogin, circleRcRoomEnter: cirEnter, circleRcRoomRespawn: cirRespawn, circleRcRelayStart: cirRelay, circleRcAddUser: cirAdd,
 	circleRcDelUser: cirDel, circleRcPlayerMove: cirMoveAll, circleRcPlayerAction: cirActionAll, circleRcChat: cirChat,
 	circleRcOldChat: cirOldChat, circleRcNoticeClose: cirResult, circleRcMemberList: cirMemberList,
 	circleRcAuthority: cirChanged, circleRcMasterChange: cirChanged, circleRcFire: cirFire,
-	circleRcMemberDelete: cirMemDelete, circleRcMemberChange: cirMemChange, circleRcSkinInven: cirResult,
-	circleRcSkinChange: cirResult, circleRcSkinShop: cirResult, circleRcSkinBuy: cirResult, circleRcUpgradeShop: cirUpgShop,
+	circleRcMemberDelete: cirMemDelete, circleRcMemberChange: cirMemChange, circleRcSkinInven: cirSkinInvRes,
+	circleRcSkinChange: cirResult, circleRcSkinShop: cirSkinShpRes, circleRcSkinBuy: cirSkinBuyRes, circleRcUpgradeShop: cirUpgShop,
 	circleRcUpgradeBuy: cirUpgBuy, circleRcAchievements: cirResult, circleRcBuffCopy: cirBuff, circleRcPointReward: cirPointRwd,
 	circleRcQuestList: cirQuestList, circleRcQuestReward: cirResult, circleRcPetRide: cirResult,
 	circleRcMemberAdd: cirMemAdd, circleRcPointRefresh: cirRefresh,
@@ -196,7 +202,7 @@ func (c *cirClient) enter() []byte {
 // The point refresh (msgid 48) that follows must carry the same PointInfo, and is read here.
 func (c *cirClient) relay() []byte {
 	c.t.Helper()
-	c.send(circleCsRelayStart, pbLen(nil, 1, []byte("2012221744")))
+	c.send(circleCsRelayStart, pbLen(nil, 1, []byte("1804191437")))
 	body := c.expectID(circleRcRelayStart)
 	refresh := c.expectID(circleRcPointRefresh)
 	if !bytes.Equal(cirBytes(refresh, 1), cirBytes(body, 7)) {
@@ -370,8 +376,11 @@ func TestCircleLoginAndEnterRules(t *testing.T) {
 	leader := newCirClient(t, rooms, chats, 1101, 4)
 	leader.login()
 	body := leader.enter()
-	if cirVar(body, 1) != circleEnterResult || string(cirBytes(body, 4)) != "2012221744" || cirVar(body, 5) != 2 {
-		t.Fatalf("enter = %x, want result 196609, map 2012221744, PlayerType 2", body)
+	if cirVar(body, 1) != circleEnterResult || string(cirBytes(body, 4)) != "1804191437" || cirVar(body, 5) != 2 {
+		t.Fatalf("enter = %x, want result 196609, map 1804191437, PlayerType 2", body)
+	}
+	if skin := cirBytes(body, 7); string(cirBytes(skin, 1)) != "circle_skin_default" || cirVar(skin, 2) != 1 {
+		t.Fatalf("enter skin = %x, want circle_skin_default in use", skin)
 	}
 	members := cirMembers(cirList(body, 6))
 	if len(members) != 4 || members[0].aid != 1101 || members[0].role != 2 || members[1].role != 1 || members[2].role != 0 {
@@ -382,7 +391,7 @@ func TestCircleLoginAndEnterRules(t *testing.T) {
 		t.Fatalf("roster of one = %d entries", len(list))
 	}
 	p := cirPlayerInfo(list[0])
-	spawnX, spawnY := tilePx(60, Tile{X: 40, Y: 42}) // data/circle.json room: the original map's size and AVATAR_START
+	spawnX, spawnY := tilePx(40, Tile{X: 31, Y: 23}) // data/circle.json room: Cozy Library (1804191437) AVATAR_START
 	if p.aid != 1101 || p.role != 2 || p.x != spawnX || p.y != spawnY || p.name != "Leader" {
 		t.Fatalf("self in roster = %+v, want the spawn %d,%d", p, spawnX, spawnY)
 	}
@@ -398,7 +407,7 @@ func TestCircleRelayBeforeEnterIgnored(t *testing.T) {
 	rooms, chats := cirRegistry()
 	c := newCirClient(t, rooms, chats, 1101, 5)
 	c.login()
-	c.send(circleCsRelayStart, pbLen(nil, 1, []byte("2012221744")))
+	c.send(circleCsRelayStart, pbLen(nil, 1, []byte("1804191437")))
 	c.none()
 }
 
@@ -668,10 +677,6 @@ func TestCircleStubsAreSafe(t *testing.T) {
 	rooms, chats := cirRegistry()
 	a := newCirClient(t, rooms, chats, 1101, 40)
 	a.login()
-	a.send(circleCsSkinInven, nil)
-	a.expect(circleRcSkinInven, pbVar(nil, 1, 0))
-	a.send(circleCsSkinShop, nil)
-	a.expect(circleRcSkinShop, pbVar(nil, 1, 0))
 	a.send(circleCsSkinChange, pbLen(nil, 1, []byte("CSX")))
 	a.expect(circleRcSkinChange, pbVar(nil, 1, circleRefused))
 	a.send(circleCsSkinBuy, pbLen(pbLen(pbLen(nil, 1, []byte("CSX")), 2, []byte("GEM")), 4, []byte("cp-real")))
@@ -748,7 +753,7 @@ func TestCircleShapeCheckerRejectsDrift(t *testing.T) {
 	if err := lpCheck(pbVar(pbVar(nil, 1, circleEnterResult), 3, 1), cirEnter, "enter"); err != nil {
 		t.Fatalf("a refusal-shaped enter with only the result is refused: %v", err)
 	}
-	extra := pbVar(pbLen(pbVar(pbVar(nil, 1, circleEnterResult), 3, 1), 4, []byte("2012221744")), 9, 1)
+	extra := pbVar(pbLen(pbVar(pbVar(nil, 1, circleEnterResult), 3, 1), 4, []byte("1804191437")), 9, 1)
 	if err := lpCheck(extra, cirEnter, "enter"); err == nil {
 		t.Fatal("unknown field 9 was accepted")
 	}

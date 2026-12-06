@@ -45,7 +45,7 @@ func (s origSource) dest() string {
 // cacheTrees are the cache folders whose originals Cherry serves: the dye tubes (economy/dye.go), the circle symbol and
 // background pictures (economy/circle.go), the fishing and lucky spin art (the next features). Every archive root that
 // holds one lists it.
-var cacheTrees = []string{"dye", "circle_symbol_image", "fishing", "luckyspin"}
+var cacheTrees = []string{"dye", "circle_symbol_image", "circleskin", "fishing", "luckyspin"}
 
 // cacheSources lists cacheTrees from every archive root, in the root order: a root without the folder adds nothing, and
 // origObjects keeps the first root's file for each key (the later roots fill gaps, as for the items).

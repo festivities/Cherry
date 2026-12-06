@@ -106,6 +106,7 @@ type CircleData struct {
 	opdata.Provenance
 	Product     CircleProduct   `json:"product"`
 	Room        CircleRoom      `json:"room"`
+	Skins       []CircleSkin    `json:"skins,omitempty"`
 	Logos       []CircleArt     `json:"logos"`
 	Backgrounds []CircleArt     `json:"backgrounds"`
 	Points      CirclePoints    `json:"points"`
@@ -185,6 +186,23 @@ type CircleRoom struct {
 	Spawn   CircleTile `json:"spawn"`
 }
 
+// CircleSkin is one Circle room skin sold in the Circle Skin Shop (or marked Default as the free starter room).
+// Map, MapSize and Spawn are the pack's own grid and AVATAR_START; SizeType is 1 (S, 40x40), 2 (M, 60x60) or 3 (L);
+// Thumb and Preview are original PNG paths under cache/circleskin/circle_item_image_0/.
+type CircleSkin struct {
+	Code      string     `json:"code"`
+	Name      string     `json:"name"`
+	Map       string     `json:"map"`
+	MapSize   uint64     `json:"map_size"`
+	Spawn     CircleTile `json:"spawn"`
+	SizeType  int64      `json:"size_type"`
+	Thumb     string     `json:"thumb"`
+	Preview   string     `json:"preview"`
+	PriceGems int64      `json:"price_gems"`
+	GainPoint int64      `json:"gain_point"`
+	Default   bool       `json:"default,omitempty"`
+}
+
 // CircleTile is a map tile.
 type CircleTile struct {
 	X uint64 `json:"x"`
@@ -199,19 +217,36 @@ type CircleArt struct {
 
 var circleFile = opdata.New("circle.json", data.CircleJSON, checkCircleData, verifyCircleData)
 
-// ReferencedCirclePacks returns the "<dir>/<stem>.mworldpack" pack referenced by the active circle.json room map.
-func ReferencedCirclePacks() []string {
-	m := circleFile.Get().Room.Map
+// circlePackName maps a CircleRoom/CircleSkin Map field to its "<dir>/<stem>.mworldpack" name.
+func circlePackName(m string) string {
 	if m == "" {
-		return nil
+		return ""
 	}
 	if rest, ok := strings.CutPrefix(m, "../world/"); ok {
-		return []string{"world/" + rest + ".mworldpack"}
+		return "world/" + rest + ".mworldpack"
 	}
 	if rest, ok := strings.CutPrefix(m, "../garden/"); ok {
-		return []string{"garden/" + rest + ".mworldpack"}
+		return "garden/" + rest + ".mworldpack"
 	}
-	return []string{"circle/" + m + ".mworldpack"}
+	return "circle/" + m + ".mworldpack"
+}
+
+// ReferencedCirclePacks returns all "<dir>/<stem>.mworldpack" packs referenced by the active circle.json room and skins.
+func ReferencedCirclePacks() []string {
+	d := circleFile.Get()
+	var out []string
+	seen := map[string]bool{}
+	add := func(m string) {
+		if p := circlePackName(m); p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	add(d.Room.Map)
+	for _, s := range d.Skins {
+		add(s.Map)
+	}
+	return out
 }
 
 // circleArtFS is the original picture tree (the device files/ tree) read from the store. The pictures are originals: the
@@ -301,6 +336,9 @@ func checkCircleData(c *CircleData) error {
 			names[path.Base(a.Art)] = true
 		}
 	}
+	if err := checkCircleSkins(c, names); err != nil {
+		return err
+	}
 	return checkCircleRules(c)
 }
 
@@ -377,6 +415,13 @@ func verifyCircleData(c *CircleData) error {
 	for _, a := range append(append([]CircleArt(nil), c.Logos...), c.Backgrounds...) {
 		if _, err := fs.Stat(circleArtFS, a.Art); err != nil {
 			return fmt.Errorf("art %s is not in the archive", a.Art)
+		}
+	}
+	for _, s := range c.Skins {
+		for _, p := range []string{s.Thumb, s.Preview} {
+			if _, err := fs.Stat(circleArtFS, p); err != nil {
+				return fmt.Errorf("skin %s art %s is not in the archive", s.Code, p)
+			}
 		}
 	}
 	return nil

@@ -1037,6 +1037,14 @@ func circleArtNamed(name string) (string, bool) {
 			}
 		}
 	}
+	for _, s := range d.Skins {
+		if path.Base(s.Thumb) == name {
+			return s.Thumb, true
+		}
+		if path.Base(s.Preview) == name {
+			return s.Preview, true
+		}
+	}
 	return "", false
 }
 

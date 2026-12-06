@@ -62,23 +62,32 @@ type CircleMemberSeason struct {
 	Missions int64            `json:"missions,omitempty"`  // missions claimed, in order
 }
 
+// CircleOwnedSkin is a room skin owned by a circle (economy/circle_skin.go). PurchasedAt is Unix ms (used for
+// SapiCircleInven PurchaseDate and the client's 24-hour "NEW" badge).
+type CircleOwnedSkin struct {
+	Code        string `json:"code"`
+	PurchasedAt int64  `json:"purchasedAt"`
+}
+
 // Circle is one club. ID is in Cherry's circle block and is never reused. Name and Code are fixed at creation.
 type Circle struct {
-	ID         int64          `json:"id"`
-	Code       string         `json:"code"`
-	Name       string         `json:"name"`
-	Intro      string         `json:"intro"`
-	JoinType   string         `json:"joinType"` // "OPEN" or "INVITE"
-	LogoID     int64          `json:"logoId"`
-	LogoBgID   int64          `json:"logoBgId"`
-	Interests  []int64        `json:"interests,omitempty"`
-	Created    int64          `json:"created"`  // ms
-	Modified   int64          `json:"modified"` // ms
-	Members    []CircleMember `json:"members"`
-	Applies    []CircleApply  `json:"applies,omitempty"`
-	Invites    []CircleInvite `json:"invites,omitempty"`
-	MaxMembers int            `json:"maxMembers,omitempty"` // member cap after upgrades (0: the data's base cap)
-	Seasons    []CircleSeason `json:"seasons,omitempty"`
+	ID         int64             `json:"id"`
+	Code       string            `json:"code"`
+	Name       string            `json:"name"`
+	Intro      string            `json:"intro"`
+	JoinType   string            `json:"joinType"` // "OPEN" or "INVITE"
+	LogoID     int64             `json:"logoId"`
+	LogoBgID   int64             `json:"logoBgId"`
+	Interests  []int64           `json:"interests,omitempty"`
+	Created    int64             `json:"created"`  // ms
+	Modified   int64             `json:"modified"` // ms
+	Members    []CircleMember    `json:"members"`
+	Applies    []CircleApply     `json:"applies,omitempty"`
+	Invites    []CircleInvite    `json:"invites,omitempty"`
+	MaxMembers int               `json:"maxMembers,omitempty"` // member cap after upgrades (0: the data's base cap)
+	Seasons    []CircleSeason    `json:"seasons,omitempty"`
+	ActiveSkin string            `json:"activeSkin,omitempty"` // active room skin code ("" = default skin)
+	OwnedSkins []CircleOwnedSkin `json:"ownedSkins,omitempty"` // purchased room skins (default is implicitly owned)
 }
 
 // CircleBook is the whole circle state. Leaves holds, per aid, when that avatar last left a circle (the 24 h
@@ -173,6 +182,7 @@ func (b CircleBook) Clone() CircleBook {
 		c.Applies = slices.Clone(c.Applies)
 		c.Invites = slices.Clone(c.Invites)
 		c.Seasons = cloneCircleSeasons(c.Seasons)
+		c.OwnedSkins = slices.Clone(c.OwnedSkins)
 		out.Circles[i] = c
 	}
 	if b.Leaves != nil {
