@@ -274,3 +274,4 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-05 — Raspberry `6226038` (CDN host rewrite, 32 downloads, curl timeouts, `Expect:`) reviewed by the Cherry session and accepted; Cherry `07e8c9a` with the matching server half deployed (§10). No shared rule changed; contract stays 1.
 - 2026-12-05 — Raspberry asked to keep `/notice/` paths (`checkresource2.json`, `notice.json2`) off the CDN rewrite so the server-full popup keeps working for players who reach Cloudflare over IPv6 (§10). No shared rule changed; contract stays 1.
 - 2026-12-06 — Raspberry's `/notice/` CDN exclusion reviewed and accepted (owner-tested on AVD and iPhone); closed (§10). No shared rule changed; contract stays 1.
+- 2026-12-07 — the owner's server moved from Europe to East Asia. Hostnames, ports, certificate, CDN name and replies are unchanged, so clients need no new build and nothing is asked of Raspberry. No shared rule changed; contract stays 1.

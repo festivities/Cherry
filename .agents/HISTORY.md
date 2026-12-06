@@ -5560,3 +5560,84 @@ Context loaded at the start of the session (~13:57): Cherry `.agents/AGENTS.md`,
     - Active players (7 days, game country): ID 30 %, TH 20 %, CN 11 %, KR 5 %, TW 4 %, US 2.6 %, unset 20 %.
     - No device timing has been run (AVD Raspberry signs in aid 10: ask first).
 - **Still open for the deploy (owner's go needed):** the combined export, the binary, the `published_documents` check (`squares.json` v1 on production shadows the six new Squares and their packs) and a device check on AVD Raspberry (ask first). On the device, check the Circle respawn after a skin change (does the client re-send relay start and redraw the others?), the tw table in game language 14, the Square theme 12/13 "Invite Friend" quirk, and one `diary*` frame.
+
+## From PLAN.md — handoff pair 2026-12-06 ~21:50 → 2026-12-07 ~00:40 (accepted; moved verbatim 2026-12-07; P2–P6 live as `7739142`, the first-launch "Network Error" report, the VPS move under consideration)
+
+### HANDOFF INITIATED — 2026-12-06 ~21:50 host time (Claude Code, main agent → next session without context)
+
+**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production), CONTRACT.md §10 (newest entries) and Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only). Then verify `git log -1` (this docs commit), `git status` and that `main` = `origin/main`, and append **HANDOFF ACCEPTED**.
+- No subagent, background job, IDA lease or device task is active. Every per-job `.i64` copy is deleted; the pristine `%TEMP%\opencode\cherry\libgame.so.i64` is unchanged (896,663,562 B).
+- The owner allowed subagent delegation from 2026-12-06 evening. The global rules apply: reviews and production work stay with the main agent.
+- The previous pair (the P2–P6 review, the player reports, the undone optimizations) is in HISTORY: "From PLAN.md — handoff pair 2026-12-06 ~17:16 → 2026-12-06 ~18:00".
+
+**State.**
+- **Production (VPS in Germany; main-agent-only; private values in `/home/cherry/AGENTS.md` and `%LOCALAPPDATA%\Cherry\deploy\vps.md`):** runs **`7739142`** since 2026-12-06 21:41 (`cherry.prev` = `07e8c9a`; `cherry-deploy --rollback` needs nothing else). Schema v14, public sign-ups open.
+  - **Code:** identical to `0a1d4b4`, i.e. P2–P6 plus the review's spin theme fix:
+    - P2: the Traditional Chinese table merged in memory for `tw` clients;
+    - P3: 6 new Squares;
+    - P4: 5 new Garden looks;
+    - P5: Circle Skin Shop with Cozy Library as the default room;
+    - P6: Voice Book for all 7 butlers, 20 frames, background 27, 35 dyes, weekly spin themes, Treasure World looks.
+  - **Deploy steps (owner's go, 2026-12-06 ~21:10):**
+    - manual B2 backup `weekly/cherry-20261206-132103Z.db.zst`;
+    - asset export applied first: 115 new files (6 Square icons, 108 `static/cache/circleskin`, `static/tx-tw/arts_strings.ast`) plus `animation.json`;
+    - `squares.json` **v2** published through the loopback admin (the owner's v1 with the 11-29 winter windows, plus the six new Squares);
+    - then the binary.
+  - **Checks:**
+    - restart banner to 750 sessions (0 failed), listening after ~30 s;
+    - at start: `squares.json loaded from database v2`, `tw arts_strings.ast merged (6575 rows: 5978 tw, 597 en fallback)`, no document rejected;
+    - the whole bucket passes `md5sum -c` (547,400 files, no extra);
+    - first minutes: 0 5xx/429/panics/frame limits, `checkSession` all 200;
+    - over HTTPS: `update_tw.ini` names the merged table (MD5 `679AA0D1…`, 458,752 B) while `update_en.ini` keeps the original `1492F278…`; skin pictures and Square icons are served; players entered UNDER THE SEA and Marvel Square.
+  - **Rollback folders** (delete both around **2026-12-13**, ask the owner first): `/var/lib/cherry/backup-pre-p2p6-20261206/` (`rollback.sh`: removes the 115 added files, restores `animation.json`) and `backup-pre-qbe1-20261206/`.
+- **Repo:**
+  - `main` pushed; CI green through `7739142`. Today's code commits:
+    - `0a1d4b4` (spin fix);
+    - `ffd9054` (optimizations), reverted by `7739142` on the owner's word ("I don't know what I want yet");
+    - `3c68113` / `7739142` (docs).
+  - **Working tree:** only the 11 pre-existing CRLF→LF files under `internal/{admin,economy,lpn,store,thumbs}`. Stage named paths only.
+- **Local dataset:** the next `cherry-assets export -base` is `%TEMP%\opencode\cherry\p2p6-export-20261206\p2p6.tar.plan.tsv` (= production now). The stage/apply/rollback scripts are in `%TEMP%\opencode\cherry\p2p6-deploy-20261206\`.
+
+**Open items (ask the owner what comes first):**
+1. **Device check on AVD Raspberry.** It signs in aid 10 and ends the owner's iPhone session: ask first. Check:
+   - the Circle respawn after a skin change (does the client re-send relay start and redraw the others?);
+   - the tw table in game language 14 (Traditional Chinese);
+   - the Square theme 12/13 "Invite Friend" quirk;
+   - one `diary*` Avatar Pic frame;
+   - the 21 completed pets.
+2. **Player reports (2026-12-06), owner undecided.** Findings and options are in HISTORY (previous pair, "Later, 2026-12-06 ~18:20–21:00"); the client research is in `%TEMP%\opencode\cherry\shoplist-20261206\shoplist-spec.md`.
+   - **Slow Fashion Shop tabs:** the client parses and copies lists of up to 15,543 rows. Options: fewer rows per tab, trimmed rows, Raspberry patch A.
+   - **Slow large recycles:** 100-item groups, one round trip each to Germany. Options: bigger groups, a server in Asia.
+   - **Recycle "Network Error" (aid 7386):** client-side connection drops; no server cause found.
+   - Build nothing until the owner decides.
+3. **Possible move to an Asian VPS (owner considering, not decided):** AMD EPYC, 6 cores instead of 8, 30 TB/month instead of 40. Measured on the current host 2026-12-06:
+   - **CPU:** average 15–16 % of 8 cores (~1.3 cores busy), worst 10-minute peak 30 % (~2.4 cores). That is ~21 % average and ~40 % peak on 6 cores.
+   - **Outbound traffic:** ~312 GB/day = ~9.4 TB/month, inflated by today's asset update downloads.
+   - **Players (7 days, game country):** ID 30 %, TH 20 %, CN 11 %, KR 5 %, TW 4 %, US 2.6 %, unset 20 %. Singapore likely suits them best (ID/TH ~20–60 ms vs ~180–300 ms to Germany).
+   - **Before deciding, ask:** RAM (today ~10 GiB limit for Cherry; the host has 16 GB), disk (today 21 GB used of 135 GB), location, and network quality to Indonesia/Thailand.
+   - **A move means:** a rehearsal on a snapshot, the bucket copy plus `md5sum -c`, the certificate tree, the session secret, a DNS repoint of the game, staff and CDN-origin hostnames, and a few minutes of downtime. The Germany move took 2 min 26 s (HISTORY "handoff pair 2026-12-03 ~01:40 → 2026-12-04"). Clients need no new APK: the hostnames are baked in.
+4. **Carried:**
+   - optional Cloudflare Purge Everything on the CDN hostname (owner);
+   - watch the CDN hit ratio, `static_reads`, 429s by Cloudflare addresses, evening CPU, the B2 weekly backup (Monday 06:00);
+   - max players 1,500;
+   - the earlier backlog in HISTORY (2026-12-03 handoff).
+
+**Practical notes:**
+- **VPS work:** main-agent-only, as root through its MCP tools:
+  - single-line commands only;
+  - send files with Windows `scp.exe` (recipe in private `vps.md`);
+  - long jobs via `systemd-run`;
+  - publish a document through the loopback admin `/admin/docs/<name>` (draft → validate → publish; a non-hot document applies at the next restart);
+  - leave no scratch files behind;
+  - add a log line in the host notes after every change.
+- **Never feed Python a heredoc in Git Bash** (it hangs waiting on stdin): write the script with the file tool and run it by path.
+- **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` would write CRLF here (core.autocrlf).
+
+### HANDOFF ACCEPTED — 2026-12-07 ~00:40 host time (Claude Code, main agent)
+
+- **Loaded:** AGENTS, PLAN and CONTRACT in full; REFERENCE and HISTORY by section and search. Production is on `7739142`, healthy (`NRestarts 0`, 0 refused connections, 0 gameplay 429s since the restart). Nothing deployed or changed there.
+- **Player report: "Network Error" during the first-launch download (aid 18374, Android 15 on a Switch Lite).** No server fault found.
+  - Three first launches on 2026-12-06: 18:43 finished in ~4 min and 20:37 in ~2 min, both without origin pack requests; **19:59 never finished**, with packs fetched from the origin under LINE's static host name, 64 `notice.json2` calls and a gateway reconnect about every 27 s.
+  - Likely cause [I]: that run was an older patched app without the CDN (8 downloads, 2 s stall and 5 s connect timeouts), installed beside the new one, which has its own application ID. The player's connection was also dropping in game from 19:49.
+  - Also [I]: six Discord callbacks from 20:10 to 20:30 had no `exchange`; both apps register `raspberry://auth`, so the return may open the wrong one.
+  - The whole `en` first-launch set through the CDN: 12,743 files, 284.6 MB, every MD5 correct. 470 of 490 Android devices that signed in from 18:00 to 00:37 got into the game.

@@ -2,81 +2,65 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-06 ~21:50 (Claude Code, main agent; handoff initiated: P2–P6 deployed as `7739142`, optimizations undone, VPS move under consideration)
+Last revision: 2026-12-07 ~07:15 (Claude Code, main agent; handoff initiated: production moved to a VPS in East Asia, still `7739142`)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
 When the user says they are **moving to another conversation whose agent has no context at all**, the outgoing agent MUST record it here as **HANDOFF INITIATED** with a self-sufficient state snapshot, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with any state corrections) once it has loaded context. Older INITIATED/ACCEPTED pairs move to HISTORY.md once accepted.
 
-Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12-06 ~17:16 → 2026-12-06 ~18:00 (section "From PLAN.md — handoff pair 2026-12-06 ~17:16 → 2026-12-06 ~18:00": P2–P6 review with the spin fix, player reports, optimizations built and undone, P2–P6 deployed as `7739142`), the one before 2026-12-06 ~14:40 → 2026-12-06 ~17:08 (section "From PLAN.md — handoff pair 2026-12-06 ~14:40 → 2026-12-06 ~17:08": Raspberry `/notice/` closed, P6, P2, P3+P4, P5 all implemented and CI green), the one before 2026-12-05 ~05:30 → 2026-12-06 (section "From PLAN.md — handoff pair 2026-12-05 ~05:30 → 2026-12-06": qbe integrated, `cherry-assets export`, qbe assets live in production), the one before 2026-12-05 ~04:20 → 2026-12-05 ~05:18 (VPS 100→140 GB resize reboot, CDN `server.hostnames` + Cloudflare Full (strict)).
+Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12-06 ~21:50 → 2026-12-07 ~00:40 (section "From PLAN.md — handoff pair 2026-12-06 ~21:50 → 2026-12-07 ~00:40": P2–P6 live, a first-launch report, the VPS move under consideration), the one before 2026-12-06 ~17:16 → 2026-12-06 ~18:00 (section "From PLAN.md — handoff pair 2026-12-06 ~17:16 → 2026-12-06 ~18:00": P2–P6 review with the spin fix, player reports, optimizations built and undone, P2–P6 deployed as `7739142`), the one before 2026-12-06 ~14:40 → 2026-12-06 ~17:08 (section "From PLAN.md — handoff pair 2026-12-06 ~14:40 → 2026-12-06 ~17:08": Raspberry `/notice/` closed, P6, P2, P3+P4, P5 all implemented and CI green), the one before 2026-12-05 ~05:30 → 2026-12-06 (section "From PLAN.md — handoff pair 2026-12-05 ~05:30 → 2026-12-06": qbe integrated, `cherry-assets export`, qbe assets live in production), the one before 2026-12-05 ~04:20 → 2026-12-05 ~05:18 (VPS 100→140 GB resize reboot, CDN `server.hostnames` + Cloudflare Full (strict)).
 
-### HANDOFF INITIATED — 2026-12-06 ~21:50 host time (Claude Code, main agent → next session without context)
+### HANDOFF INITIATED — 2026-12-07 ~07:15 host time (Claude Code, main agent → next session without context)
 
 **Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production), CONTRACT.md §10 (newest entries) and Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only). Then verify `git log -1` (this docs commit), `git status` and that `main` = `origin/main`, and append **HANDOFF ACCEPTED**.
-- No subagent, background job, IDA lease or device task is active. Every per-job `.i64` copy is deleted; the pristine `%TEMP%\opencode\cherry\libgame.so.i64` is unchanged (896,663,562 B).
-- The owner allowed subagent delegation from 2026-12-06 evening. The global rules apply: reviews and production work stay with the main agent.
-- The previous pair (the P2–P6 review, the player reports, the undone optimizations) is in HISTORY: "From PLAN.md — handoff pair 2026-12-06 ~17:16 → 2026-12-06 ~18:00".
+- No subagent, background job, IDA lease or device task is active.
+- The previous pair is in HISTORY: "From PLAN.md — handoff pair 2026-12-06 ~21:50 → 2026-12-07 ~00:40".
+
+**What this session did: production moved from the VPS in Germany to a VPS in East Asia (owner's order and go; main agent only).**
+- **Host:** 6 shared vCPU (first-generation EPYC), 16 GB RAM, 200 GB SSD, 30 TB/month, Ubuntu 24.04. Provider, address, names and ports only in the private notes: `/home/cherry/AGENTS.md` on the host and `%LOCALAPPDATA%\Cherry\deploy\vps.md`.
+- **Identical to before:** commit `7739142` (rebuilt on the new host: bit-identical binary), `cherry.json`, secrets, certificate tree, Owner Settings (in the database), hostnames, ports. Changed in the unit: `GOMAXPROCS` 8 → 6 and the bandwidth label 40 → 30 TB. The memory limits stay (`GOMEMLIMIT=10GiB`, `MemoryHigh=13G`, `MemoryMax=14G`, 10× CPU and IO weight: the owner's 80–90 %).
+- **Before the cutover:**
+  - every one of the 547,400 bucket files checked by SHA-256, no extra file;
+  - rehearsal on a live snapshot, loopback only: `integrity_check` ok, the same 57 start-up data lines, 930 GETs compared with production with 0 differences;
+  - `certbot renew --dry-run` ok; the five ports reachable from outside; a B2 backup at 06:13.
+- **Cutover 06:35:36 → 06:37:04 (down 1 min 28 s):** banner, clean stop, 38,084 state files (database, pictures, config) matched by SHA-256 before the start, `quick_check` ok, schema 14. No progress was lost, although the owner had announced a possible loss.
+- **DNS:** the owner repointed the game and staff names at once and the CDN name at ~06:38. Until ~06:38:49 files missing from Cloudflare's cache answered 521.
+- **Watched until 07:10 (33 min, quiet hour, ~290 players):**
+  - 0 5xx, 429, panics, frame limits, refused connections or dropped frames; `NRestarts 0`;
+  - CPU ~10 % busy plus ~5 % steal; Cherry at 3.6 GB including page cache; 14 of 14,197 saves over 100 ms, the slowest 158 ms;
+  - `checkSession` 400×200 and 8×404, as after the ordinary restarts of 2026-12-06 (8 and 10 in the same span); sign-ins at their usual level;
+  - at 07:09 a few connections from one mobile network still reached the old VPS: a resolver that ignores the 1-minute TTL. Those players cannot connect until it refreshes.
+- **After the cutover:** a B2 backup from the new host (181 s, ok); SSH made key-only (owner); the temporary transfer user, key and scripts removed on both hosts. The owner played on their phone and called it stable.
 
 **State.**
-- **Production (VPS in Germany; main-agent-only; private values in `/home/cherry/AGENTS.md` and `%LOCALAPPDATA%\Cherry\deploy\vps.md`):** runs **`7739142`** since 2026-12-06 21:41 (`cherry.prev` = `07e8c9a`; `cherry-deploy --rollback` needs nothing else). Schema v14, public sign-ups open.
-  - **Code:** identical to `0a1d4b4`, i.e. P2–P6 plus the review's spin theme fix:
-    - P2: the Traditional Chinese table merged in memory for `tw` clients;
-    - P3: 6 new Squares;
-    - P4: 5 new Garden looks;
-    - P5: Circle Skin Shop with Cozy Library as the default room;
-    - P6: Voice Book for all 7 butlers, 20 frames, background 27, 35 dyes, weekly spin themes, Treasure World looks.
-  - **Deploy steps (owner's go, 2026-12-06 ~21:10):**
-    - manual B2 backup `weekly/cherry-20261206-132103Z.db.zst`;
-    - asset export applied first: 115 new files (6 Square icons, 108 `static/cache/circleskin`, `static/tx-tw/arts_strings.ast`) plus `animation.json`;
-    - `squares.json` **v2** published through the loopback admin (the owner's v1 with the 11-29 winter windows, plus the six new Squares);
-    - then the binary.
-  - **Checks:**
-    - restart banner to 750 sessions (0 failed), listening after ~30 s;
-    - at start: `squares.json loaded from database v2`, `tw arts_strings.ast merged (6575 rows: 5978 tw, 597 en fallback)`, no document rejected;
-    - the whole bucket passes `md5sum -c` (547,400 files, no extra);
-    - first minutes: 0 5xx/429/panics/frame limits, `checkSession` all 200;
-    - over HTTPS: `update_tw.ini` names the merged table (MD5 `679AA0D1…`, 458,752 B) while `update_en.ini` keeps the original `1492F278…`; skin pictures and Square icons are served; players entered UNDER THE SEA and Marvel Square.
-  - **Rollback folders** (delete both around **2026-12-13**, ask the owner first): `/var/lib/cherry/backup-pre-p2p6-20261206/` (`rollback.sh`: removes the 115 added files, restores `animation.json`) and `backup-pre-qbe1-20261206/`.
-- **Repo:**
-  - `main` pushed; CI green through `7739142`. Today's code commits:
-    - `0a1d4b4` (spin fix);
-    - `ffd9054` (optimizations), reverted by `7739142` on the owner's word ("I don't know what I want yet");
-    - `3c68113` / `7739142` (docs).
-  - **Working tree:** only the 11 pre-existing CRLF→LF files under `internal/{admin,economy,lpn,store,thumbs}`. Stage named paths only.
-- **Local dataset:** the next `cherry-assets export -base` is `%TEMP%\opencode\cherry\p2p6-export-20261206\p2p6.tar.plan.tsv` (= production now). The stage/apply/rollback scripts are in `%TEMP%\opencode\cherry\p2p6-deploy-20261206\`.
+- **Production:** `7739142`, `cherry.prev` = `07e8c9a`, schema v14, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
+- **The Germany VPS is the frozen rollback:** Cherry stopped, its unit disabled plus a drop-in that skips any start, backup timer off, data untouched. Players now play on the new host, so going back would first need the new host's `cherry.db` and pictures copied over.
+- **Rollback folders of the 2026-12-06 updates** moved along (`/var/lib/cherry/backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/`): delete around **2026-12-13**, ask the owner first.
+- **Repo:** docs-only commit. The working tree keeps the 11 pre-existing CRLF→LF files under `internal/{admin,economy,lpn,store,thumbs}`: stage named paths only.
+- **Local dataset:** the next `cherry-assets export -base` is still `%TEMP%\opencode\cherry\p2p6-export-20261206\p2p6.tar.plan.tsv` (= production).
 
 **Open items (ask the owner what comes first):**
-1. **Device check on AVD Raspberry.** It signs in aid 10 and ends the owner's iPhone session: ask first. Check:
+1. **Watch the new host in the evening** (`sar -u`, steal included; the cores are shared). Go's own benchmarks ran 1.2× (JSON, gzip) to 1.4× (RSA handshakes) slower per core than on the old VPS. Its evening peaks were ~22 % of 8 cores, so ~40 % of these 6 is expected [I]. Also watch `save_ns_max`, `frames_dropped`, 429s and the weekly B2 backup (next: Monday 2026-12-14 06:00).
+2. **Decommission the Germany VPS** once the owner confirms. Remove Cherry's units, scripts, user, data, logs, certbot tree (local files only, revoke nothing: the new host uses the same account) and firewall rule.
+3. **Cloudflare (owner, optional):** the TTL of the two DNS-only names back to Auto; Purge Everything on the CDN name. Proven stale there: `dp.png` of dress 225409162, cached before the 2026-12-06 asset update replaced it (both hosts hold the new file).
+4. **Player reports of 2026-12-06 (owner undecided; build nothing until they decide).** The move shortens every round trip for players in Asia, so ask whether large recycles are still slow before choosing an option. Slow Fashion Shop tabs are phone-side list work and stay as they are. Details in HISTORY: the previous pair, and "handoff pair 2026-12-06 ~17:16 → 2026-12-06 ~18:00".
+5. **Device check on AVD Raspberry.** It signs in aid 10 and ends the owner's iPhone session: ask first. Check:
    - the Circle respawn after a skin change (does the client re-send relay start and redraw the others?);
    - the tw table in game language 14 (Traditional Chinese);
    - the Square theme 12/13 "Invite Friend" quirk;
    - one `diary*` Avatar Pic frame;
    - the 21 completed pets.
-2. **Player reports (2026-12-06), owner undecided.** Findings and options are in HISTORY (previous pair, "Later, 2026-12-06 ~18:20–21:00"); the client research is in `%TEMP%\opencode\cherry\shoplist-20261206\shoplist-spec.md`.
-   - **Slow Fashion Shop tabs:** the client parses and copies lists of up to 15,543 rows. Options: fewer rows per tab, trimmed rows, Raspberry patch A.
-   - **Slow large recycles:** 100-item groups, one round trip each to Germany. Options: bigger groups, a server in Asia.
-   - **Recycle "Network Error" (aid 7386):** client-side connection drops; no server cause found.
-   - Build nothing until the owner decides.
-3. **Possible move to an Asian VPS (owner considering, not decided):** AMD EPYC, 6 cores instead of 8, 30 TB/month instead of 40. Measured on the current host 2026-12-06:
-   - **CPU:** average 15–16 % of 8 cores (~1.3 cores busy), worst 10-minute peak 30 % (~2.4 cores). That is ~21 % average and ~40 % peak on 6 cores.
-   - **Outbound traffic:** ~312 GB/day = ~9.4 TB/month, inflated by today's asset update downloads.
-   - **Players (7 days, game country):** ID 30 %, TH 20 %, CN 11 %, KR 5 %, TW 4 %, US 2.6 %, unset 20 %. Singapore likely suits them best (ID/TH ~20–60 ms vs ~180–300 ms to Germany).
-   - **Before deciding, ask:** RAM (today ~10 GiB limit for Cherry; the host has 16 GB), disk (today 21 GB used of 135 GB), location, and network quality to Indonesia/Thailand.
-   - **A move means:** a rehearsal on a snapshot, the bucket copy plus `md5sum -c`, the certificate tree, the session secret, a DNS repoint of the game, staff and CDN-origin hostnames, and a few minutes of downtime. The Germany move took 2 min 26 s (HISTORY "handoff pair 2026-12-03 ~01:40 → 2026-12-04"). Clients need no new APK: the hostnames are baked in.
-4. **Carried:**
-   - optional Cloudflare Purge Everything on the CDN hostname (owner);
-   - watch the CDN hit ratio, `static_reads`, 429s by Cloudflare addresses, evening CPU, the B2 weekly backup (Monday 06:00);
-   - max players 1,500;
-   - the earlier backlog in HISTORY (2026-12-03 handoff).
+6. **Carried:** max players 1,500; the earlier backlog in HISTORY (2026-12-03 handoff).
 
 **Practical notes:**
-- **VPS work:** main-agent-only, as root through its MCP tools:
-  - single-line commands only;
-  - send files with Windows `scp.exe` (recipe in private `vps.md`);
+- **VPS work:** main-agent-only, through the new host's own MCP tools:
+  - other light services may share the host (owner, 2026-12-07): keep Cherry's files in Cherry's own places, nothing in `/root`; job logs go to `/home/cherry/logs/`;
+  - single-line commands only; upload a script for anything longer and delete it afterwards;
   - long jobs via `systemd-run`;
   - publish a document through the loopback admin `/admin/docs/<name>` (draft → validate → publish; a non-hot document applies at the next restart);
-  - leave no scratch files behind;
   - add a log line in the host notes after every change.
+- **Host-to-host copies:** one ssh stream is slow at ~250 ms, so use about ten parallel `tar | zstd | ssh` streams (the whole bucket took 78 s). `sort` order differs between the hosts' locales: use `LC_ALL=C` before comparing manifests.
+- **Content types:** Go takes them from the host's MIME table, so a host needs `shared-mime-info` to label `.xml` as production always has.
 - **Never feed Python a heredoc in Git Bash** (it hangs waiting on stdin): write the script with the file tool and run it by path.
 - **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` would write CRLF here (core.autocrlf).
 
