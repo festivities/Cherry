@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-06 ~15:56 (Antigravity, main agent; P6 and P2 built and gate-green; holding export+deploy until P3+P4 and P5 are done)
+Last revision: 2026-12-06 ~16:17 (Antigravity, main agent; P6, P2, and P3+P4 built and gate-green; P5 Circle Skin Shop design ready for owner confirmation; holding export+deploy until P5 is done)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -48,6 +48,10 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
   - **Per-language tx overlay (`internal/assets/txlang.go`, `store.go`):** added `Store.SetTxLang(lang, data)` with per-language `update_<lang>.ini` folded into the shared `tx` `checkresource2` version (non-overlaid languages keep the exact original MD5; `tw` fetches the merged table on `/arts_tx_tw_<v>/arts_strings.ast` and `/img/read/arts_tx_tw_<v>/arts_strings.ast` with immutable CDN headers, optional gzip, and lock-free memory serving before `egress.go`).
   - **Startup merge (`internal/web/txmerge.go`, `http.go`):** `WarmArchive()` merges qbe's `static/tx-tw/arts_strings.ast` over 10.1 English `static/tx/arts_strings.ast` in memory using read-only SQLite URIs (`mode=ro&immutable=1`), checking printf specifiers and `<val_txt=...>`/`<img=...>` tags, keeping tw's lone-space row 1419 (`5,978` tw rows / `597` English fallbacks = `6,575` total), and writing deterministic stock-schema SQLite bytes (temp file in cache dir, immediately removed). Both originals stay untouched.
   - **Next:** pause for owner confirmation on **P3 + P4** defaults, then build P3 + P4 → P5 → combined export + deploy.
+- **2026-12-06 ~16:17 (owner approved P3 Option A + P4 defaults):** built **P3 + P4** in full and passed the entire gate (`gofmt`, `go vet`, `linux/arm64` build/vet, `go test -race ./...`, `CHERRY_TEST_NO_ARCHIVE=1 go test ./...`):
+  - **P3 (Six new Squares, `data/squares.json`, `cmd/cherry-assets/main.go`):** added Frozen 2 Square (theme 23, `1911132700`), UNDER THE SEA Square (theme 24, `2007132600`), Marvel Square (theme 25, `2006182700`), 8th Anniversary Square (theme 26, `2011122603`), Lucky 7 Play Party (theme 12, `1911112606`), and Pepper Square (theme 13, `1904292600`) (14 → 20 Squares), with sizes/spawns read from `.mworld` headers and all 6 `world/icon/` pictures added to the uploader's animation list. Note at deploy: production publishes `squares.json` v1 from DB — publish/align it via staff Documents when deploying.
+  - **P4 (Five new Garden looks, `data/gardens.json`, `internal/testutil/testutil.go`):** added Hello Kitty (`1910161408`, original `GULS0000A`), Sanrio Kawaii Lab (`2001151425`, original `GULS0000O`), CanCam66 (`2007071722`, original `GULS0001P`), Royal VIP Rockstar Meow (`2007101639`, original `GULS0001K`), and Royal VIP Crystal Goldfish (`2007161731`, original `GULS0001Q`) (24 → 29 Gardens; 17 original + 12 generated; zero new generated landscapes), with verified pond `fish`/`moreFish` spots (`TestGardenFishSpotsOnTheirMaps` green) and all 13 physical yard NPCs verified aligned with Classic meadow.
+  - **Next:** present IDA-verified **P5 (Circle rooms = original Circle Skin Shop)** design note for owner confirmation, then build P5 → combined export + deploy.
 
 ## Status (revised 2026-11-30)
 
