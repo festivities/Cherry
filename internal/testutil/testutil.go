@@ -137,6 +137,7 @@ func ArchiveMounts(items ...string) map[string][]string {
 		"static/ui/":                    {filepath.Join(santiFiles, "UIResource"), filepath.Join(lpFiles, "UIResource")},
 		"static/animation/":             {filepath.Join(santiFiles, "animation"), filepath.Join(lpFiles, "animation")},
 		"static/tx/":                    {filepath.Join(santiFiles, "stringtable")},
+		"static/tx-tw/":                 {filepath.Join(qbeCaches, "stringtable")},
 		"static/garden01/":              {filepath.Join(craft, "garden01")},
 		"static/craft01/":               {filepath.Join(craft, "craft01")},
 		"static/photozone/frame/":       {filepath.Join(santiFiles, "cache", "photozone", "frame"), filepath.Join(robo2015Caches, "cache", "photozone", "frame"), filepath.Join(quackyCaches, "cache", "photozone", "frame"), filepath.Join(qbeCaches, "cache", "photozone", "frame")},

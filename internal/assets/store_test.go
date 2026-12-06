@@ -142,18 +142,18 @@ func TestCheckResource2Body(t *testing.T) {
 }
 
 func TestRouteParsing(t *testing.T) {
-	ini := map[string]string{
-		"/arts_animation_ini_00531/update_tw.ini": "animation",
-		"/arts_tx_ini_00001/update_ja.ini":        "tx",
-		"/arts_subui_ini_00000/update_cn.ini":     "subui",
+	ini := map[string][2]string{
+		"/arts_animation_ini_00531/update_tw.ini": {"animation", "tw"},
+		"/arts_tx_ini_00001/update_ja.ini":        {"tx", "ja"},
+		"/arts_subui_ini_00000/update_cn.ini":     {"subui", "cn"},
 	}
-	for p, cat := range ini {
-		if got, ok := iniRoute(p); !ok || got != cat {
-			t.Errorf("iniRoute(%s) = %q, %v", p, got, ok)
+	for p, want := range ini {
+		if gotCat, gotLang, ok := iniRoute(p); !ok || gotCat != want[0] || gotLang != want[1] {
+			t.Errorf("iniRoute(%s) = %q, %q, %v", p, gotCat, gotLang, ok)
 		}
 	}
 	for _, p := range []string{"/arts_he_ini_00001/update_en.ini", "/arts_animation_ini_00531/update_xx.ini", "/arts_animation_ini_00531/other.ini"} {
-		if _, ok := iniRoute(p); ok {
+		if _, _, ok := iniRoute(p); ok {
 			t.Errorf("iniRoute(%s) accepted", p)
 		}
 	}

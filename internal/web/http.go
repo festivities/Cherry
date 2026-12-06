@@ -189,7 +189,12 @@ func LoadOperatorData() error {
 }
 
 // WarmArchive reads the stock string table now (loadArtsStrings), so the first request that needs it does not fetch it.
-func WarmArchive() { loadArtsStrings() }
+// WarmArchive reads the original string table before the listeners open, and builds the merged tw string table when
+// streaming is on and static/tx-tw/arts_strings.ast is present.
+func WarmArchive() {
+	loadArtsStrings()
+	warmTwArtsStrings()
+}
 
 func checkMenu(m *Menu) error {
 	if err := m.CheckOrigin("mixed"); err != nil {

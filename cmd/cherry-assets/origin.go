@@ -22,14 +22,24 @@ import (
 const originalAssetsRoot = `D:\Dev\projects\Cherry\.opencode\line-play-artifacts\lineplay-original-assets`
 
 // origSource is one listed folder: the files under base\top\tree (tree "" is the whole top folder), or one file of top
-// (file, a path under top). device marks a device backup's folder (cacheSources): it may lack the folder, and its
-// half-downloaded files are skipped (partialFile). The APK originals keep every file (an empty .avc is one of them).
+// (file, a path under top). keyTop optionally renames the static/<keyTop>/ prefix in the bucket when the disk folder name
+// differs (e.g. qbe's stringtable/arts_strings.ast -> static/tx-tw/arts_strings.ast). device marks a device backup's folder
+// (cacheSources): it may lack the folder, and its half-downloaded files are skipped (partialFile). The APK originals keep
+// every file (an empty .avc is one of them).
 type origSource struct {
 	top    string
+	keyTop string
 	base   string
 	tree   string
 	file   string
 	device bool
+}
+
+func (s origSource) dest() string {
+	if s.keyTop != "" {
+		return s.keyTop
+	}
+	return s.top
 }
 
 // cacheTrees are the cache folders whose originals Cherry serves: the dye tubes (economy/dye.go), the circle symbol and
@@ -85,9 +95,11 @@ var origSources = append([]origSource{
 	// Butler memory pictures (butlers.json memories, economy memoryPicture): the robo iOS cache's memory art, served at /cherry/butler/memory/<file>.png.
 	{top: "cache", base: roboDataset, tree: "butler/butler_memory_master"},
 	// The qbe iOS cache: voice lines for the other six butlers (1, 2, 4, 5, 6, 7; 44 each; Merry's 3 is robo's above, a
-	// key listed earlier wins) and four more Treasure World season looks (2019-04 .. 2020-01 stamps).
+	// key listed earlier wins), four more Treasure World season looks (2019-04 .. 2020-01 stamps), and the original
+	// Traditional Chinese string table stored under static/tx-tw/ so it stays separate from santi's 10.1 English static/tx/.
 	{top: "cache", base: qbeDataset, tree: "butler/butler_voice_master"},
 	{top: "cache", base: qbeDataset, tree: "season_master"},
+	{top: "stringtable", keyTop: "tx-tw", base: qbeDataset, file: "arts_strings.ast"},
 }, cacheSources()...)
 
 // origRoot is the folder a source's files are under.
@@ -117,13 +129,14 @@ func origObjects() ([]*object, error) {
 	var objs []*object
 	seen := map[string]bool{}
 	for _, src := range origSources {
+		dst := src.dest()
 		if src.file != "" {
 			p := filepath.Join(src.base, src.top, filepath.FromSlash(src.file))
 			fi, err := os.Stat(p)
 			if err != nil {
 				return nil, err
 			}
-			objs = append(objs, &object{key: "static/" + src.top + "/" + src.file, path: p, size: fi.Size(), source: src.top, rel: src.file})
+			objs = append(objs, &object{key: "static/" + dst + "/" + src.file, path: p, size: fi.Size(), source: dst, rel: src.file})
 			continue
 		}
 		root := origRoot(src)
@@ -145,16 +158,16 @@ func origObjects() ([]*object, error) {
 				return nil
 			}
 			rel := joinRel(src.tree, filepath.ToSlash(mustRel(root, p)))
-			key := "static/" + src.top + "/" + rel
+			key := "static/" + dst + "/" + rel
 			if seen[key] {
 				return nil
 			}
 			seen[key] = true
-			objs = append(objs, &object{key: key, path: p, size: info.Size(), source: src.top, rel: rel})
+			objs = append(objs, &object{key: key, path: p, size: info.Size(), source: dst, rel: rel})
 			return nil
 		})
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", src.top, err)
+			return nil, fmt.Errorf("%s: %w", dst, err)
 		}
 	}
 	sort.Slice(objs, func(i, j int) bool { return objs[i].key < objs[j].key })
@@ -164,8 +177,9 @@ func origObjects() ([]*object, error) {
 // origSourceOf names the origSources folder a bucket key belongs to ("" for any other key).
 func origSourceOf(key string) string {
 	for _, src := range origSources {
-		if strings.HasPrefix(key, "static/"+src.top+"/") {
-			return src.top
+		dst := src.dest()
+		if strings.HasPrefix(key, "static/"+dst+"/") {
+			return dst
 		}
 	}
 	return ""
@@ -175,7 +189,8 @@ func origSourceOf(key string) string {
 // folder, with the folder's own key, and it must not be Cherry-made.
 func checkOrig(o *object) error {
 	for _, src := range origSources {
-		if o.source != src.top || o.key != "static/"+src.top+"/"+o.rel {
+		dst := src.dest()
+		if o.source != dst || o.key != "static/"+dst+"/"+o.rel {
 			continue
 		}
 		if cherryMadeName(o.rel) {
@@ -211,7 +226,7 @@ func onlySource(objs []*object, source string) []*object {
 func origMounts() map[string][]string {
 	m := map[string][]string{}
 	for _, src := range origSources {
-		key, folder := "static/"+src.top+"/", filepath.Join(src.base, src.top)
+		key, folder := "static/"+src.dest()+"/", filepath.Join(src.base, src.top)
 		if !slices.Contains(m[key], folder) {
 			m[key] = append(m[key], folder)
 		}
@@ -223,7 +238,7 @@ func origMounts() map[string][]string {
 func originNames() []string {
 	names := make([]string, 0, len(origSources))
 	for _, src := range origSources {
-		names = append(names, src.top)
+		names = append(names, src.dest())
 	}
 	return names
 }

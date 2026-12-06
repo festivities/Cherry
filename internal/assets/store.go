@@ -79,13 +79,15 @@ type Store struct {
 	missing      map[string]time.Time // R2 key -> until which the key counts as absent (missTTL; at most maxMissing)
 	legacyLogged sync.Map             // index file -> true once its legacy manifest/ fallback has been logged
 	itemsMu      sync.Mutex
-	items        *ItemIndex                // the originals index (Items); nil until read
-	readyItems   atomic.Pointer[ItemIndex] // items once read: the redirect check (egress.go) reads it without waiting
-	itemsFailed  time.Time                 // when reading the index last failed; retried after missTTL
-	overlay      *overlaySet               // the animation overlay in use (overlay.go); guarded by loadMu
-	overlayByVer map[int]*overlaySet       // the overlays of recent animation versions; guarded by loadMu
-	overlayVers  []int                     // overlayByVer's versions, oldest first
-	listedPacks  map[string]bool           // nil = list every pack in packs.json; non-nil = only list these "<dir>/<name>" packs in animation.ini; guarded by loadMu
+	items        *ItemIndex                        // the originals index (Items); nil until read
+	readyItems   atomic.Pointer[ItemIndex]         // items once read: the redirect check (egress.go) reads it without waiting
+	itemsFailed  time.Time                         // when reading the index last failed; retried after missTTL
+	overlay      *overlaySet                       // the animation overlay in use (overlay.go); guarded by loadMu
+	overlayByVer map[int]*overlaySet               // the overlays of recent animation versions; guarded by loadMu
+	overlayVers  []int                             // overlayByVer's versions, oldest first
+	listedPacks  map[string]bool                   // nil = list every pack in packs.json; non-nil = only list these "<dir>/<name>" packs in animation.ini; guarded by loadMu
+	txLang       map[string]*txLangEntry           // per-language arts_strings.ast overlays (txlang.go); guarded by loadMu
+	txLangFiles  atomic.Pointer[map[string][]byte] // lock-free snapshot of txLang data for serveTxLang
 }
 
 // Archive is the store the server reads original assets from (economy, thumbs, web). It is nil when
@@ -131,13 +133,14 @@ func (s *Store) Streaming() bool { return s != nil && s.streaming }
 // state is what the manifests produce: the checkresource2 body, one update list per category, and the map
 // packs the update lists name ("<dir>/<name>", mapped to the R2 key that holds the pack).
 type state struct {
-	check   string
-	ini     map[string]string
-	packs   map[string]string
-	keys    map[string]bool // every original key the lists name: bulk entries and the original map packs (egress.go)
-	mans    []*Manifest     // the category indexes, in Categories order (animation first)
-	pm      *PackManifest
-	overlay *overlaySet // the animation overlay these lists carry (overlay.go)
+	check     string
+	ini       map[string]string
+	txLangIni map[string]string // lang -> per-language update_<lang>.ini for tx (txlang.go)
+	packs     map[string]string
+	keys      map[string]bool // every original key the lists name: bulk entries and the original map packs (egress.go)
+	mans      []*Manifest     // the category indexes, in Categories order (animation first)
+	pm        *PackManifest
+	overlay   *overlaySet // the animation overlay these lists carry (overlay.go)
 }
 
 // New returns a streaming store that reads cfg's bucket and keeps local copies under cacheDir.
@@ -231,7 +234,7 @@ func (s *Store) ServeRoute(w http.ResponseWriter, r *http.Request) bool {
 	if !s.Streaming() || r.Method != http.MethodGet {
 		return false
 	}
-	if cat, ok := iniRoute(r.URL.Path); ok {
+	if cat, lang, ok := iniRoute(r.URL.Path); ok {
 		st, err := s.load()
 		if err != nil {
 			log.Printf("cherry: update list %s: %v", cat, err)
@@ -241,6 +244,11 @@ func (s *Store) ServeRoute(w http.ResponseWriter, r *http.Request) bool {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		body := st.ini[cat]
+		if cat == "tx" {
+			if ov, ok := st.txLangIni[lang]; ok {
+				body = ov
+			}
+		}
 		if config.AssetsGzip() && len(body) >= staticGzipMinBytes && httpx.AcceptsGzip(r) {
 			if gz, ok := gzipBytes([]byte(body)); ok {
 				w.Header().Set("Content-Encoding", "gzip")
@@ -262,6 +270,9 @@ func (s *Store) ServeRoute(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if head, rest, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/"); ok && animationDir("/"+head) && s.serveOverlay(w, head, rest) {
 		return true // Cherry-made overlay files: before the R2 routes and the redirect
+	}
+	if s.serveTxLang(w, r) {
+		return true // Cherry-made per-language tx table: before static/tx/ and the redirect
 	}
 	if rel, ok := packRel(r.URL.Path); ok {
 		return s.servePack(w, r, rel)
@@ -388,6 +399,27 @@ func (s *Store) buildState(mans []*Manifest, pm *PackManifest) *state {
 			}
 		}
 		st.ini[cat] = m.IniBody(packs)
+		if cat == "tx" && len(s.txLang) > 0 {
+			st.txLangIni = make(map[string]string, len(s.txLang))
+			verEntries := slices.Clone(m.Entries)
+			langKeys := make([]string, 0, len(s.txLang))
+			for lang := range s.txLang {
+				langKeys = append(langKeys, lang)
+			}
+			slices.Sort(langKeys)
+			for _, lang := range langKeys {
+				ov := s.txLang[lang]
+				langEntries := slices.Clone(m.Entries)
+				if idx := slices.IndexFunc(langEntries, func(e Entry) bool { return e.Path == ov.entry.Path }); idx >= 0 {
+					langEntries[idx] = ov.entry
+				} else {
+					langEntries = append(langEntries, ov.entry)
+				}
+				st.txLangIni[lang] = (&Manifest{Cat: cat, Entries: langEntries}).IniBody(nil)
+				verEntries = append(verEntries, Entry{Path: lang + "/" + ov.entry.Path, Size: ov.entry.Size, MD5: ov.entry.MD5})
+			}
+			versions[cat] = Version(verEntries)
+		}
 	}
 	st.check = checkResource2Body(versions)
 	return st
@@ -801,29 +833,29 @@ func writeCopy(local string, resp *http.Response) error {
 
 // iniRoute matches /arts_<cat>_ini_<v>/update_<lang>.ini for a streamed category. The version is ignored:
 // the list is the current one whatever version the patcher names.
-func iniRoute(p string) (string, bool) {
+func iniRoute(p string) (cat, lang string, ok bool) {
 	dir, name := path.Split(p)
 	head, ok := strings.CutPrefix(dir, "/arts_")
 	if !ok {
-		return "", false
+		return "", "", false
 	}
 	head, ok = strings.CutSuffix(head, "/")
 	if !ok {
-		return "", false
+		return "", "", false
 	}
 	cat, ver, ok := strings.Cut(head, "_ini_")
 	if !ok || !isDigits(ver) || !slices.Contains(Categories, cat) {
-		return "", false
+		return "", "", false
 	}
-	lang, ok := strings.CutPrefix(name, "update_")
+	lang, ok = strings.CutPrefix(name, "update_")
 	if !ok {
-		return "", false
+		return "", "", false
 	}
 	lang, ok = strings.CutSuffix(lang, ".ini")
 	if !ok || !slices.Contains(langs, lang) {
-		return "", false
+		return "", "", false
 	}
-	return cat, true
+	return cat, lang, true
 }
 
 // packRel maps a map pack request to its manifest name "<dir>/<name>". The client asks for

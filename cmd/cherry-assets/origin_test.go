@@ -28,6 +28,24 @@ func TestCheckOrigListsOnlyTheDiarySkinFiles(t *testing.T) {
 	if err := checkOrig(other); err == nil {
 		t.Errorf("unlisted diary skin file accepted: %s", other.key)
 	}
+	tw := &object{
+		key:    "static/tx-tw/arts_strings.ast",
+		path:   filepath.Join(qbeDataset, "stringtable", "arts_strings.ast"),
+		source: "tx-tw",
+		rel:    "arts_strings.ast",
+	}
+	if err := checkOrig(tw); err != nil {
+		t.Errorf("%s refused: %v", tw.key, err)
+	}
+	badTW := &object{
+		key:    "static/tx-tw/other.ast",
+		path:   filepath.Join(qbeDataset, "stringtable", "other.ast"),
+		source: "tx-tw",
+		rel:    "other.ast",
+	}
+	if err := checkOrig(badTW); err == nil {
+		t.Errorf("unlisted tx-tw file accepted: %s", badTW.key)
+	}
 }
 
 // checkOrig accepts a DailyBonus original under its folder and refuses Cherry-made names, a foreign key and a path
