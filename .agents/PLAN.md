@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-06 ~14:40 (Claude Code, main agent; HANDOFF INITIATED: qbe assets live, proposals P2–P6 await the owner)
+Last revision: 2026-12-06 ~15:28 (Antigravity, main agent; P6 built and gate-green; CONTRACT §10 /notice/ closed; awaiting deploy go and/or P2 start)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -28,6 +28,22 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 3. From the 2026-12-05 handoff: optional Cloudflare Purge Everything on the CDN hostname (owner); watch CDN hit ratio, `static_reads`, 429s by Cloudflare addresses, evening CPU, the B2 weekly backup (Monday 06:00); max players 1,500; earlier backlog in HISTORY (2026-12-03 handoff).
 
 **Practical notes:** gate and deploy recipe: AGENTS "Workflow". VPS: root via its MCP tools, single-line commands, `sftp-upload` for scripts, long jobs via `systemd-run`, no scratch files left behind, a log line in the host notes after every change. IDA: per-job copy of `%TEMP%\opencode\cherry\libgame.so.i64` (pristine 896,663,562 B, unchanged 2026-12-06). Heredocs in Git Bash mangle `\\`: write Python scripts with the file tool. The qbe diff (report, indexes, scripts) is in `%TEMP%\opencode\cherry\qbe-diff-20261206\`.
+
+### HANDOFF ACCEPTED — 2026-12-06 ~14:55 host time (Antigravity, main agent)
+
+- Read `AGENTS.md`, `PLAN.md`, `DATASET.md`, `CONTRACT.md`, `TESTING.md`, `HISTORY.md` (latest handoff pair), Raspberry's `.agents/CONTRACT.md` (read-only), and `%TEMP%\opencode\cherry\qbe-diff-20261206\proposals-20261206.md`.
+- Verified repo state: `main` = `origin/main` = `c501815` (`docs: handoff 2026-12-06 ~14:40 (qbe live; proposals P2-P6 next)`). Working tree has only the 11 pre-existing CRLF→LF-only modified files (`git diff --ignore-cr-at-eol --stat` empty; stage named paths only). `.opencode/line-play-artifacts` has 11 entries and is ignored at `.gitignore:35`. `%TEMP%\opencode\cherry\qbe-export-20261206\qbe-1.tar.plan.tsv` is present.
+- Confirmed Raspberry's 2026-12-05 reply in its `CONTRACT.md` §4 (`/notice/` and `/img/read/notice/` excluded from CDN rewrite with host tests; optional `--application-id`/`--bundle-id` noted) is not yet acknowledged in Cherry's `CONTRACT.md` §10.
+- Ready for owner confirmation on: (1) whether to continue doing all work as the main agent (no subagents), (2) whether to start with **P6** and confirm its defaults (plus any adjustments to P2–P5 defaults), and (3) whether to review/acknowledge Raspberry's `/notice/` reply in `CONTRACT.md` §10 along the way.
+- **2026-12-06 ~15:05 (owner confirmed):** main-agent-only continues; closed Raspberry's `/notice/` CDN exclusion in `CONTRACT.md` §10 (reviewed `curl_tuning.c`/`curl_tuning_test.c`, owner tested on AVD and iPhone); built **P6** in full and passed the entire gate (`gofmt`, `go vet`, `linux/arm64` build/vet, `go test -race ./...`, `CHERRY_TEST_NO_ARCHIVE=1 go test ./...`):
+  - **Voice Book:** all 7 roster butlers now have voice packs (`butler_voice_master/1,2,4,5,6,7`, 44 lines each from qbe, alongside Merry's 47).
+  - **Avatar Pic frames:** `economy.PhotoZoneFrames` 99 → 119 (+20 complete qbe frames; `diary-15` skipped).
+  - **Circle background 27:** `circle_logo_bg_27.png` added (`1940001131`, 30 → 31 backgrounds).
+  - **35 new dyes (`9512–9546`):** median-sampled from painted tube masks and eyeballed (`9512 Color Remover` bleach, `9523 Rainbow Mix Dye` & `9524 Lime Mix Dye` RANDOM, 32 SINGLE dyes; 11 → 46 dyes).
+  - **Lucky Spin / Jackpot Spin weekly theme rotation:** `SpinGame.Themes` rotates every Monday 06:00 JST with fallback to `Art` for omitted panels; populated with all 33 distinct non-Fishing-Club wheel themes (24 Lucky + 9 Jackpot).
+  - **Treasure World per-season looks:** `TreasureArt.Looks` rotates per season ID across 4 ring-verified original `season_master` looks (`Treasure World` 1598508720/1674008302, `Queen's Jewel Box` 1555394303/1555465224, `Meow Pirates` 1559276716, `Crimson Night` 1598508720; `skin_1577958258.png` excluded because its painted ring differs). Production is on Season 2 today (`2026-12-06`), so Queen's Jewel Box appears immediately upon deploy.
+  - **Test archive mounts:** `internal/testutil` mounts `robo2015Caches` and `qbeCaches` under `static/photozone/frame/` and `static/cache/` to match production.
+  - **Next:** awaiting owner go to deploy P6 (no export needed, no schema change) and/or move to **P2** (Traditional Chinese `arts_strings.ast` merge).
 
 ## Status (revised 2026-11-30)
 
