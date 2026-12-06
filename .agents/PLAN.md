@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-06 ~15:28 (Antigravity, main agent; P6 built and gate-green; CONTRACT §10 /notice/ closed; awaiting deploy go and/or P2 start)
+Last revision: 2026-12-06 ~15:56 (Antigravity, main agent; P6 and P2 built and gate-green; holding export+deploy until P3+P4 and P5 are done)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -42,8 +42,12 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
   - **35 new dyes (`9512–9546`):** median-sampled from painted tube masks and eyeballed (`9512 Color Remover` bleach, `9523 Rainbow Mix Dye` & `9524 Lime Mix Dye` RANDOM, 32 SINGLE dyes; 11 → 46 dyes).
   - **Lucky Spin / Jackpot Spin weekly theme rotation:** `SpinGame.Themes` rotates every Monday 06:00 JST with fallback to `Art` for omitted panels; populated with all 33 distinct non-Fishing-Club wheel themes (24 Lucky + 9 Jackpot).
   - **Treasure World per-season looks:** `TreasureArt.Looks` rotates per season ID across 4 ring-verified original `season_master` looks (`Treasure World` 1598508720/1674008302, `Queen's Jewel Box` 1555394303/1555465224, `Meow Pirates` 1559276716, `Crimson Night` 1598508720; `skin_1577958258.png` excluded because its painted ring differs). Production is on Season 2 today (`2026-12-06`), so Queen's Jewel Box appears immediately upon deploy.
-  - **Test archive mounts:** `internal/testutil` mounts `robo2015Caches` and `qbeCaches` under `static/photozone/frame/` and `static/cache/` to match production.
-  - **Next:** awaiting owner go to deploy P6 (no export needed, no schema change) and/or move to **P2** (Traditional Chinese `arts_strings.ast` merge).
+  - **Test archive mounts:** `internal/testutil` mounts `robo2015Caches` and `qbeCaches` under `static/photozone/frame/`, `static/cache/`, and `static/tx-tw/` to match production.
+- **2026-12-06 ~15:56 (owner: do all proposals before deploying):** built **P2** (Traditional Chinese `arts_strings.ast` merge) in full and passed the entire gate (`gofmt`, `go vet`, `linux/arm64` build/vet, `go test -race ./...`, `CHERRY_TEST_NO_ARCHIVE=1 go test ./...`):
+  - **Uploader (`cmd/cherry-assets/origin.go`):** added optional `keyTop` on `origSource` and registered qbe's unmodified `stringtable/arts_strings.ast` under `static/tx-tw/arts_strings.ast` (will ride the combined post-P5 `cherry-assets export`).
+  - **Per-language tx overlay (`internal/assets/txlang.go`, `store.go`):** added `Store.SetTxLang(lang, data)` with per-language `update_<lang>.ini` folded into the shared `tx` `checkresource2` version (non-overlaid languages keep the exact original MD5; `tw` fetches the merged table on `/arts_tx_tw_<v>/arts_strings.ast` and `/img/read/arts_tx_tw_<v>/arts_strings.ast` with immutable CDN headers, optional gzip, and lock-free memory serving before `egress.go`).
+  - **Startup merge (`internal/web/txmerge.go`, `http.go`):** `WarmArchive()` merges qbe's `static/tx-tw/arts_strings.ast` over 10.1 English `static/tx/arts_strings.ast` in memory using read-only SQLite URIs (`mode=ro&immutable=1`), checking printf specifiers and `<val_txt=...>`/`<img=...>` tags, keeping tw's lone-space row 1419 (`5,978` tw rows / `597` English fallbacks = `6,575` total), and writing deterministic stock-schema SQLite bytes (temp file in cache dir, immediately removed). Both originals stay untouched.
+  - **Next:** pause for owner confirmation on **P3 + P4** defaults, then build P3 + P4 → P5 → combined export + deploy.
 
 ## Status (revised 2026-11-30)
 
