@@ -63,6 +63,21 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
     - No original key is removed.
   - **Not uploaded.** The lab R2 key answers 401, and the upload path is open: the owner asked how uploading works without R2. Proposed: export the delta plus the indexes to a folder, send it as one tar with the owner's `scp`, unpack on the host and check per-folder digests. Then remove the stale converted files and `.items.json` and restart on the owner's go.
   - **Proposals still to write (pause for effort first):** the export path, the tw string table merge (built by Cherry, served only on `/arts_tx_tw_<ver>/`), and which packs and features to use.
+  - **Committed as `8c12bff`** (CI green). The owner allowed commits again on 2026-12-06.
+- **Later, 2026-12-06: the owner's picks.**
+  - **Upload path:** straight to the VPS, not through R2. `cherry-assets` exports the delta plus the indexes, the owner sends it with `scp`, and the main agent unpacks it and checks the digests. R2 is then no longer the master copy.
+  - **Places (#2), all new designs turned on:**
+    - 6 Squares: Frozen 2, Little Mermaid, Marvel, LINE PLAY 7th, the 8th-anniversary `square_8`, Pepper. One pack each; about +4.5 MB on the first-run download; plain Squares with no mini-games.
+    - 5 Garden looks, each with a matching landscape item.
+    - 11 Circle rooms, through a new room-choice feature.
+    - The 96 older map revisions are uploaded but listed only when a season uses one.
+  - **Features (#4), all of them:**
+    - Voice Book for all 7 butlers; 20 Avatar Pic frames.
+    - The tw table merge: tw text, with the 10.1 English as fallback where tw has no row or its placeholders differ.
+    - The 30 complete Lucky Spin themes, rotated; 35 dye tubes; Circle background 27.
+    - Circle room choice; 4 Treasure World season looks.
+    - The 21 completed pets need only a device check.
+  - **Next:** design proposals, one per piece, after the owner has had the chance to raise effort. The export path comes first, since every other piece needs the upload.
 
 ## Status (revised 2026-11-30)
 
