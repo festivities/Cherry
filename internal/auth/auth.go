@@ -159,12 +159,18 @@ type portMap struct {
 	P10123 int `json:"10123"`
 }
 
+// discoveryLimits are the server limits a patched client may use (stock clients keep their own).
+type discoveryLimits struct {
+	RecycleItems int `json:"recycle_items"`
+}
+
 type discovery struct {
-	Contract int      `json:"contract"`
-	Name     string   `json:"name"`
-	Server   string   `json:"server"`
-	Auth     []string `json:"auth"`
-	Ports    portMap  `json:"ports"`
+	Contract int             `json:"contract"`
+	Name     string          `json:"name"`
+	Server   string          `json:"server"`
+	Auth     []string        `json:"auth"`
+	Ports    portMap         `json:"ports"`
+	Limits   discoveryLimits `json:"limits"`
 }
 
 // discoveryBody builds GET /cherry/v1/info. auth lists the active mode; lab-guest and dev-fake cannot start on a public
@@ -181,7 +187,8 @@ func discoveryBody(cfg config.Config) ([]byte, error) {
 		}
 		*p.dst = n
 	}
-	return json.Marshal(discovery{Contract: 1, Name: cfg.ServerName, Server: "cherry " + Version, Auth: []string{cfg.AuthMode}, Ports: ports})
+	return json.Marshal(discovery{Contract: 1, Name: cfg.ServerName, Server: "cherry " + Version, Auth: []string{cfg.AuthMode}, Ports: ports,
+		Limits: discoveryLimits{RecycleItems: store.MaxRecycleItems}})
 }
 
 func listenPort(addr string) (int, error) {

@@ -89,7 +89,7 @@ func TestRoomShowcaseSeedAndInventory(t *testing.T) {
 	}
 	first := b.Result[0]
 	if first["seq"] != "100000" || first["cd"] != "RUWA000HR" || first["grade"] != "N" || first["categoryCode"] != "UWLPP" ||
-		first["price"] != float64(100) || first["newArrival"] != false || first["specialEffects"] != "" {
+		first["price"] != float64(100) || first["newArrival"] != nil || first["specialEffects"] != nil {
 		t.Fatalf("row shape = %v", first)
 	}
 	cats := map[string]string{}

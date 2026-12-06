@@ -86,9 +86,9 @@ func TestShopCatalogShapes(t *testing.T) {
 	row := items[0].(map[string]any)
 	// The only one-piece is a daily deal (every clothing item of this fixture is one: 3 candidates).
 	if len(items) != 1 || row["itemCode"] != "CUON004TV" || row["price"] != 625.0 || row["discountedPrice"] != 438.0 ||
-		row["paymentType"] != "GEM" || row["sellingIconType"] != "SALE" || row["specialEffects"] != "ANIMATION" ||
+		row["paymentType"] != nil || row["sellingIconType"] != "SALE" || row["specialEffects"] != "ANIMATION" ||
 		row["discount"] != true || row["sellingEnd"] == "" || row["discountEnd"] != row["sellingEnd"] ||
-		row["selling"] != true || row["display"] != true || row["soldout"] != false {
+		row["selling"] != true || row["display"] != true || row["soldout"] != nil {
 		t.Errorf("dress row = %v", row)
 	}
 	if _, ok := row["itemID"]; !ok {
@@ -419,7 +419,7 @@ func TestSaleFlagsOnRoutes(t *testing.T) {
 	if got := codesOf(dress); !slices.Equal(got, []string{"CUON004SR", "CUON004TV"}) {
 		t.Fatalf("Oct 26 MDRESS = %v", got)
 	}
-	if row := dress[0].(map[string]any); row["sellingIconType"] != "LIMIT" || row["discount"] != false || row["discountEnd"] != "" ||
+	if row := dress[0].(map[string]any); row["sellingIconType"] != "LIMIT" || row["discount"] != nil || row["discountEnd"] != nil ||
 		row["sellingEnd"] != strconv.FormatInt(time.Date(2026, time.November, 8, 6, 0, 0, 0, time.FixedZone("JST", 9*3600)).UnixMilli(), 10) {
 		t.Errorf("limited row = %v", row)
 	}

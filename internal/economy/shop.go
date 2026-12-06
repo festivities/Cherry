@@ -497,6 +497,22 @@ func priceKeys(it shopItem, deals dealSet, now time.Time) map[string]any {
 	return row
 }
 
+// fashionDefaults are the fashion row keys at their default. The client reads an absent key as "" or false, so a
+// fashion row omits them there; it only tests paymentType == "CASH", so GEM is omitted too.
+var fashionDefaults = map[string]any{"name": "", "representImageURL": "", "bigRepresentImageURL": "", "sellingIconType": "",
+	"specialEffects": "", "discount": false, "soldout": false, "sellingEnd": "", "discountEnd": "", "paymentType": "GEM"}
+
+// trimFashionRow drops the fashion row keys at their default. itemCode, itemID, price, discountedPrice, selling and
+// display always stay (an absent selling or display would read as false).
+func trimFashionRow(row map[string]any) map[string]any {
+	for k, def := range fashionDefaults {
+		if row[k] == def {
+			delete(row, k)
+		}
+	}
+	return row
+}
+
 // fashionSlots maps a fashion tab (M|F|A + DHAIR/HAIR, DRESS, TOPS, BTTM, SHOE, ACC, PTRN)
 // to the code prefix and category letters. Anything else, including SET and all, is empty.
 func fashionSlots(cat string) (prefix string, slots []string) {
@@ -574,7 +590,7 @@ func handleShopList(kind byte) http.HandlerFunc {
 				if it.Code[:2] == prefix && slices.Contains(slots, it.Code[2:4]) && onSale(it.Code, now) && !(animal && itemcode.HumanOnly(it.Code)) {
 					row := priceKeys(it, deals, now)
 					row["itemID"], row["representImageURL"], row["bigRepresentImageURL"] = it.ID, "", ""
-					rows = append(rows, row)
+					rows = append(rows, trimFashionRow(row))
 				}
 			}
 		case kindInterior:
@@ -931,7 +947,7 @@ func handleRecycle(interior bool) http.HandlerFunc {
 			httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 			return
 		}
-		if len(req.RecycleItems) == 0 || len(req.RecycleItems) > maxShopBatch {
+		if len(req.RecycleItems) == 0 || len(req.RecycleItems) > store.MaxRecycleItems {
 			shopError(w, r, raw, errRecycle, "bad recycle list")
 			return
 		}
@@ -959,6 +975,20 @@ func handleRecycle(interior bool) http.HandlerFunc {
 				}
 			}
 		}
+		// Lookups built once: the loop below would otherwise scan the room or the inventory for every item, under AccountsMu.
+		roomIdx := make(map[int64]int, len(acc.RoomItems)) // first index of each room seq
+		for i, ri := range acc.RoomItems {
+			if _, dup := roomIdx[ri.Seq]; !dup {
+				roomIdx[ri.Seq] = i
+			}
+		}
+		inventory, worn := map[string]bool{}, map[string]bool{}
+		for _, c := range store.AccountInventoryCodes(acc) {
+			inventory[c] = true
+		}
+		for _, c := range acc.ItemCodes {
+			worn[c] = true
+		}
 		sellCodes, sellSeqs := map[string]bool{}, map[int64]bool{}
 		var total int64
 		var names []string
@@ -976,8 +1006,8 @@ func handleRecycle(interior bool) http.HandlerFunc {
 			if interior {
 				// ReqRecycleInterior @0x1bdeab0 sends only invenSeq, exepectedPrice and price per row
 				// (no itemCode, no count): the item is found by seq alone. A code, if present, must match.
-				i := slices.IndexFunc(acc.RoomItems, func(ri store.RoomItem) bool { return ri.Seq == seq })
-				if sellSeqs[seq] || i < 0 || it.ItemCode != "" && acc.RoomItems[i].Cd != it.ItemCode {
+				i, found := roomIdx[seq]
+				if sellSeqs[seq] || !found || it.ItemCode != "" && acc.RoomItems[i].Cd != it.ItemCode {
 					shopError(w, r, raw, errRecycle, "unknown item")
 					return
 				}
@@ -985,14 +1015,14 @@ func handleRecycle(interior bool) http.HandlerFunc {
 				paid = acc.RoomItems[i].Paid
 				sellSeqs[seq] = true
 			} else {
-				if sellCodes[it.ItemCode] || !slices.Contains(store.AccountInventoryCodes(acc), it.ItemCode) {
+				if sellCodes[it.ItemCode] || !inventory[it.ItemCode] {
 					shopError(w, r, raw, errRecycle, "unknown item")
 					return
 				}
 				sellCodes[it.ItemCode] = true
 				paid = acc.PaidPrices[it.ItemCode]
 			}
-			if interior && inUse[seq] || !interior && slices.Contains(acc.ItemCodes, it.ItemCode) {
+			if interior && inUse[seq] || !interior && worn[it.ItemCode] {
 				shopError(w, r, raw, errInUse, "item in use")
 				return
 			}

@@ -19,6 +19,9 @@ func IsLab(aid string) bool { return !config.IdentityMode() && LabAids[aid] }
 // MaxBalance keeps every balance inside the client's int32 asInt.
 const MaxBalance = 1 << 30
 
+// MaxRecycleItems is the most items one POST inven/recycle/closet/v2 or inven/recycle/interior may carry; announced to clients in GET /cherry/v1/info `limits.recycle_items` (stock clients send at most 100).
+const MaxRecycleItems = 500
+
 // LedgerDeltas is a set of signed balance changes applied together. Smiles is the earned
 // Atelier currency (Garden gathering pays it, economy/gathering.go).
 type LedgerDeltas struct{ Gems, Cash, FaceTickets, Smiles int64 }

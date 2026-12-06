@@ -227,8 +227,8 @@ func invenInteriorRows(w http.ResponseWriter, items []store.RoomItem, priceOf fu
 		Seq            string `json:"seq"`
 		Cd             string `json:"cd"`
 		Price          int    `json:"price"`
-		NewArrival     bool   `json:"newArrival"`
-		SpecialEffects string `json:"specialEffects"`
+		NewArrival     bool   `json:"newArrival,omitempty"`
+		SpecialEffects string `json:"specialEffects,omitempty"`
 		Grade          string `json:"grade"`
 		CategoryCode   string `json:"categoryCode"`
 	}

@@ -640,7 +640,7 @@ func TestDiscoveryDocument(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Set-Cookie") != "" {
 		t.Fatalf("discovery = %d headers %v", rec.Code, rec.Header())
 	}
-	const want = `{"contract":1,"name":"Operator Name","server":"cherry dev","auth":["dev-fake"],"ports":{"80":80,"443":18443,"10000":10000,"10123":10123}}`
+	const want = `{"contract":1,"name":"Operator Name","server":"cherry dev","auth":["dev-fake"],"ports":{"80":80,"443":18443,"10000":10000,"10123":10123},"limits":{"recycle_items":500}}`
 	if got := rec.Body.String(); got != want {
 		t.Fatalf("discovery body\n got %s\nwant %s", got, want)
 	}

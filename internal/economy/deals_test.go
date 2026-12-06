@@ -176,8 +176,8 @@ func TestSaleRowsAndDealBuy(t *testing.T) {
 				r["sellingEnd"] != nextDay || r["discountEnd"] != nextDay {
 				t.Errorf("deal row %v", r)
 			}
-		} else if r["discount"] != false || r["discountedPrice"] != r["price"] || r["sellingIconType"] != "" ||
-			r["sellingEnd"] != "" || r["discountEnd"] != "" {
+		} else if r["discount"] != nil || r["discountedPrice"] != r["price"] || r["sellingIconType"] != nil ||
+			r["sellingEnd"] != nil || r["discountEnd"] != nil {
 			t.Errorf("plain row %v", r)
 		}
 	}
@@ -233,7 +233,7 @@ func TestLimitedWindows(t *testing.T) {
 		switch {
 		case c.end == "" && row != nil:
 			t.Errorf("%s: %s listed outside its window: %v", c.name, c.code, row)
-		case c.end != "" && (row == nil || row["sellingIconType"] != "LIMIT" || row["sellingEnd"] != c.end || row["discountEnd"] != "" || row["discount"] != false):
+		case c.end != "" && (row == nil || row["sellingIconType"] != "LIMIT" || row["sellingEnd"] != c.end || !isAbsentOr(row["discountEnd"], "") || !isAbsentOr(row["discount"], false)):
 			t.Errorf("%s: %s row %v, want LIMIT ending %s", c.name, c.code, row, c.end)
 		}
 	}

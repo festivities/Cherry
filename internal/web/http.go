@@ -655,10 +655,10 @@ type closetInventoryItem struct {
 	InvenSeq       string `json:"invenSeq"`
 	Count          int    `json:"count"`
 	Price          int    `json:"price"`
-	NewArrival     bool   `json:"newArrival"`
-	SpecialEffects string `json:"specialEffects"`
+	NewArrival     bool   `json:"newArrival,omitempty"`
+	SpecialEffects string `json:"specialEffects,omitempty"`
 	Grade          string `json:"grade"`
-	DyeType        int    `json:"dyeType"`
+	DyeType        int    `json:"dyeType,omitempty"`
 	// ColorAndTransparencies is set for a dyed garment only (omitted otherwise, so undyed rows stay as they were).
 	ColorAndTransparencies []store.DyeColor `json:"colorAndTransparencies,omitempty"`
 }
