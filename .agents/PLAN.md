@@ -74,7 +74,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
     - **Spawns:** all 12 skin rooms and the 6 new Squares match their packs' grid size and `AVATAR_START` exactly (read from the `.mworld` header of each pack).
     - **P5 transactions:** buy goes through `circleTxAid` (circle save + ledger, compensated on failure); `Clone` copies `OwnedSkins`; a re-join keeps the reset spawn, so no avatar is duplicated.
 - **Deploy readiness (reference check):** every file the new data names (spin themes, season looks, dye tubes, background 27, 6×44 voices, 20 frames, all Square/Garden/Circle packs, the 5 landscape items) is already in production's plan (`qbe-1.tar.plan.tsv`) except the 31 the next export must carry: 24 `static/cache/circleskin/…` pictures, 6 `animation/world_icon/` Square icons and `static/tx-tw/arts_strings.ast`. **Until that export is applied, this code refuses to start on production**: `verifyCircleData` fails on the embedded `circle.json` skin pictures, and `cmd/cherry` treats an operator-data error as fatal (`opdata` `LoadFrom` → `loadOperatorData` → `Fatalf`). Export and apply first, then deploy the binary.
-- **Later, 2026-12-06 ~18:20–19:40: player reports, read-only on production, then server changes (owner's go; built, NOT deployed).**
+- **Later, 2026-12-06 ~18:20–21:00: player reports, read-only on production. Optimizations were built, then undone by the owner. Nothing deployed.**
   - **Review fix** `0a1d4b4` pushed, CI green.
   - **Recycle "Network Error" (aid 7386):**
     - All 40 recycles answered 200 in ~2 ms. The player's session and gateway connections drop every 30 s – 2 min, closed by the client with no app restart, and each drop shows up as the error.
@@ -83,15 +83,27 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
   - **Slow large recycles (aid 5565):**
     - Each 100-item group was ~300 ms on 2026-12-05: one extra round trip on the old APK (`Expect: 100-continue`), not server work. Locally 100 items take 2–7 ms with the database.
     - Groups are a client literal of 100, sent one at a time.
-  - **Slow Fashion Shop tabs (aid 3162):** lists of up to 15,543 rows. The client parses and copies them before it shows anything (REFERENCE "List size and recycle groups").
+  - **Slow Fashion Shop tabs (aid 3162):** after the qbe import a tab lists every item of its slots: Accessories 15,543 rows (4.6 MB raw, 168 KB gzipped), Dresses 6,032, Hair 4,010, Shoes 3,033. The client parses and deep-copies the whole reply before it shows the tab.
+  - **Client research:** `%TEMP%\opencode\cherry\shoplist-20261206\shoplist-spec.md`. The main agent re-checked these points in IDA:
+    - every shop and inventory row key is read through plain jsoncpp accessors with no presence check;
+    - one copy of the shop item array is unused;
+    - the closet reply makes an unused `FastWriter` pass;
+    - recycle groups are a literal 100, sent one after the reply of the previous one.
   - **Dress buy refusals:** "already owned" refusals rose from ~250 to ~1,300 an hour after the import. Players are buying heavily (7,701 dress purchases in hour 17); not a fault.
-  - **Built on `main` (next deploy):**
-    - fashion rows without default keys;
-    - closet and interior inventory rows without always-default keys;
-    - recycle accepts 500 items per request (`store.MaxRecycleItems`) with lookups built once;
-    - `/cherry/v1/info` `limits.recycle_items`.
-  - **Raspberry asked** (CONTRACT §10 2026-12-06 ~19:30) for the unused-copy patches (shop reply, closet reply) and server-sized recycle groups.
-  - **Still open for players:** the real fix for the Fashion Shop is fewer rows per tab (Option 2: owner's call, it changes what is buyable on a given day). The device timing of a tab switch has not been run (AVD Raspberry signs in aid 10: ask first).
+  - **Undone (owner, 2026-12-06 ~21:00: "I don't know what I want yet").** Built and pushed in `ffd9054` (code) and `3c68113` (docs), then reverted to `0a1d4b4`'s code and docs:
+    - fashion and inventory rows without default keys;
+    - the 500-item recycle limit and `/cherry/v1/info` `limits.recycle_items`;
+    - the CONTRACT §10 requests to Raspberry (unused-copy patches A/B, server-sized recycle groups).
+
+    **This session's deployment contains only P2–P6, plus the P6 spin fix `0a1d4b4`.**
+  - **Options the owner may come back to:**
+    - Fashion Shop: fewer rows per tab (Option 2), or trimming default keys (about a third less client work [I]).
+    - Raspberry patch A: about a quarter less work on a shop tab switch [I].
+    - Raspberry patch B: a faster Closet and closet-recycle open.
+    - Bigger recycle groups: about 3–4× fewer waits, needing a server limit plus a discovery-gated client patch.
+    - A server in Asia: Vietnam/Indonesia/Thailand → Singapore ~20–60 ms vs ~180–300 ms to Germany. This cuts recycle time 5–10×, but not the phone-side list work.
+    - Active players (7 days, game country): ID 30 %, TH 20 %, CN 11 %, KR 5 %, TW 4 %, US 2.6 %, unset 20 %.
+    - No device timing has been run (AVD Raspberry signs in aid 10: ask first).
 - **Still open for the deploy (owner's go needed):** the combined export, the binary, the `published_documents` check (`squares.json` v1 on production shadows the six new Squares and their packs) and a device check on AVD Raspberry (ask first). On the device, check the Circle respawn after a skin change (does the client re-send relay start and redraw the others?), the tw table in game language 14, the Square theme 12/13 "Invite Friend" quirk, and one `diary*` frame.
 
 ## Status (revised 2026-11-30)

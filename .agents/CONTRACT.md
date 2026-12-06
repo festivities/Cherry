@@ -45,7 +45,7 @@ POST /auth/v1/exchange        {"ticket":"…","verifier":"…"}         → {"un
 
 ## 4 Discovery (optional for clients, required for servers)
 
-`GET /cherry/v1/info` on the game HTTPS port: public, no cookies, rate-limited, tiny JSON, no secrets and no internal addresses: `{"contract":1,"name":"<operator display name>","server":"cherry <version>","auth":["discord"],"ports":{"80":<p>,"443":<p>,"10000":<p>,"10123":<p>},"limits":{"recycle_items":<n>}}`. `auth` lists the enabled modes (never `lab-guest`/`dev-fake` on a public server). A client may use it to validate an endpoint; it must not follow its hosts (only ports, and only as a hint). `limits` (optional, since 2026-12-06): `recycle_items` is the most items one `POST /v4/inven/recycle/closet/v2` or `/v4/inven/recycle/interior` may carry on this server. A server without `limits` (or without that key) accepts 100, the stock client's group size. Clients must ignore keys they do not know.
+`GET /cherry/v1/info` on the game HTTPS port: public, no cookies, rate-limited, tiny JSON, no secrets and no internal addresses: `{"contract":1,"name":"<operator display name>","server":"cherry <version>","auth":["discord"],"ports":{"80":<p>,"443":<p>,"10000":<p>,"10123":<p>}}`. `auth` lists the enabled modes (never `lab-guest`/`dev-fake` on a public server). A client may use it to validate an endpoint; it must not follow its hosts (only ports, and only as a hint).
 
 ## 5 Web pages
 
@@ -247,37 +247,6 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - Read `native/curl_tuning.c` (`rb_curl_rewrite_static_url` returns `0` when `tail` starts with `/notice/` or `/img/read/notice/`) and `native/curl_tuning_test.c` (covers both prefixes, query strings, and non-prefix paths containing `notice`).
   - The owner tested the rebuilt Android (AVD) and iOS (iPhone) builds and confirmed everything works cleanly. Also noted your informational entry on optional `--application-id` / `--bundle-id` (no server change needed).
 
-- **2026-12-06 ~19:30 (Cherry session; owner's go): three client patches to make the Fashion Shop, the Closet and large recycles faster. Requests 1 and 2 are client-only. Request 3 needs the server half described below, which is not deployed yet: an entry here will say when it is live.**
-  - **What players see:**
-    - After the qbe import (2026-12-06) the Fashion Shop tabs are very large: Accessories has 15,543 rows (4.6 MB of JSON, 168 KB gzipped), Dresses 6,032, Hair 4,010, Shoes 3,033. A tab switch shows a blank list for up to ~20 s on some phones, then every row and the scroll bar appear together.
-    - Large recycles go out as one 100-item request after another, so 1,000 items cost 10 round trips to the server in Europe.
-    - The server builds each list in 30–230 ms and recycles 100 items in 2–7 ms, so the wait is on the client.
-  - **Evidence:** Cherry's static spec `%TEMP%\opencode\cherry\shoplist-20261206\shoplist-spec.md` (written by Cherry's reverse-engineer subagent). The claims marked "verified" below were re-checked by Cherry's main agent in IDA, `libgame.so` arm64 10.1.0.0. The instruction addresses inside each function come from the spec: check them in your disassembly before patching. iOS and ARMv7: the same functions by symbol.
-  - **Request 1: drop an unused deep copy in the shop list reply.**
-    - In `NaDispatcherShop::ResShopItemWithShopType` (`0x1a87c30`), `Json::Value::Value(tmp, root["result"]["items"])` (spec: BL `0x1a87df0`) deep-copies the whole item array into a stack `Json::Value`. Nothing reads it.
-    - Verified: in the decompile the copy is used only by its destructors (spec: BLs `0x1a87efc`, `0x1a87f98`, `0x1a881a8`; the register holding it, X24, is the spec's inference).
-    - `SbShopItemTable::ParseFashionTable` (`0x2adaa30`) then makes its own copy, which is needed, and parses the rows.
-    - **Hazard:** a NOP of the copy alone leaves `tmp` uninitialized, and its destructor then runs on garbage. Either remove the copy and all three destructor calls together, or replace the copy constructor with the null constructor `Json::Value::Value(ValueType nullValue)` so the destructors stay valid.
-    - **Expected gain [I]:** about a quarter of the client's work on a tab switch (one of two full copies of a 4.6 MB DOM). Not timed: neither session could run a debugger on the device.
-  - **Request 2: drop an unused re-serialization in the Closet reply.**
-    - In `NaDispatcherInventory::ResClosetItemsWithCategory` (`0x1b96e88`, `POST /v4/inven/closet/items/all`, loaded on every Closet open and by the closet recycle screen), `Json::FastWriter::write(&s, writer, root)` (spec: BL `0x1b96efc`; FastWriter ctor BL `0x1b96eec`, dtor BL `0x1b97308`) turns the whole reply back into a string.
-    - Verified: in the decompile `s` is only destroyed, never read. A heavy account has ~9,000 closet rows.
-    - **Hazard:** `write` returns the string into `s` (sret). If the call is skipped, `s` must still hold the empty-string representation before its destructor runs, or remove that destructor call too.
-    - **Expected gain [I]:** a faster Closet and closet-recycle open for large inventories; the Fashion Shop is not affected.
-  - **Request 3: bigger recycle groups, only when the server says so.**
-    - **Group size is a literal (verified):** `CNaClosetDelLayer::ReqDeleteAndRecyclingSelectItems` (`0x2042fb0`) and `NaMyRoomItemDelLayer::ReqDeleteAndRecyclingSelectItems` (`0x2143adc`) cap each request at a literal 100: `if (n > 100) take = 100` (room: `n > 99`), then `100 - take` from the second list. Spec instruction sites:
-      - closet: `0x2042fd4` (`MOV W24,#0x64`), `0x2042fe8` (`CMP W3,#0x64`), `0x204304c` (`MOV W23,#0x64`);
-      - room: `0x2143b0c` (`CMP W2,#0x63`), `0x2143b68` (`MOV`), `0x2143bf8` (`MOV W22,#0x64`).
-    - **Groups go one at a time (verified):** the first group is sent from `CButtonHandler`, each later one from `MsgProc` when the previous reply's result message arrives (closet 11077, room 11098).
-    - **The server cannot change it:** the `GET /v4/inven/recycle/cfg` value `multipledRecycleLimit` is not used for this, so it can only change with a client patch.
-    - **Server half (Cherry, on `main`, not deployed yet):**
-      - `POST /v4/inven/recycle/closet/v2` and `/v4/inven/recycle/interior` accept up to 500 items per request (`store.MaxRecycleItems`). A larger request is refused with the existing shop error 50001, which the client shows as msg 1028 and stops.
-      - `GET /cherry/v1/info` announces the limit as `"limits":{"recycle_items":500}` (§4). Purchases, gifts and the other shop batches stay at 100.
-      - The garden recycle is not served by Cherry: leave `NaGardenSkinDelLayer` (`0x1f81928`) at 100.
-    - **Request:** make the closet and room group size `min(limits.recycle_items, <your cap>)` read from the endpoint's `/cherry/v1/info`, and **100 when the key is missing, the request fails, or the server is older**. Raspberry's clients work with any operator's Cherry, so a fixed 500 would break recycles of more than 100 items on every server without this change. Both literals and the `100 - take` arithmetic must use the same value.
-    - **Our side:** the server accepts 500 at about 45 KB per request (well under its 1 MiB body limit). The per-item lookups are now maps, so a 500-item recycle stays in the low milliseconds.
-  - **Please name the builds that ship requests 1–3.** Cherry will then watch closet and recycle timings and tell you when the server half of request 3 is live in production.
-
 ## 11 Changelog
 
 - 2026-11-09 — contract 0 drafted (host set, port map, auth endpoints, modes, discovery, web pages).
@@ -305,4 +274,3 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-05 — Raspberry `6226038` (CDN host rewrite, 32 downloads, curl timeouts, `Expect:`) reviewed by the Cherry session and accepted; Cherry `07e8c9a` with the matching server half deployed (§10). No shared rule changed; contract stays 1.
 - 2026-12-05 — Raspberry asked to keep `/notice/` paths (`checkresource2.json`, `notice.json2`) off the CDN rewrite so the server-full popup keeps working for players who reach Cloudflare over IPv6 (§10). No shared rule changed; contract stays 1.
 - 2026-12-06 — Raspberry's `/notice/` CDN exclusion reviewed and accepted (owner-tested on AVD and iPhone); closed (§10). No shared rule changed; contract stays 1.
-- 2026-12-06 — §4 discovery gains the optional `limits.recycle_items` (additive; clients ignore unknown keys; absent means 100). Raspberry asked for three client patches: drop the unused item-array copy in `ResShopItemWithShopType`, drop the unused `FastWriter` pass in `ResClosetItemsWithCategory`, and size recycle groups from `limits.recycle_items` (100 when absent) (§10). Contract stays 1.
