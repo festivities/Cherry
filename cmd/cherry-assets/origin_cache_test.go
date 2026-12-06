@@ -45,9 +45,9 @@ func TestDeviceRendersAreNotOriginals(t *testing.T) {
 	}
 }
 
-// TestCacheOriginsFromTheArchive: the origin list holds the robo dye tubes, lpbackup's two dye tubes and the 74 circle
-// pictures (robo's 23 symbols and 18 backgrounds, then the 22 symbols and 11 backgrounds only Quacky has; no composite);
-// no key is listed twice, and the origin check passes.
+// TestCacheOriginsFromTheArchive: the origin list holds the robo dye tubes, lpbackup's two dye tubes, qbe's 64 more tubes
+// and the 75 circle pictures (robo's 23 symbols and 18 backgrounds, the 22 symbols and 11 backgrounds only Quacky has, and
+// background 27 only qbe has; no composite), and qbe's butler voices; no key is listed twice, and the origin check passes.
 func TestCacheOriginsFromTheArchive(t *testing.T) {
 	testutil.RequireArchive(t)
 	objs, err := origObjects()
@@ -76,8 +76,14 @@ func TestCacheOriginsFromTheArchive(t *testing.T) {
 	if keys["static/cache/circle_symbol_image/circle_logo_sb_36_bg_18.png"] {
 		t.Error("a client render is listed")
 	}
-	if counts["circle_symbol_image"] != 74 || counts["dye"] != 38 {
-		t.Errorf("cache objects: circle_symbol_image %d (want 74), dye %d (want 38)", counts["circle_symbol_image"], counts["dye"])
+	if counts["circle_symbol_image"] != 75 || counts["dye"] != 102 {
+		t.Errorf("cache objects: circle_symbol_image %d (want 75), dye %d (want 102)", counts["circle_symbol_image"], counts["dye"])
+	}
+	for _, k := range []string{"static/cache/butler/butler_voice_master/1/voice_001.ogg", "static/cache/butler/butler_voice_master/7/voice_045.ogg",
+		"static/cache/butler/butler_voice_master/3/voice_069.ogg", "static/cache/circle_symbol_image/circle_logo_bg_27.png"} {
+		if !keys[k] {
+			t.Errorf("%s is not listed", k)
+		}
 	}
 	if err := checkOrigins(objs, archiveRoots); err != nil {
 		t.Fatal(err)

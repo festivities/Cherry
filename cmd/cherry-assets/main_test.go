@@ -355,3 +355,82 @@ func TestOnlyCat(t *testing.T) {
 		t.Fatalf("input slice mutated: %+v", objs)
 	}
 }
+
+// minimalRoot is a first root with every folder the planner requires and one item, custom/123 (artsitem only).
+func minimalRoot(t *testing.T, extra ...string) string {
+	t.Helper()
+	return writeTree(t, append([]string{
+		"animation/a.png", "sound/BGM.ogg", "stringtable/arts_strings.ast", "UIResource/UIImage_hd/c.png",
+		"garden/1908231803.mworldpack", "world/2201202900.mworldpack",
+		"item/custom/123/1409_iteminfo.artsitem", "item/dress/README", "item/interior/README", "item/tile/README",
+		"item/pet/README", "item/garden/README",
+		"cache/action/00005_chatting_deco_action_hello.png",
+	}, extra...)...)
+}
+
+// A zero-filled file (an iOS download that never completed) is a partial download: it is skipped, and a later root's
+// intact copy fills the key (the robo backup's interior 123400191, healed by qbe).
+func TestZeroFilledFileIsPartial(t *testing.T) {
+	first := minimalRoot(t)
+	zero := filepath.Join(first, "item", "custom", "123", "0_0.png")
+	if err := os.WriteFile(zero, make([]byte, 100), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !zeroFilled(zero) || !partialFile(zero, "0_0.png", 100) {
+		t.Fatal("a zero-filled file is not partial")
+	}
+	if zeroFilled(filepath.Join(first, "animation", "a.png")) {
+		t.Fatal("a file with content is zero-filled")
+	}
+	later := writeTree(t, "item/custom/123/0_0.png")
+	objs, err := buildObjects([]string{first, later})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range objs {
+		if o.key == "static/item/custom/123/0_0.png" {
+			if o.path != filepath.Join(later, "item", "custom", "123", "0_0.png") {
+				t.Fatalf("0_0.png planned from %s, want the later root's intact copy", o.path)
+			}
+			return
+		}
+	}
+	t.Fatal("0_0.png is not planned")
+}
+
+// An iOS shop thumbnail (cache/arts_item_<kind>_<id>/dp.png) fills an item's missing dp.png. It never replaces a
+// dp.png any root has in its item folder (even a later root), never makes a dp-only item, and set thumbnails and
+// unknown kinds are ignored.
+func TestThumbnailFillsMissingDp(t *testing.T) {
+	first := minimalRoot(t,
+		"item/custom/456/1409_iteminfo.artsitem",
+		"cache/arts_item_custom_123/dp.png", // item 123 has no dp.png: filled from here
+		"cache/arts_item_custom_456/dp.png", // a later root's item folder has it: that one wins
+		"cache/arts_item_custom_789/dp.png", // no root has item 789: no dp-only folder
+		"cache/arts_item_set_210000304/dp.png",
+		"cache/arts_item_custom_x/dp.png",
+	)
+	later := writeTree(t, "item/custom/456/dp.png")
+	objs, err := buildObjects([]string{first, later})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, o := range objs {
+		if strings.HasSuffix(o.key, "/dp.png") {
+			got[o.key] = o.path
+		}
+	}
+	want := map[string]string{
+		"static/item/custom/123/dp.png": filepath.Join(first, "cache", "arts_item_custom_123", "dp.png"),
+		"static/item/custom/456/dp.png": filepath.Join(later, "item", "custom", "456", "dp.png"),
+	}
+	if len(got) != len(want) {
+		t.Fatalf("dp.png objects = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s from %q, want %q", k, got[k], v)
+		}
+	}
+}

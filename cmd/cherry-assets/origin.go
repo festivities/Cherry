@@ -84,6 +84,10 @@ var origSources = append([]origSource{
 	{top: "cache", base: roboDataset, tree: "butler/butler_voice_master"},
 	// Butler memory pictures (butlers.json memories, economy memoryPicture): the robo iOS cache's memory art, served at /cherry/butler/memory/<file>.png.
 	{top: "cache", base: roboDataset, tree: "butler/butler_memory_master"},
+	// The qbe iOS cache: voice lines for the other six butlers (1, 2, 4, 5, 6, 7; 44 each; Merry's 3 is robo's above, a
+	// key listed earlier wins) and four more Treasure World season looks (2019-04 .. 2020-01 stamps).
+	{top: "cache", base: qbeDataset, tree: "butler/butler_voice_master"},
+	{top: "cache", base: qbeDataset, tree: "season_master"},
 }, cacheSources()...)
 
 // origRoot is the folder a source's files are under.
@@ -137,7 +141,7 @@ func origObjects() ([]*object, error) {
 			if err != nil {
 				return err
 			}
-			if (src.device && partialFile(d.Name(), info.Size())) || deviceRender.MatchString(d.Name()) {
+			if (src.device && partialFile(p, d.Name(), info.Size())) || deviceRender.MatchString(d.Name()) {
 				return nil
 			}
 			rel := joinRel(src.tree, filepath.ToSlash(mustRel(root, p)))
