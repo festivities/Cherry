@@ -313,12 +313,12 @@ func treasurePhaseName(p economy.TreasurePhase) string {
 func treasureSeasonInfo(d *economy.TreasureData, cyc economy.TreasureCycle) []byte {
 	var b []byte
 	text := func(field uint64, v string) { b = pbLen(b, field, []byte(v)) }
-	text(1, economy.TreasureBoardPicture(d)) // SkinUrl: the board picture (data art.board)
-	text(2, economy.TreasureSeasonPicture(2))
-	text(3, "")                               // DiceType (no reader found)
-	text(4, economy.TreasureSeasonPicture(4)) // MainBannerNomalUrl
-	text(5, economy.TreasureSeasonPicture(5)) // MainBannerRewardUrl
-	text(6, "")                               // RankingPointFontColor (no reader found)
+	text(1, economy.TreasureBoardPictureFor(d, cyc.ID)) // SkinUrl: the board picture (data art.board / season look)
+	text(2, economy.TreasureSeasonPictureFor(d, cyc.ID, 2))
+	text(3, "")                                             // DiceType (no reader found)
+	text(4, economy.TreasureSeasonPictureFor(d, cyc.ID, 4)) // MainBannerNomalUrl
+	text(5, economy.TreasureSeasonPictureFor(d, cyc.ID, 5)) // MainBannerRewardUrl
+	text(6, "")                                             // RankingPointFontColor (no reader found)
 	b = pbVar(b, 7, uint64(d.Tickets.PerRoll))
 	text(8, d.Names.Ticket)
 	text(9, d.Names.Coin)
@@ -328,14 +328,14 @@ func treasureSeasonInfo(d *economy.TreasureData, cyc economy.TreasureCycle) []by
 	b = pbLen(b, 13, treasureAvatar(d.NPCs[1]))
 	for f := uint64(14); f <= 22; f++ { // RankingPointOneUrl .. BgImgUrl .. QuestButtonUrl: image paths
 		if f == 20 {
-			text(f, economy.TreasureBackgroundPicture(d)) // BgImgUrl: the background (data art.background)
+			text(f, economy.TreasureBackgroundPictureFor(d, cyc.ID)) // BgImgUrl: the background (data art.background / season look)
 			continue
 		}
-		text(f, economy.TreasureSeasonPicture(f))
+		text(f, economy.TreasureSeasonPictureFor(d, cyc.ID, f))
 	}
 	b = pbVar(b, 23, uint64(cyc.Start.Unix()))
 	b = pbVar(b, 24, uint64(cyc.End.Unix()))
-	text(25, economy.TreasureSeasonPicture(25))
+	text(25, economy.TreasureSeasonPictureFor(d, cyc.ID, 25))
 	return b
 }
 

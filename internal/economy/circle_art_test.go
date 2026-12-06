@@ -33,8 +33,8 @@ func TestCircleArtOK(t *testing.T) {
 func TestCircleLogoListRows(t *testing.T) {
 	testutil.RequireArchive(t)
 	d := ActiveCircleData()
-	if len(d.Logos) != 46 || len(d.Backgrounds) != 30 {
-		t.Fatalf("logos %d, backgrounds %d; want 46 and 30", len(d.Logos), len(d.Backgrounds))
+	if len(d.Logos) != 46 || len(d.Backgrounds) != 31 {
+		t.Fatalf("logos %d, backgrounds %d; want 46 and 31", len(d.Logos), len(d.Backgrounds))
 	}
 	rows := circleLogoView(d.Logos)
 	if rows[0].LogoID != 1940001001 || rows[0].LogoImagePath != "cherry/circle/circle_logo_sd_dp.png" {

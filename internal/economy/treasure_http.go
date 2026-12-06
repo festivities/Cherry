@@ -58,8 +58,8 @@ func TreasureArtPath(file string) string {
 	return strings.TrimPrefix(treasureArtPrefix, "/") + path.Base(file)
 }
 
-// TreasureSeasonPicture is the SeasonInfo path of a picture field: the original art or a Cherry-drawn button, relative to
-// the static base; "" for a field without art (the client draws nothing for an empty path).
+// TreasureSeasonPicture is the SeasonInfo path of a picture field for the default season look: the original art relative
+// to the static base; "" for a field without art (the client draws nothing for an empty path).
 func TreasureSeasonPicture(field uint64) string {
 	if file, ok := TreasureSeasonArt[field]; ok {
 		return TreasureArtPath(file)
@@ -67,9 +67,31 @@ func TreasureSeasonPicture(field uint64) string {
 	return ""
 }
 
+// TreasureSeasonPictureFor is the SeasonInfo path of a picture field for seasonID, using d.Art.Looks when configured.
+func TreasureSeasonPictureFor(d *TreasureData, seasonID int64, field uint64) string {
+	if lk, ok := d.lookFor(seasonID); ok {
+		if f := lk.fieldFile(field); f != "" {
+			return TreasureArtPath(treasureSeasonDir + f)
+		}
+		return ""
+	}
+	return TreasureSeasonPicture(field)
+}
+
 // TreasureBoardPicture is the SeasonInfo path of the board picture art.board names in d (SkinUrl): relative to the static base,
 // no leading slash; "" for a blank name. The v1 board's path carries the crc of the ring and the rates.
 func TreasureBoardPicture(d *TreasureData) string {
+	return TreasureBoardPictureFor(d, d.Season.ID)
+}
+
+// TreasureBoardPictureFor is TreasureBoardPicture for seasonID: when art.board is "original" and art.looks is set, it
+// picks that season's board picture.
+func TreasureBoardPictureFor(d *TreasureData, seasonID int64) string {
+	if d.Art.Board == treasureOriginalStem {
+		if lk, ok := d.lookFor(seasonID); ok {
+			return TreasureArtPath(treasureSeasonDir + lk.Board)
+		}
+	}
 	if f := treasureBoardFile(d); f != "" {
 		return TreasureArtPath(f)
 	}
@@ -78,6 +100,17 @@ func TreasureBoardPicture(d *TreasureData) string {
 
 // TreasureBackgroundPicture is the SeasonInfo path of the background art.background names in d (BgImgUrl); "" for a blank name.
 func TreasureBackgroundPicture(d *TreasureData) string {
+	return TreasureBackgroundPictureFor(d, d.Season.ID)
+}
+
+// TreasureBackgroundPictureFor is TreasureBackgroundPicture for seasonID: when art.background is "original" and art.looks
+// is set, it picks that season's background picture.
+func TreasureBackgroundPictureFor(d *TreasureData, seasonID int64) string {
+	if d.Art.Background == treasureOriginalStem {
+		if lk, ok := d.lookFor(seasonID); ok {
+			return TreasureArtPath(treasureSeasonDir + lk.Background)
+		}
+	}
 	if f := treasureBgFile(d); f != "" {
 		return TreasureArtPath(f)
 	}
@@ -85,7 +118,7 @@ func TreasureBackgroundPicture(d *TreasureData) string {
 }
 
 // HandleTreasureArt serves GET /cherry/treasure/<name>: a Cherry-drawn board or background, or an original file the season
-// art names.
+// art or configured season looks name.
 func HandleTreasureArt(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, treasureArtPrefix)
 	if r.Method != http.MethodGet {
@@ -101,6 +134,20 @@ func HandleTreasureArt(w http.ResponseWriter, r *http.Request) {
 	for _, f := range append(slices.Collect(maps.Values(TreasureSeasonArt)), treasureBoardOriginal, treasureBgOriginal) {
 		if path.Base(f) == name {
 			file = f
+			break
+		}
+	}
+	if file == "" {
+		for _, lk := range ActiveTreasureData().Art.Looks {
+			for _, f := range lk.allFiles() {
+				if f.file == name {
+					file = treasureSeasonDir + f.file
+					break
+				}
+			}
+			if file != "" {
+				break
+			}
 		}
 	}
 	if file == "" {

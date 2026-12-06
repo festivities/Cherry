@@ -41,15 +41,57 @@ type Spin struct {
 	Jackpot SpinGame `json:"jackpot"`
 }
 
-// SpinGame is one spin: its id (the spinSeq the client sends back), title, free play rule, optional original UI art,
-// tiers and locale texts.
+// SpinGame is one spin: its id (the spinSeq the client sends back), title, free play rule, optional original UI art
+// (and optional weekly rotating themes), tiers and locale texts.
 type SpinGame struct {
 	ID        int64        `json:"id"`
 	Title     string       `json:"title"`
 	FreeDaily bool         `json:"free_daily"`
 	Art       SpinArt      `json:"art,omitempty"`
+	Themes    []SpinArt    `json:"themes,omitempty"`
 	Tiers     []SpinTier   `json:"tiers"`
 	Locales   []SpinLocale `json:"locales"`
+}
+
+// spinWeekIndex returns the game-week number at t: a week rolls over every Monday at 06:00 JST (matching the 06:00 JST
+// game day). 1970-01-01 was Thursday (day 0), so day 4 (1970-01-05) is Monday and (day+3)/7 increments on Monday.
+func spinWeekIndex(t time.Time) int64 {
+	day := (t.Unix() + 3*3600) / 86400
+	if t.Unix()+3*3600 < 0 && (t.Unix()+3*3600)%86400 != 0 {
+		day--
+	}
+	w := day + 3
+	if w < 0 {
+		return (w - 6) / 7
+	}
+	return w / 7
+}
+
+// activeArt returns the SpinArt in force at now: when Themes is non-empty it rotates weekly and falls back to g.Art for
+// any omitted panel (e.g. list_bg, detail_bg, title_bg).
+func (g *SpinGame) activeArt(now time.Time) SpinArt {
+	if len(g.Themes) == 0 {
+		return g.Art
+	}
+	n := int64(len(g.Themes))
+	idx := ((spinWeekIndex(now) % n) + n) % n
+	art := g.Themes[idx]
+	if art.BG == "" {
+		art.BG = g.Art.BG
+	}
+	if art.Deco == "" {
+		art.Deco = g.Art.Deco
+	}
+	if art.ListBG == "" {
+		art.ListBG = g.Art.ListBG
+	}
+	if art.DetailBG == "" {
+		art.DetailBG = g.Art.DetailBG
+	}
+	if art.TitleBG == "" {
+		art.TitleBG = g.Art.TitleBG
+	}
+	return art
 }
 
 // SpinArt holds optional original UI picture paths (relative to cache/luckyspin/) for one spin game. Empty fields fall
@@ -122,7 +164,7 @@ func spinArtPathOK(p string) bool {
 	return false
 }
 
-// spinHasOrigArt reports whether rel is configured in sp (either in Lucky.Art, Jackpot.Art, or a slot's Icon).
+// spinHasOrigArt reports whether rel is configured in sp (in Lucky/Jackpot Art, any rotating theme, or a slot's Icon).
 func spinHasOrigArt(sp *Spin, rel string) bool {
 	if rel == "" {
 		return false
@@ -131,6 +173,13 @@ func spinHasOrigArt(sp *Spin, rel string) bool {
 		for _, f := range g.Art.fields() {
 			if f.path == rel {
 				return true
+			}
+		}
+		for _, th := range g.Themes {
+			for _, f := range th.fields() {
+				if f.path == rel {
+					return true
+				}
 			}
 		}
 		for _, t := range g.Tiers {
@@ -177,6 +226,21 @@ func checkSpinGame(name string, g *SpinGame, tiers int) error {
 	for _, f := range g.Art.fields() {
 		if f.path != "" && !spinArtPathOK(f.path) {
 			return fmt.Errorf("%s art.%s: %q must be a .png file directly under luckyspin/ or luckyspin_0/", name, f.name, f.path)
+		}
+	}
+	for i, th := range g.Themes {
+		anySet := false
+		for _, f := range th.fields() {
+			if f.path == "" {
+				continue
+			}
+			anySet = true
+			if !spinArtPathOK(f.path) {
+				return fmt.Errorf("%s themes[%d].%s: %q must be a .png file directly under luckyspin/ or luckyspin_0/", name, i, f.name, f.path)
+			}
+		}
+		if !anySet {
+			return fmt.Errorf("%s themes[%d]: theme must set at least one picture", name, i)
 		}
 	}
 	for _, l := range g.Locales {
@@ -241,6 +305,16 @@ func verifySpin(s *Spin) error {
 				}
 				if _, err := fs.Stat(spinCacheFS, f.path); err != nil {
 					return fmt.Errorf("%s art.%s: %s is not in the archive", g.name, f.name, f.path)
+				}
+			}
+			for i, th := range g.game.Themes {
+				for _, f := range th.fields() {
+					if f.path == "" {
+						continue
+					}
+					if _, err := fs.Stat(spinCacheFS, f.path); err != nil {
+						return fmt.Errorf("%s themes[%d].%s: %s is not in the archive", g.name, i, f.name, f.path)
+					}
 				}
 			}
 		}
@@ -342,10 +416,11 @@ func spinPanelName(rel, fallback string) string {
 // falling back to Cherry's drawn panels when empty.
 func spinResources(jackpot bool) []spinRes {
 	sp := ActiveSpin()
-	art := sp.Lucky.Art
+	now := spinNow()
+	art := sp.Lucky.activeArt(now)
 	wheel := spinWheelName("lucky_wheel", sp.Lucky.Tiers[0])
 	if jackpot {
-		art = sp.Jackpot.Art
+		art = sp.Jackpot.activeArt(now)
 		wheel = spinWheelName("jackpot_gem_wheel", sp.Jackpot.Tiers[0])
 	}
 	names := []string{

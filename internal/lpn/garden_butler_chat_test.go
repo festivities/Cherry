@@ -120,15 +120,15 @@ func TestButlerChatDialogOnTheWire(t *testing.T) {
 		}
 	}
 
-	// Ophelia has no voices: no voice line and no voice record in her ButlerInfo.
+	// Ophelia also carries her voice pack and first voice line in Chat.
 	msgs := gardenButlerReply(48, 3603, pbVar(nil, 1, ophelia), now, logger)
 	checkButlerWire(t, "dialog", msgs[0].body)
-	if _, found, _ := pbBytesField(msgs[0].body, 5); found {
-		t.Fatal("a butler without voices has a voice line in its Chat")
+	if file, found, _ := pbBytesField(msgs[0].body, 5); !found || string(file) != "butler_voice_master/1/voice_001.ogg" {
+		t.Fatalf("ophelia chat voice line = %q (found %v), want butler_voice_master/1/voice_001.ogg", file, found)
 	}
 	info, _, _ := pbBytesField(msgs[0].body, 4)
-	if _, found, _ := pbBytesField(info, 9); found {
-		t.Fatal("a butler without voices carries a voice record")
+	if _, found, _ := pbBytesField(info, 9); !found {
+		t.Fatal("ophelia's ButlerInfo carries no voice record")
 	}
 
 	// Refusals: a butler not under contract and an unknown butler get result 1 and no greeting.

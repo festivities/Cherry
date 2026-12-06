@@ -30,7 +30,10 @@ func TestDyeTubesAreOriginals(t *testing.T) {
 			want, err = os.ReadFile(filepath.Join(testutil.LPBackupFiles(), "cache", "dye", it.Tube))
 		}
 		if err != nil {
-			t.Errorf("dye %d: tube %s is in neither donation: %v", it.ItemNo, it.Tube, err)
+			want, err = os.ReadFile(filepath.Join(testutil.QbeCaches(), "cache", "dye", it.Tube))
+		}
+		if err != nil {
+			t.Errorf("dye %d: tube %s is in none of the donations: %v", it.ItemNo, it.Tube, err)
 			continue
 		}
 		rec := httptest.NewRecorder()

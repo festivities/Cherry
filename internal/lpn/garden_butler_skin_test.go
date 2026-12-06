@@ -217,14 +217,20 @@ func TestButlerSkinShopAndVoiceBookOnTheWire(t *testing.T) {
 		t.Fatalf("last row file %q", last)
 	}
 
-	// Ophelia has no pack: result 0, the thumbnail and no voice record or rows.
+	// Ophelia's Voice Book: her 44-line pack from qbe (butler_voice_master/1).
 	msgs = skinRequest(t, 63, aid, now, 1, ophelia)
 	checkButlerWire(t, "voice", msgs[0].body)
-	if result(msgs[0].body) != 0 || len(pbAll(t, msgs[0].body, 3)) != 0 || len(pbAll(t, msgs[0].body, 4)) != 0 {
-		t.Fatal("a butler without voices has a voice record or rows")
+	if result(msgs[0].body) != 0 || len(pbAll(t, msgs[0].body, 3)) != 1 || len(pbAll(t, msgs[0].body, 4)) != 44 {
+		t.Fatalf("ophelia voice book: result=%d info=%d rows=%d, want 0/1/44", result(msgs[0].body), len(pbAll(t, msgs[0].body, 3)), len(pbAll(t, msgs[0].body, 4)))
+	}
+	if oInfo, _, _ := pbBytesField(msgs[0].body, 3); len(oInfo) > 0 {
+		oRec, _, _ := pbBytesField(oInfo, 2)
+		if url, _, _ := pbBytesField(oRec, 4); string(url) != "butler_voice_master/1/cherry_voice_v1.zip" {
+			t.Fatalf("ophelia voice zip path %q", url)
+		}
 	}
 	if _, found, _ := pbBytesField(msgs[0].body, 2); !found {
-		t.Fatal("a butler without voices has no thumbnail")
+		t.Fatal("ophelia voice book has no thumbnail")
 	}
 
 	// An unknown butler is refused in every skin and voice request.
@@ -252,7 +258,14 @@ func TestButlerInfoCarriesVoicePack(t *testing.T) {
 		t.Fatalf("merry's voice record zip = %q, want %q", zip, m.Voices.ZipPath())
 	}
 	o, _ := economy.ButlerByID(ophelia)
-	if _, ok, _ := pbBytesField(butlerInfo(o, o.Skins[0], nil, false, now), 9); ok {
+	oVoice, _, _ := pbBytesField(butlerInfo(o, o.Skins[0], nil, false, now), 9)
+	oRec, _, _ := pbBytesField(oVoice, 2)
+	if zip, _, _ := pbBytesField(oRec, 4); string(zip) != o.Voices.ZipPath() {
+		t.Fatalf("ophelia's voice record zip = %q, want %q", zip, o.Voices.ZipPath())
+	}
+	noVoice := o
+	noVoice.Voices = nil
+	if _, ok, _ := pbBytesField(butlerInfo(noVoice, noVoice.Skins[0], nil, false, now), 9); ok {
 		t.Fatal("a butler without voices carries a voice record")
 	}
 }

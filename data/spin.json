@@ -1,6 +1,6 @@
 {
   "origin": "mixed",
-  "note": "ORIGINAL: backgrounds (art.bg), decos (art.deco), list/detail/title panels (art.list_bg, art.detail_bg, art.title_bg), and tiered Gem prize icons (slot icon) from static/cache/luckyspin/; item codes are original items with archive art and a catalog price; the fallback gem.png and cash.png icons are the client's UI art. CHERRY-MADE: the spin ids (1920000001 Lucky, 1920000002 Jackpot; the block CherrySpinFirst/Last), the titles and locale texts, the prices and currencies, the free play, every odds weight, the Gem prize amounts, which items are prizes, and the drawn wheel faces (plus fallback panel gradients). Each slot is a Gem prize (gems) or an item (item); slot n is showPriority n, and the wheel stops on the slot the server drew. Jackpot tier 1 is priced in Gems, tier 2 in earned Cash (the client's High tier); no tier pays Cash.",
+  "note": "ORIGINAL: backgrounds (art.bg, themes[].bg), decos (art.deco, themes[].deco), list/detail/title panels (art.list_bg, art.detail_bg, art.title_bg, and per-theme overrides), and tiered Gem prize icons (slot icon) from static/cache/luckyspin/; item codes are original items with archive art and a catalog price; the fallback gem.png and cash.png icons are the client's UI art. CHERRY-MADE: the spin ids (1920000001 Lucky, 1920000002 Jackpot; the block CherrySpinFirst/Last), the titles and locale texts, the prices and currencies, the free play, every odds weight, the Gem prize amounts, which items are prizes, the weekly Monday 06:00 JST theme rotation order (24 Lucky themes and 9 Jackpot themes, all distinct wheel themes with BG+DECO+BOARD from robo/quacky/qbe, Fishing Club backgrounds and duplicate resource ids excluded; omitted panels fall back to art), and the drawn wheel faces (plus fallback panel gradients). Each slot is a Gem prize (gems) or an item (item); slot n is showPriority n, and the wheel stops on the slot the server drew. Jackpot tier 1 is priced in Gems, tier 2 in earned Cash (the client's High tier); no tier pays Cash.",
   "lucky": {
     "id": 1920000001,
     "title": "Lucky Spin",
@@ -12,6 +12,32 @@
       "detail_bg": "luckyspin_0/resource_1761_ITEM_DTL_BG_IMG_common.png",
       "title_bg": "luckyspin_0/resource_1761_ITEM_LIST_TITLE_BG_IMG_common.png"
     },
+    "themes": [
+      {"bg": "luckyspin_0/resource_1761_BG_IMG_en.png", "deco": "luckyspin_0/resource_1761_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_1761_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_1761_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_1761_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_877_BG_IMG_zh.png", "deco": "luckyspin_0/resource_877_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_877_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_877_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_877_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_945_BG_IMG_zh.png", "deco": "luckyspin_0/resource_945_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_966_BG_IMG_zh.png", "deco": "luckyspin_0/resource_966_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_978_BG_IMG_zh.png", "deco": "luckyspin_0/resource_978_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_978_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_978_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_978_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_984_BG_IMG_zh.png", "deco": "luckyspin_0/resource_984_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_984_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_984_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_984_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1020_BG_IMG_en.png", "deco": "luckyspin_0/resource_1020_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1031_BG_IMG_en.png", "deco": "luckyspin_0/resource_1031_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_1031_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_1031_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_1031_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1052_BG_IMG_zh.png", "deco": "luckyspin_0/resource_1052_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_1052_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_1052_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_1052_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1068_BG_IMG_zh.png", "deco": "luckyspin_0/resource_1068_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_1068_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_1068_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_1068_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1087_BG_IMG_zh.png", "deco": "luckyspin_0/resource_1087_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_1087_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_1087_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_1087_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1105_BG_IMG_zh.png", "deco": "luckyspin_0/resource_1105_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_1105_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_1105_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_1105_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1116_BG_IMG_zh.png", "deco": "luckyspin_0/resource_1116_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1150_BG_IMG_zh.png", "deco": "luckyspin_0/resource_1150_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_1150_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_1150_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_1150_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1189_BG_IMG_en.png", "deco": "luckyspin_0/resource_1189_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1336_BG_IMG_en.png", "deco": "luckyspin_0/resource_1336_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1567_BG_IMG_en.png", "deco": "luckyspin_0/resource_1567_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1711_BG_IMG_en.png", "deco": "luckyspin_0/resource_1711_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1725_BG_IMG_en.png", "deco": "luckyspin_0/resource_1725_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1747_BG_IMG_en.png", "deco": "luckyspin_0/resource_1747_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_1769_BG_IMG_en.png", "deco": "luckyspin_0/resource_1769_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_428_BG_IMG_en.png", "deco": "luckyspin_0/resource_428_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_428_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_428_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_428_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_467_BG_IMG_zh.png", "deco": "luckyspin_0/resource_467_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_467_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_467_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_497_BG_IMG_zh.png", "deco": "luckyspin_0/resource_497_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_497_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_497_ITEM_LIST_TITLE_BG_IMG_common.png"}
+    ],
     "tiers": [
       {"currency": "GEM", "price": 100, "slots": [
         {"gems": 20, "weight": 35, "icon": "luckyspin/jackpotspin_gem_1_normal.png"},
@@ -40,6 +66,17 @@
       "detail_bg": "luckyspin_0/resource_1647_ITEM_DTL_BG_IMG_common.png",
       "title_bg": "luckyspin_0/resource_1647_ITEM_LIST_TITLE_BG_IMG_common.png"
     },
+    "themes": [
+      {"bg": "luckyspin_0/resource_1689_BG_IMG_en.png", "deco": "luckyspin_0/resource_1689_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_679_BG_IMG_en.png", "deco": "luckyspin_0/resource_679_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_679_ITEM_LIST_BG_IMG_common.png", "detail_bg": "luckyspin_0/resource_679_ITEM_DTL_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_679_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_304_BG_IMG_zh.png", "deco": "luckyspin_0/resource_304_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_304_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_304_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_338_BG_IMG_zh.png", "deco": "luckyspin_0/resource_338_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_338_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_338_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_398_BG_IMG_en.png", "deco": "luckyspin_0/resource_398_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_398_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_398_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_413_BG_IMG_ko.png", "deco": "luckyspin_0/resource_413_DECO_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_432_BG_IMG_zh.png", "deco": "luckyspin_0/resource_432_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_432_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_432_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_537_BG_IMG_zh.png", "deco": "luckyspin_0/resource_537_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_537_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_537_ITEM_LIST_TITLE_BG_IMG_common.png"},
+      {"bg": "luckyspin_0/resource_591_BG_IMG_en.png", "deco": "luckyspin_0/resource_591_DECO_IMG_common.png", "list_bg": "luckyspin_0/resource_591_ITEM_LIST_BG_IMG_common.png", "title_bg": "luckyspin_0/resource_591_ITEM_LIST_TITLE_BG_IMG_common.png"}
+    ],
     "tiers": [
       {"currency": "GEM", "price": 100, "slots": [
         {"gems": 20, "weight": 35, "icon": "luckyspin/jackpotspin_gem_1_normal.png"},

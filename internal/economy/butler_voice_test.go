@@ -83,18 +83,23 @@ func TestButlerVoiceZipRouteServesThePackOnly(t *testing.T) {
 		HandleButlerVoiceZip(rec, httptest.NewRequest(method, path, nil))
 		return rec
 	}
-	d, _ := ButlerByID(merry)
-	want, ok := ButlerVoiceZip(d)
-	if !ok {
-		t.Fatal("no zip")
-	}
-	rec := get(http.MethodGet, "/butler_voice_master/3/cherry_voice_v1.zip")
-	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/zip" || !bytes.Equal(rec.Body.Bytes(), want) {
-		t.Fatalf("pack GET: status %d type %q", rec.Code, rec.Header().Get("Content-Type"))
+	// Every roster butler's voice pack serves at its ZipPath (Merry 47 lines, the other six 44 lines each).
+	for _, b := range ActiveButlers().Butlers {
+		if b.Voices == nil {
+			t.Fatalf("butler %d (%s) has no voice pack", b.ID, b.Name)
+		}
+		pack, ok := ButlerVoiceZip(b)
+		if !ok {
+			t.Fatalf("butler %d (%s): voice zip failed", b.ID, b.Name)
+		}
+		rec := get(http.MethodGet, "/"+b.Voices.ZipPath())
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/zip" || !bytes.Equal(rec.Body.Bytes(), pack) {
+			t.Fatalf("butler %d GET /%s: status %d type %q", b.ID, b.Voices.ZipPath(), rec.Code, rec.Header().Get("Content-Type"))
+		}
 	}
 	for _, c := range []struct{ method, path string }{
 		{http.MethodGet, "/butler_voice_master/3/cherry_voice_v2.zip"},
-		{http.MethodGet, "/butler_voice_master/4/cherry_voice_v1.zip"},
+		{http.MethodGet, "/butler_voice_master/99/cherry_voice_v1.zip"},
 		{http.MethodGet, "/butler_voice_master/3/voice_001.ogg"},
 		{http.MethodPost, "/butler_voice_master/3/cherry_voice_v1.zip"},
 	} {

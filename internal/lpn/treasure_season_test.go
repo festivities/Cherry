@@ -280,3 +280,22 @@ func TestTreasureSeasonInfoIsInSeconds(t *testing.T) {
 		t.Fatalf("SeasonEndDate %d is not seconds", end)
 	}
 }
+
+// TestTreasureSeasonLookRotatesOverTheGateway: Season 2 sends Queen's Jewel Box's board, background and banners from art.looks.
+func TestTreasureSeasonLookRotatesOverTheGateway(t *testing.T) {
+	treScene(t)
+	treAt(t, time.Date(2026, 12, 7, 12, 0, 0, 0, time.FixedZone("JST", 9*60*60))) // Season 2 (1950000002)
+	g := newTreGateway(t)
+	g.open()
+	g.login(1001)
+	season := cirBytes(treEnterFor(t, g, treEnter), 3)
+	if got := string(cirBytes(season, 1)); got != "cherry/treasure/skin_1555394303.png" {
+		t.Fatalf("season 2 SkinUrl = %q, want skin_1555394303.png", got)
+	}
+	if got := string(cirBytes(season, 20)); got != "cherry/treasure/bg_img_1555394303.png" {
+		t.Fatalf("season 2 BgImgUrl = %q, want bg_img_1555394303.png", got)
+	}
+	if got := string(cirBytes(season, 4)); got != "cherry/treasure/main_banner_nomal_1555394303.png" {
+		t.Fatalf("season 2 MainBannerNomalUrl = %q, want main_banner_nomal_1555394303.png", got)
+	}
+}

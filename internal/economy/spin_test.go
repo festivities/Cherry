@@ -517,7 +517,7 @@ func TestSpinPicturesAreServed(t *testing.T) {
 			t.Fatalf("%s: status %d", name, rec.Code)
 		}
 	}
-	for _, name := range []string{"unknown.png", "item/CUTO00ZZZ.png", "item/CUTO0007B.txt", "orig/luckyspin_0/resource_1189_BG_IMG_en.png"} {
+	for _, name := range []string{"unknown.png", "item/CUTO00ZZZ.png", "item/CUTO0007B.txt", "orig/luckyspin_0/resource_1702_BG_IMG_en.png"} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/cherry/spin/"+name, nil))
 		if rec.Code != http.StatusNotFound {

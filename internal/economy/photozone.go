@@ -15,10 +15,11 @@ import (
 // @0x1da43b4). The client renders the comic itself (SaveComicLayerToPNG), uploads
 // it through OBS (existing /lineplay/d/upload.nhn) and posts via the normal diary
 // write route (UploadToDiary @0x1e96a08, type 0), so nothing else is served.
-// Frames are the 99 original dirs under files/cache/photozone/frame/<dir>/
+// Frames are the 119 original dirs under files/cache/photozone/frame/<dir>/
 // (50 from santi + 30 frames 001..030 from robo-2015backup-20261127 + 19 from
-// quacky-backup-20261128, the complete ones of its 41 new dirs; every listed dir has
-// animation.aniproj bg.png myavatar.png otheravatar.png thumbnail.png); the
+// quacky-backup-20261128 + 20 from qbe-backup-20261202, every listed dir has
+// animation.aniproj bg.png myavatar.png otheravatar.png thumbnail.png; diary-15
+// is skipped because it lacks animation.aniproj); the
 // client loads them from disk and only downloads files that are missing.
 // Action thumbs are UIResource/UIImage_hd/action_comic_{a,f,m}<id>.png; the ids
 // below exist for all three genders.
@@ -35,6 +36,9 @@ var PhotoZoneFrames = []string{
 	"1", "2", "3", "4", "5", "6", "7", "8", "9",
 	"001-1", "024-1", "025-1", "026-1", "027-1", "028-1", "029-1", "030-1", "34-2",
 	"301", "302", "303", "304", "401", "402", "403", "404", "VIP-10", "VIP-11",
+	"105-1", "110-1", "305-1", "405-2", "VIP-33", "VIP-37", "VIP-45",
+	"diary", "diary-3", "diary-4", "diary-5", "diary-7", "diary-9",
+	"diary-17", "diary-19", "diary-23", "diary-25", "diary1", "diary2", "diary3",
 }
 
 var photoZoneActions = []int{

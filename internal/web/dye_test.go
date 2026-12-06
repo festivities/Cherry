@@ -121,7 +121,7 @@ func TestDyeShopListShape(t *testing.T) {
 			t.Fatalf("list.%s is null, want an array", k)
 		}
 	}
-	if n := len(out.Result.List["ALL"]); n != 11 || len(out.Result.List["SINGLE"]) != 9 || len(out.Result.List["RANDOM"]) != 1 || len(out.Result.List["CUSTOM"]) != 1 {
+	if n := len(out.Result.List["ALL"]); n != 46 || len(out.Result.List["SINGLE"]) != 42 || len(out.Result.List["RANDOM"]) != 3 || len(out.Result.List["CUSTOM"]) != 1 {
 		t.Fatalf("kind counts ALL %d SINGLE %d RANDOM %d CUSTOM %d", n, len(out.Result.List["SINGLE"]), len(out.Result.List["RANDOM"]), len(out.Result.List["CUSTOM"]))
 	}
 	for _, row := range out.Result.List["ALL"] {
@@ -653,13 +653,20 @@ func TestBleachIsAOneColourDyeInTheLists(t *testing.T) {
 	}
 	found := false
 	for _, row := range list.Result.List["ALL"] {
-		if row.ItemNo == 9511 {
+		switch row.ItemNo {
+		case 9511:
 			found = true
 			if row.Price != 60 || !row.Bleach || row.Kind != "SINGLE" || len(row.Colors) != 1 || row.Count != 2 {
 				t.Fatalf("bleach row = %+v", row)
 			}
-		} else if row.Bleach {
-			t.Fatalf("dye %d is marked bleach", row.ItemNo)
+		case 9512:
+			if row.Price != 60 || !row.Bleach || row.Kind != "SINGLE" || len(row.Colors) != 1 {
+				t.Fatalf("color remover row = %+v", row)
+			}
+		default:
+			if row.Bleach {
+				t.Fatalf("dye %d is marked bleach", row.ItemNo)
+			}
 		}
 	}
 	if !found {

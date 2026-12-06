@@ -3,24 +3,32 @@ package economy
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cherry/internal/assets"
 	"cherry/internal/testutil"
 )
 
-// TestSpinOrigArtIsServedByteForByte: every panel in Lucky/Jackpot Art and every Gem slot icon in data/spin.json
-// exists in the robo cache and is served byte-for-byte via /cherry/spin/orig/...
+// TestSpinOrigArtIsServedByteForByte: every panel in Lucky/Jackpot Art, every weekly theme, and every Gem slot icon in
+// data/spin.json exists in the archive and is served byte-for-byte via /cherry/spin/orig/...
 func TestSpinOrigArtIsServedByteForByte(t *testing.T) {
 	testutil.RequireArchive(t)
 	sp := ActiveSpin()
 	seen := map[string]bool{}
 	var paths []string
+	add := func(p string) {
+		if p != "" && !seen[p] {
+			seen[p] = true
+			paths = append(paths, p)
+		}
+	}
 	for _, g := range []struct {
 		name string
 		game SpinGame
@@ -29,9 +37,11 @@ func TestSpinOrigArtIsServedByteForByte(t *testing.T) {
 			if f.path == "" {
 				t.Fatalf("%s art.%s is empty in default spin.json", g.name, f.name)
 			}
-			if !seen[f.path] {
-				seen[f.path] = true
-				paths = append(paths, f.path)
+			add(f.path)
+		}
+		for _, th := range g.game.Themes {
+			for _, f := range th.fields() {
+				add(f.path)
 			}
 		}
 		for i, tier := range g.game.Tiers {
@@ -42,17 +52,14 @@ func TestSpinOrigArtIsServedByteForByte(t *testing.T) {
 				if slot.Icon == "" {
 					t.Fatalf("%s tier %d slot %d (%d Gems): icon is empty in default spin.json", g.name, i+1, j+1, slot.Gems)
 				}
-				if !seen[slot.Icon] {
-					seen[slot.Icon] = true
-					paths = append(paths, slot.Icon)
-				}
+				add(slot.Icon)
 			}
 		}
 	}
 	for _, rel := range paths {
-		want, err := os.ReadFile(filepath.Join(testutil.RoboCaches(), "cache", "luckyspin", filepath.FromSlash(rel)))
+		want, err := fs.ReadFile(spinCacheFS, rel)
 		if err != nil {
-			t.Fatalf("missing robo file %s: %v", rel, err)
+			t.Fatalf("missing archive file %s: %v", rel, err)
 		}
 		rec := httptest.NewRecorder()
 		HandleSpinImage(rec, httptest.NewRequest(http.MethodGet, "/cherry/spin/orig/"+rel, nil))
@@ -65,7 +72,7 @@ func TestSpinOrigArtIsServedByteForByte(t *testing.T) {
 // TestSpinOrigArtRefusesUnlisted: files present in cache/luckyspin/ that are not configured in ActiveSpin() return 404.
 func TestSpinOrigArtRefusesUnlisted(t *testing.T) {
 	testutil.RequireArchive(t)
-	unlisted := "luckyspin_0/resource_1189_BG_IMG_en.png"
+	unlisted := "luckyspin_0/resource_1702_BG_IMG_en.png"
 	if _, err := os.Stat(filepath.Join(testutil.RoboCaches(), "cache", "luckyspin", filepath.FromSlash(unlisted))); err != nil {
 		t.Fatalf("expected %s in robo cache for test: %v", unlisted, err)
 	}
@@ -130,7 +137,9 @@ func TestSpinArtPathValidation(t *testing.T) {
 func TestSpinArtFallbackWithoutOrig(t *testing.T) {
 	s := spinDefault(t)
 	s.Lucky.Art = SpinArt{}
+	s.Lucky.Themes = nil
 	s.Jackpot.Art = SpinArt{}
+	s.Jackpot.Themes = nil
 	for i := range s.Lucky.Tiers[0].Slots {
 		s.Lucky.Tiers[0].Slots[i].Icon = ""
 	}
@@ -188,7 +197,9 @@ func TestSpinVerifyMissingArt(t *testing.T) {
 
 	s = spinDefault(t)
 	s.Lucky.Art = SpinArt{}
+	s.Lucky.Themes = nil
 	s.Jackpot.Art = SpinArt{}
+	s.Jackpot.Themes = nil
 	s.Lucky.Tiers[0].Slots[0].Icon = "luckyspin/missing_gem.png"
 	if err := verifySpin(s); err == nil || !strings.Contains(err.Error(), "missing_gem.png") {
 		t.Fatalf("missing slot icon: err = %v, want missing_gem.png", err)
@@ -199,5 +210,42 @@ func TestSpinVerifyMissingArt(t *testing.T) {
 	t.Cleanup(func() { assets.Archive = old })
 	if err := verifySpin(s); err != nil {
 		t.Fatalf("no archive: err = %v, want nil", err)
+	}
+}
+
+// TestSpinWeeklyThemeRotation: spinResources rotates across Themes every Monday at 06:00 JST and fills omitted panels from Art.
+func TestSpinWeeklyThemeRotation(t *testing.T) {
+	jst := time.FixedZone("JST", 9*3600)
+	sun := time.Date(2026, 12, 7, 5, 59, 0, 0, jst) // still Sunday's game week
+	mon := time.Date(2026, 12, 7, 6, 0, 0, 0, jst)  // Monday 06:00 JST: next week
+	if spinWeekIndex(mon) != spinWeekIndex(sun)+1 {
+		t.Fatalf("week did not roll over at Monday 06:00 JST: sun=%d mon=%d", spinWeekIndex(sun), spinWeekIndex(mon))
+	}
+	spinPin(t, sun)
+	bgSun := spinResources(false)[1].ImagePath
+	spinPin(t, mon)
+	bgMon := spinResources(false)[1].ImagePath
+	if bgSun == bgMon {
+		t.Fatalf("lucky bg did not change across Monday 06:00 JST rollover: %q", bgSun)
+	}
+	// Every theme in both games resolves non-empty panels (falling back to Art where omitted).
+	sp := ActiveSpin()
+	for i := range sp.Lucky.Themes {
+		spinPin(t, mon.AddDate(0, 0, 7*i))
+		res := spinResources(false)
+		for slot := 1; slot <= 5; slot++ {
+			if !strings.HasPrefix(res[slot].ImagePath, spinPicPrefix+"orig/") {
+				t.Errorf("lucky week %d slot %d = %q, want orig/", i, slot, res[slot].ImagePath)
+			}
+		}
+	}
+	for i := range sp.Jackpot.Themes {
+		spinPin(t, mon.AddDate(0, 0, 7*i))
+		res := spinResources(true)
+		for slot := 1; slot <= 5; slot++ {
+			if !strings.HasPrefix(res[slot].ImagePath, spinPicPrefix+"orig/") {
+				t.Errorf("jackpot week %d slot %d = %q, want orig/", i, slot, res[slot].ImagePath)
+			}
+		}
 	}
 }

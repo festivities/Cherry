@@ -2,11 +2,14 @@ package web
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"cherry/internal/assets"
 	"cherry/internal/economy"
+	"cherry/internal/testutil"
 )
 
 func TestPhotoZoneShopInfo(t *testing.T) {
@@ -70,6 +73,27 @@ func TestPhotoZoneShopInfo(t *testing.T) {
 	for _, p := range []string{"/v4/photozone/shop/info/other/en", "/v4/photozone/shop/info/comic_shop/"} {
 		if get(p).Code != 404 {
 			t.Errorf("%s should 404", p)
+		}
+	}
+}
+
+func TestPhotoZoneFramesExistInArchive(t *testing.T) {
+	testutil.RequireArchive(t)
+	if len(economy.PhotoZoneFrames) != 119 {
+		t.Fatalf("PhotoZoneFrames = %d, want 119", len(economy.PhotoZoneFrames))
+	}
+	seen := map[string]bool{}
+	reqFiles := []string{"animation.aniproj", "bg.png", "myavatar.png", "otheravatar.png", "thumbnail.png"}
+	framesFS := assets.DeviceFiles("photozone/frame")
+	for _, dir := range economy.PhotoZoneFrames {
+		if seen[dir] {
+			t.Fatalf("duplicate frame %q", dir)
+		}
+		seen[dir] = true
+		for _, fn := range reqFiles {
+			if _, err := fs.Stat(framesFS, dir+"/"+fn); err != nil {
+				t.Errorf("frame %s missing %s: %v", dir, fn, err)
+			}
 		}
 	}
 }

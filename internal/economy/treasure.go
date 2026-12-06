@@ -3,6 +3,7 @@ package economy
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"math/rand/v2"
 	"slices"
@@ -174,23 +175,133 @@ type TreasureBoard struct {
 	Ring []int `json:"ring"`
 }
 
-// TreasureArt names the season pictures SeasonInfo sends: Board (SkinUrl, f1) and Background (BgImgUrl, f20). Each is a
-// stem Cherry draws (treasure_board_art.go: board_v1, bg_v1; or the calibration board_cal_v1, bg_cal_v1), and "" sends no
-// picture. The names are checked at startup.
+// TreasureArt names the season pictures SeasonInfo sends: Board (SkinUrl, f1), Background (BgImgUrl, f20), and optional
+// per-season original looks (Looks) that rotate by season ID. Board and Background take "original", a stem Cherry draws
+// (treasure_board_art.go: board_v1, bg_v1; or the calibration board_cal_v1, bg_cal_v1), or "" (no picture).
 type TreasureArt struct {
-	Board      string `json:"board"`
-	Background string `json:"background"`
+	Board      string               `json:"board"`
+	Background string               `json:"background"`
+	Looks      []TreasureSeasonLook `json:"looks,omitempty"`
 }
 
-// checkTreasureArt refuses a picture name Cherry has no picture for, and the original board over another ring.
+// TreasureSeasonLook is one complete set of original season_master PNGs (file names under cache/season_master/) for a
+// season cycle. Every Board must be a ring-verified original board matching board.ring when art.board is "original".
+type TreasureSeasonLook struct {
+	Name             string `json:"name,omitempty"`
+	Board            string `json:"board"`
+	Background       string `json:"background"`
+	RankingBoard     string `json:"ranking_board"`
+	MainBannerNormal string `json:"main_banner_normal"`
+	MainBannerReward string `json:"main_banner_reward"`
+	RankingPointOne  string `json:"ranking_point_one"`
+	RankingPointTwo  string `json:"ranking_point_two"`
+	TicketOne        string `json:"ticket_one"`
+	TicketTwo        string `json:"ticket_two"`
+	CoinOne          string `json:"coin_one"`
+	CoinTwo          string `json:"coin_two"`
+	BackButton       string `json:"back_button"`
+	QuestButton      string `json:"quest_button"`
+	HelperButton     string `json:"helper_button"`
+}
+
+// treasureVerifiedBoards lists the original season_master board pictures whose 28 painted squares have been measured
+// against the ring they require. skin_1577958258.png is intentionally absent: its squares 1/3 and 17/19 are swapped and
+// square 27 is a special chest tile, so it does not match treasureOriginalRing.
+var treasureVerifiedBoards = map[string][]int{
+	"skin_1598508720.png": treasureOriginalRing,
+	"skin_1555394303.png": treasureOriginalRing,
+	"skin_1559276716.png": treasureOriginalRing,
+}
+
+func (l TreasureSeasonLook) fieldFile(field uint64) string {
+	switch field {
+	case 2:
+		return l.RankingBoard
+	case 4:
+		return l.MainBannerNormal
+	case 5:
+		return l.MainBannerReward
+	case 14:
+		return l.RankingPointOne
+	case 15:
+		return l.RankingPointTwo
+	case 16:
+		return l.TicketOne
+	case 17:
+		return l.TicketTwo
+	case 18:
+		return l.CoinOne
+	case 19:
+		return l.CoinTwo
+	case 21:
+		return l.BackButton
+	case 22:
+		return l.QuestButton
+	case 25:
+		return l.HelperButton
+	}
+	return ""
+}
+
+func (l TreasureSeasonLook) allFiles() []struct{ name, file string } {
+	return []struct{ name, file string }{
+		{"board", l.Board},
+		{"background", l.Background},
+		{"ranking_board", l.RankingBoard},
+		{"main_banner_normal", l.MainBannerNormal},
+		{"main_banner_reward", l.MainBannerReward},
+		{"ranking_point_one", l.RankingPointOne},
+		{"ranking_point_two", l.RankingPointTwo},
+		{"ticket_one", l.TicketOne},
+		{"ticket_two", l.TicketTwo},
+		{"coin_one", l.CoinOne},
+		{"coin_two", l.CoinTwo},
+		{"back_button", l.BackButton},
+		{"quest_button", l.QuestButton},
+		{"helper_button", l.HelperButton},
+	}
+}
+
+func treasureSeasonFileOK(name string) bool {
+	return name != "" && !strings.ContainsAny(name, `/\`) && !strings.Contains(name, "..") && strings.HasSuffix(name, ".png") && len(name) > len(".png")
+}
+
+// lookFor returns the season look in force for seasonID when d.Art.Looks is configured.
+func (d *TreasureData) lookFor(seasonID int64) (TreasureSeasonLook, bool) {
+	if len(d.Art.Looks) == 0 {
+		return TreasureSeasonLook{}, false
+	}
+	n := int64(len(d.Art.Looks))
+	idx := ((seasonID-d.Season.ID)%n + n) % n
+	return d.Art.Looks[idx], true
+}
+
+// checkTreasureArt refuses a picture name Cherry has no picture for, an unverified original board, and the original board
+// over another ring.
 func checkTreasureArt(a TreasureArt, ring []int) error {
 	switch {
 	case a.Board != "" && a.Board != treasureOriginalStem && a.Board != treasureBoardV1Stem && a.Board != treasureBoardCalStem:
 		return fmt.Errorf("art.board %q is not a board picture (%q, %q, %q or \"\")", a.Board, treasureOriginalStem, treasureBoardV1Stem, treasureBoardCalStem)
 	case a.Background != "" && a.Background != treasureOriginalStem && a.Background != treasureBgV1Stem && a.Background != treasureBgCalStem:
 		return fmt.Errorf("art.background %q is not a background picture (%q, %q, %q or \"\")", a.Background, treasureOriginalStem, treasureBgV1Stem, treasureBgCalStem)
-	case a.Board == treasureOriginalStem && !slices.Equal(ring, treasureOriginalRing):
+	case a.Board == treasureOriginalStem && len(a.Looks) == 0 && !slices.Equal(ring, treasureOriginalRing):
 		return fmt.Errorf("art.board %q paints its squares: board.ring must be %v", treasureOriginalStem, treasureOriginalRing)
+	}
+	for i, lk := range a.Looks {
+		for _, f := range lk.allFiles() {
+			if !treasureSeasonFileOK(f.file) {
+				return fmt.Errorf("art.looks[%d].%s %q must be a .png file name in cache/season_master/", i, f.name, f.file)
+			}
+		}
+		if a.Board == treasureOriginalStem {
+			wantRing, ok := treasureVerifiedBoards[lk.Board]
+			if !ok {
+				return fmt.Errorf("art.looks[%d].board %q is not a ring-verified original board", i, lk.Board)
+			}
+			if !slices.Equal(ring, wantRing) {
+				return fmt.Errorf("art.looks[%d].board %q paints its squares: board.ring must be %v", i, lk.Board, wantRing)
+			}
+		}
 	}
 	return nil
 }
@@ -409,6 +520,13 @@ func verifyTreasure(t *TreasureData) error {
 		for j, code := range npc.Items {
 			if !treasureNPCItemArt(code) {
 				return fmt.Errorf("npcs[%d].items[%d] %q has no art in the item archive", i, j, code)
+			}
+		}
+	}
+	for i, lk := range t.Art.Looks {
+		for _, f := range lk.allFiles() {
+			if _, err := fs.Stat(treasureArtFS, treasureSeasonDir+f.file); err != nil {
+				return fmt.Errorf("art.looks[%d].%s: %s is not in the archive", i, f.name, treasureSeasonDir+f.file)
 			}
 		}
 	}

@@ -74,12 +74,14 @@ func SetArchive(t *testing.T, mounts map[string][]string) {
 // The device backups and the APK avatar tree, the folders the uploader reads. CHERRY_TEST_NO_ARCHIVE=1 moves them to a
 // folder that does not exist: the view of the CI runner (no archive), with the real folder left as it is.
 var (
-	archiveRoot  = archiveFolder()
-	santiFiles   = filepath.Join(archiveRoot, "santi-backup-20260921", "jp.naver.lineplay.android", "files")
-	lpFiles      = filepath.Join(archiveRoot, "lpbackup", "jp.naver.lineplay.android", "files")
-	roboCaches   = filepath.Join(archiveRoot, "robo-backup-20261113", "Library", "Caches")
-	quackyCaches = filepath.Join(archiveRoot, "quacky-backup-20261128", "Library", "Caches")
-	originalsAPK = filepath.Join(archiveRoot, "lineplay-original-assets")
+	archiveRoot    = archiveFolder()
+	santiFiles     = filepath.Join(archiveRoot, "santi-backup-20260921", "jp.naver.lineplay.android", "files")
+	lpFiles        = filepath.Join(archiveRoot, "lpbackup", "jp.naver.lineplay.android", "files")
+	roboCaches     = filepath.Join(archiveRoot, "robo-backup-20261113", "Library", "Caches")
+	robo2015Caches = filepath.Join(archiveRoot, "robo-2015backup-20261127", "Library", "Caches")
+	quackyCaches   = filepath.Join(archiveRoot, "quacky-backup-20261128", "Library", "Caches")
+	qbeCaches      = filepath.Join(archiveRoot, "qbe-backup-20261202", "Library", "Caches")
+	originalsAPK   = filepath.Join(archiveRoot, "lineplay-original-assets")
 )
 
 func archiveFolder() string {
@@ -103,6 +105,9 @@ func SantiItems() string { return filepath.Join(santiFiles, "item") }
 
 // RoboCaches is the robo iOS donation's Library/Caches folder (item/, cache/, circle/), the root of the robo originals.
 func RoboCaches() string { return roboCaches }
+
+// QbeCaches is the qbe iOS donation's Library/Caches folder (item/, cache/, circle/, garden/, world/).
+func QbeCaches() string { return qbeCaches }
 
 // LPBackupFiles is the lpbackup device backup's files/ tree (cache/dye/ has two originals the robo cache lacks).
 func LPBackupFiles() string { return lpFiles }
@@ -134,8 +139,8 @@ func ArchiveMounts(items ...string) map[string][]string {
 		"static/tx/":                    {filepath.Join(santiFiles, "stringtable")},
 		"static/garden01/":              {filepath.Join(craft, "garden01")},
 		"static/craft01/":               {filepath.Join(craft, "craft01")},
-		"static/photozone/frame/":       {filepath.Join(santiFiles, "cache", "photozone", "frame")},
-		"static/cache/":                 {filepath.Join(roboCaches, "cache"), filepath.Join(lpFiles, "cache"), filepath.Join(quackyCaches, "cache")}, // the origin cache trees (origin.go): robo first, then lpbackup's two dye tubes, then the Quacky-only circle art
+		"static/photozone/frame/":       {filepath.Join(santiFiles, "cache", "photozone", "frame"), filepath.Join(robo2015Caches, "cache", "photozone", "frame"), filepath.Join(quackyCaches, "cache", "photozone", "frame"), filepath.Join(qbeCaches, "cache", "photozone", "frame")},
+		"static/cache/":                 {filepath.Join(roboCaches, "cache"), filepath.Join(lpFiles, "cache"), filepath.Join(robo2015Caches, "cache"), filepath.Join(quackyCaches, "cache"), filepath.Join(qbeCaches, "cache")}, // the origin cache trees (origin.go): robo first, then lpbackup, robo2015, Quacky and qbe
 		"static/android-10.1.0.0-2024/": {filepath.Join(originalsAPK, "android-10.1.0.0-2024")},
 		"static/android-4.0.0.0-2016/":  {filepath.Join(originalsAPK, "android-4.0.0.0-2016")},
 	}
