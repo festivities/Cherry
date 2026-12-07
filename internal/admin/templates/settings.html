@@ -38,7 +38,7 @@
 <h2>Photo upload limits</h2>
 <p>Photos have no expiry. The <a href="/photos">Photos page</a> shows the pictures players have now (diary, room and profile), not a copy, so each one stays until the player or staff removes it.</p>
 
-<p>{{if .Settings.UploadTotalCapFromPanel}}Set in this panel{{else}}From the server's configuration{{end}}: up to {{.Settings.UploadTotalCapMiB}} MiB stored in total across diary, room and profile photos.</p>
+<p>{{if .Settings.UploadTotalCapFromPanel}}Set in this panel{{else}}From the server's configuration{{end}}: up to {{.Settings.UploadTotalCapMiB}} MiB stored in total across diary, room and profile photos. The <a href="/bin/photos">Recycle Bin</a> counts too.</p>
 <form method="post" action="/settings/upload-total-cap" data-confirm="Save this total photo storage cap? New uploads check it from now on; existing pictures are kept.">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label><span class="label">Total photo storage cap (MiB)</span>
@@ -51,7 +51,7 @@
 <button type="submit" class="ghost">Use the server's configured value ({{.Settings.UploadTotalCapConfigMiB}} MiB)</button>
 </form>{{end}}
 
-<p>{{if .Settings.UploadQuotaFromPanel}}Set in this panel{{else}}From the server's configuration{{end}}: each player may keep up to {{.Settings.UploadQuotaMiB}} MiB of pictures in all (diary, room and profile together).</p>
+<p>{{if .Settings.UploadQuotaFromPanel}}Set in this panel{{else}}From the server's configuration{{end}}: each player may keep up to {{.Settings.UploadQuotaMiB}} MiB of pictures in all (diary, room and profile together). Photos in the Recycle Bin do not count.</p>
 <form method="post" action="/settings/upload-quota-bytes" data-confirm="Save this picture storage per player? New uploads check it from now on; existing pictures are kept.">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label><span class="label">Picture storage per player (MiB)</span>

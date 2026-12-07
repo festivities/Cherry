@@ -174,6 +174,44 @@ func TestUploadQuotaBytes(t *testing.T) {
 	}
 }
 
+// TestUploadQuotaIgnoresTheRecycleBin: a player whose storage is full has room again after deleting a photo post. The photo stays in
+// the Recycle Bin, where it counts towards the server-wide cap only.
+func TestUploadQuotaIgnoresTheRecycleBin(t *testing.T) {
+	twoAccounts(t)
+	store.ResetSocial()
+	t.Cleanup(store.ResetSocial)
+	uploadConfig(t, config.Config{AuthMode: config.AuthDevFake})
+	dir := filepath.Join(t.TempDir(), "diary-media")
+	data := diaryTestImage(t, "png", 3, 2, 17)
+	if rec := uploadAs(t, dir, "tok1", "1001", "1760000700", data); rec.Code != http.StatusOK {
+		t.Fatalf("first upload = %d", rec.Code)
+	}
+	one, err := store.MediaUsage("1001")
+	if err != nil || one <= 0 {
+		t.Fatalf("one picture holds %d bytes (err %v)", one, err)
+	}
+	config.Activate(config.Config{AuthMode: config.AuthDevFake, UploadQuotaBytes: one})
+	rec, no := writePhoto(t, "/lineplay/d/download.nhn?oid=1001_1760000700&ctime=1760000700&userid=1001")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("post = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := uploadAs(t, dir, "tok1", "1001", "1760000701", data); rec.Code != http.StatusInsufficientStorage {
+		t.Fatalf("upload with the storage full = %d, want 507", rec.Code)
+	}
+	if err := store.EraseDiaryPost("1001", no); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.MediaUsage("1001"); err != nil || got != 0 {
+		t.Fatalf("after the delete the player holds %d bytes (err %v), want 0", got, err)
+	}
+	if rec := uploadAs(t, dir, "tok1", "1001", "1760000701", data); rec.Code != http.StatusOK {
+		t.Fatalf("upload after the delete = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if totals, err := store.MediaTotals(); err != nil || totals[store.MediaDiary].Files != 2 || totals[store.MediaDiary].Bytes != 2*one {
+		t.Fatalf("server-wide totals = %+v (err %v), want both pictures", totals, err)
+	}
+}
+
 // TestUploadPlayerLimitFromPanel: the Owner Settings byte quota of one player replaces the configured one at once; an upload past
 // the panel's total is 507 with the quota text, and a reset restores the configured value.
 func TestUploadPlayerLimitFromPanel(t *testing.T) {

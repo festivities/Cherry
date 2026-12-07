@@ -17,8 +17,8 @@ import (
 //   - media_files.binned marks a picture that left the game this way. Its row and file stay and staff see it; the game answers
 //     404 for it, it cannot be posted again, and nothing cleans it up. PurgeBinnedMedia is the one real delete.
 //
-// A kept picture still counts towards its owner's upload quota, which bounds what a client can pile up here. Delete Avatar has
-// its own records (deletedavatars.go).
+// A kept picture no longer counts towards its owner's upload quota (owner, 2026-12-08), only towards the server-wide cap, which
+// bounds what clients can pile up here. Delete Avatar has its own records (deletedavatars.go).
 // ponytail: no cap on the versions of one entry; the request limits bound them, as they bound the chat log.
 
 // DeletedByAvatar starts the deleted_by and binned_by value of a player's own action; a staff action has DeletedByStaff and the
