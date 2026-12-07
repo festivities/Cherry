@@ -309,7 +309,7 @@ func expectClosed(t *testing.T, conn net.Conn) {
 		t.Fatal(err)
 	}
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
-		t.Fatalf("read after oversize frame = %v, want EOF", err)
+		t.Fatalf("read = %v, want EOF: the server should have closed the connection", err)
 	}
 }
 
@@ -350,6 +350,66 @@ func sendInit(t *testing.T, conn net.Conn, key string) {
 	writeSessionFrame(t, conn, buildLOFrame(loOpSendInit, 0x42, body)[4:])
 	if reply := readSessionFrame(t, conn); !bytes.Equal(reply, buildLOFrame(loOpConfigure, 0, configurePayload)) {
 		t.Fatalf("sendInit reply = %x", reply)
+	}
+}
+
+// hastyListener accepts connections whose read deadlines come sooner: sessionHelloTTL after 500 ms, sessionPreAuthTTL after 1 s.
+type hastyListener struct{ net.Listener }
+
+func (l hastyListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	return hastyConn{c}, err
+}
+
+type hastyConn struct{ net.Conn }
+
+func (c hastyConn) SetReadDeadline(at time.Time) error {
+	if !at.IsZero() {
+		short := 500 * time.Millisecond
+		if time.Until(at) > sessionHelloTTL {
+			short = time.Second
+		}
+		at = time.Now().Add(short)
+	}
+	return c.Conn.SetReadDeadline(at)
+}
+
+// TestSilentSessionsEnd: a connection that sends no hello is closed, and so is one that stays silent after it without logging in.
+// One that sends frames stays, and a logged-in one may be silent for as long as it likes.
+func TestSilentSessionsEnd(t *testing.T) {
+	installLoginPair(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go ServeSession(hastyListener{ln}, discardLogger())
+	t.Cleanup(func() { ln.Close() })
+	addr := ln.Addr().String()
+	ping := func(what string, conn net.Conn) {
+		t.Helper()
+		writeSessionFrame(t, conn, []byte("MQ"))
+		if reply := readSessionFrame(t, conn); string(reply[4:]) != "MQ" {
+			t.Fatalf("%s: ping reply = %x", what, reply)
+		}
+	}
+
+	mute, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mute.Close() })
+	readFullDeadline(t, mute, len(sessionBanner))
+	idle, busy, player := dialSession(t, addr), dialSession(t, addr), dialSession(t, addr)
+	sendInit(t, player, "sk-9101")
+	for range 5 { // 1.5 s, longer than both limits
+		time.Sleep(300 * time.Millisecond)
+		ping("not logged in, with frames", busy)
+	}
+	expectClosed(t, mute)
+	expectClosed(t, idle)
+	ping("logged in and silent", player)
+	if !SessionOnline(loginAidA) {
+		t.Fatal("the silent player lost the session")
 	}
 }
 

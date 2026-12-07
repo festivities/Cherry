@@ -34,6 +34,13 @@ const (
 	// maxSessionFrameLen bounds a frame after binding. The largest legitimate one is a Lounge or 1:1 chat request: text is
 	// at most 500 characters (under 12 KiB of JSON even with every character escaped as a surrogate pair).
 	maxSessionFrameLen = 256 << 10
+	// sessionHelloTTL and sessionPreAuthTTL are how long a connection may stay silent until it has bound an account: before its
+	// hello, and between frames after it. A bound one has no limit. Without them anyone could hold connections for good, up to
+	// limits.conns-total. The client opens the socket early and sends sendInit only once the game has loaded, so the second one
+	// is long: of 103,705 production connections (2026-12-06/07), 8 took over 60 s for the hello and 35 over 10 min for the
+	// first frame, and 18 % of the logins on 12-07 over 5 s.
+	sessionHelloTTL   = time.Minute
+	sessionPreAuthTTL = 10 * time.Minute
 )
 
 var (
@@ -101,6 +108,7 @@ func serveSessionConn(conn net.Conn, logger *log.Logger) {
 	logger.Printf("SESSION banner remote=%s hex=%s", remote, hex.EncodeToString(sessionBanner))
 
 	hello := make([]byte, len(sessionHello))
+	_ = conn.SetReadDeadline(time.Now().Add(sessionHelloTTL))
 	if _, err := io.ReadFull(conn, hello); err != nil {
 		logger.Printf("SESSION hello remote=%s err=%v", remote, err)
 		return
@@ -118,6 +126,9 @@ func serveSessionConn(conn net.Conn, logger *log.Logger) {
 	meter := newFrameMeter("SESSION", remote, logger, 4*fl.FrameRate, 4*fl.FrameBurst)
 	defer meter.flush()
 	for {
+		if !authed {
+			_ = conn.SetReadDeadline(time.Now().Add(sessionPreAuthTTL))
+		}
 		var prefix [4]byte
 		if _, err := io.ReadFull(conn, prefix[:]); err != nil {
 			if !errors.Is(err, io.EOF) {
@@ -149,7 +160,9 @@ func serveSessionConn(conn net.Conn, logger *log.Logger) {
 			return
 		}
 		if !authed {
-			_, authed = sessionAidOf(c)
+			if _, authed = sessionAidOf(c); authed {
+				_ = conn.SetReadDeadline(time.Time{})
+			}
 		}
 	}
 }
