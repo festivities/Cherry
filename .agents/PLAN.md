@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-07 ~07:15 (Claude Code, main agent; handoff initiated: production moved to a VPS in East Asia, still `7739142`)
+Last revision: 2026-12-07 ~12:50 (Claude Code, main agent; handoff accepted: the Germany VPS wiped, production in East Asia still `7739142`)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -63,6 +63,18 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Content types:** Go takes them from the host's MIME table, so a host needs `shared-mime-info` to label `.xml` as production always has.
 - **Never feed Python a heredoc in Git Bash** (it hangs waiting on stdin): write the script with the file tool and run it by path.
 - **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` would write CRLF here (core.autocrlf).
+
+### HANDOFF ACCEPTED — 2026-12-07 ~12:50 host time (Claude Code, main agent)
+
+- **Loaded:** AGENTS, PLAN, CONTRACT and DATASET in full; HISTORY by its two latest pairs; REFERENCE and TESTING by outline (read the section before feature work or a tester brief). `main` = `origin/main` = `67f8c3b`, CI green; the tree has only the 11 CRLF→LF files. Raspberry has no open request to Cherry.
+- **Open item 2 is done: the Germany VPS is wiped of Cherry (owner's go, 12:41).** There is no rollback host any more; a recovery now starts from the B2 backup.
+  - **Checked first:** secrets, certificate tree, config and scripts had the same SHA-256 on the new host; the bucket and the rollback folders had the same file counts; the last B2 backup (06:39, from the new host) ended ok; all three names answered from the new host.
+  - **Removed:** units, scripts, user, data, cache, logs, certbot with its local files (nothing revoked), rclone, the firewall rule, the network tuning file, and Cherry's lines in the syslog and the journal (they held player addresses). Keys and secrets were overwritten before deletion, and the freed blocks trimmed.
+  - **Left:** the plain Ubuntu system with SSH. Only login records in `auth.log` and the system's own backup copies of the user list still name the old users. The owner can cancel the plan.
+- **Open item 3 is half done:** the owner set the TTLs back to Auto (300 s seen). Purge Everything has not been run: the CDN still serves the old `dp.png` of dress 225409162 (cache HIT, 2.4 days old).
+- **Production at 12:42 (6 h after the cutover, ~540 session connections):** `7739142`, healthz ok, `NRestarts 0`; 0 5xx, panics, frame limits, refused connections and gameplay 429s (17 sign-in 429s).
+  - **CPU steal is rising with the day:** ~5 % at 08:00, ~10 % at 10:00, 10–13.5 % at noon, on top of ~22 % of Cherry's own use. The 40 % evening estimate did not include steal, so watch `sar -u` from 20:00 to 23:00 (open item 1).
+  - **Saves:** 308 of 272,586 took over 100 ms (0.11 %), the slowest 394 ms (158 ms at 07:10).
 
 ## Status (revised 2026-11-30)
 
