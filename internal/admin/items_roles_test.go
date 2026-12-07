@@ -91,8 +91,7 @@ func TestRolePermissionsHelperModeratorOwner(t *testing.T) {
 	for _, allowed := range []string{"/players", "/reports", "/chat", "/diary", "/circles", "/photos", "/online", "/items", "/items/export.json", "/audit", "/search?q=x", "/docs", "/docs/cherrytips.json"} {
 		expect(t, mod.get(allowed), http.StatusOK)
 	}
-	// Moderators cannot access Owner-only routes (Settings, Balances, Broadcast). Documents is theirs to draft in: publishing
-	// stays with the owner (TestModeratorDocumentReview).
+	// Moderators cannot access Owner-only routes (Settings, Balances, Broadcast). Documents is theirs (TestModeratorPublishes).
 	for _, denied := range []string{"/settings", "/balances", "/broadcast"} {
 		expect(t, mod.get(denied), http.StatusForbidden)
 	}

@@ -294,7 +294,8 @@ func TestDocumentsNeedADatabase(t *testing.T) {
 	}
 }
 
-// TestDocumentVersionCap: at most docKeep newest versions are kept, plus the published one, which is never removed.
+// TestDocumentVersionCap: drafts older than the newest docKeep versions go; a version that is or was published never does, and it
+// can be published again.
 func TestDocumentVersionCap(t *testing.T) {
 	docStore(t)
 	if err := LoadOperatorData(); err != nil {
@@ -306,7 +307,13 @@ func TestDocumentVersionCap(t *testing.T) {
 	if _, err := Publish("profiles.json", 1, "loopback"); err != nil {
 		t.Fatal(err)
 	}
-	for i := 2; i <= docKeep+11; i++ {
+	if _, err := SaveDraft("profiles.json", profilesWith(t, `"friend_name": "Friend"`, `"friend_name": "Pal 2"`), "x", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Publish("profiles.json", 2, "loopback"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 3; i <= docKeep+11; i++ {
 		body := profilesWith(t, `"friend_name": "Friend"`, fmt.Sprintf(`"friend_name": "Pal %d"`, i))
 		if _, err := SaveDraft("profiles.json", body, "x", ""); err != nil {
 			t.Fatal(err)
@@ -316,14 +323,17 @@ func TestDocumentVersionCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(history) != docKeep+1 {
-		t.Fatalf("%d versions kept, want %d (the newest %d and the published v1)", len(history), docKeep+1, docKeep)
+	if len(history) != docKeep+2 {
+		t.Fatalf("%d versions kept, want %d (the newest %d, the published v2 and the retired v1)", len(history), docKeep+2, docKeep)
 	}
-	if got := history[len(history)-1]; got.Version != 1 || got.State != "published" {
-		t.Fatalf("oldest kept = %+v, want the published v1", got)
+	if got := history[len(history)-1]; got.Version != 1 || got.State != "retired" {
+		t.Fatalf("oldest kept = %+v, want the retired v1", got)
 	}
-	if _, _, err := Get("profiles.json", 2); !errors.Is(err, ErrNoVersion) {
-		t.Fatalf("v2 should be gone: %v", err)
+	if _, _, err := Get("profiles.json", 3); !errors.Is(err, ErrNoVersion) {
+		t.Fatalf("draft v3 should be gone: %v", err)
+	}
+	if res, err := Publish("profiles.json", 1, "loopback"); err != nil || res.Replaces != 2 {
+		t.Fatalf("publish v1 again = %+v, %v", res, err)
 	}
 	if _, _, err := Get("profiles.json", docKeep+11); err != nil {
 		t.Fatalf("the newest version is gone: %v", err)

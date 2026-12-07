@@ -17,24 +17,26 @@
 <div class="body-field">
 <label for="body-text"><span class="label">Body (JSON)</span></label>
 <textarea id="body-text" name="body" rows="30" spellcheck="false" required data-json-editor>{{.Draft}}</textarea>
-<small class="help">{{if .IsOwner}}Saved as a draft. Nothing runs until you validate it and publish it.{{else}}Saved as a draft. Nothing runs until the owner publishes it after review.{{end}}</small>
+<small class="help">Saved as a draft. Nothing runs until you validate it and publish it.</small>
 </div>
 <div class="actions"><button type="submit">Save draft</button> <button type="submit" name="then" value="check" class="ghost">Save and check</button></div>
 </form>
 
 <h2 id="history">History</h2>
+<p class="muted small">Every version that was published stays here. "Roll back to this" publishes it again{{if .Doc.Hot}}, live at once{{else}} and applies at the next restart{{end}}; it needs a Discord sign-in in the last five minutes. Open a version to see what changes first.</p>
 <div class="scroll"><table>
-<thead><tr><th>Version</th><th>State</th><th>Author</th><th>Created</th><th>Published</th><th>Replaces</th><th>Note</th></tr></thead>
+<thead><tr><th>Version</th><th>State</th><th>Author</th><th>Created</th><th>Published</th><th>Replaces</th><th>Note</th><th>Roll back</th></tr></thead>
 <tbody>
 {{range .Versions}}<tr>
 <td><a href="/docs/{{$.DocName}}/{{.Version}}">v{{.Version}}</a></td>
-<td>{{if and (eq .State "draft") (index $.Waiting .Version)}}draft, waiting for review{{else}}{{.State}}{{end}}</td>
+<td>{{.State}}</td>
 <td>{{.Author}}</td>
 <td>{{.Created}}</td>
 <td>{{.Published}}</td>
 <td>{{if .Replaces}}v{{.Replaces}}{{end}}</td>
 <td>{{.Note}}</td>
-</tr>{{else}}<tr class="empty"><td colspan="7">No stored versions yet.</td></tr>{{end}}
+<td>{{if eq .State "retired"}}<form method="post" action="/docs/{{$.DocName}}/{{.Version}}/publish" class="row-form" data-confirm="Roll {{$.DocName}} back to v{{.Version}}? {{if $.Doc.Hot}}It is live at once.{{else}}It applies at the next restart.{{end}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="ghost">Roll back to this</button></form>{{else if eq .State "published"}}<span class="muted">in use</span>{{end}}</td>
+</tr>{{else}}<tr class="empty"><td colspan="8">No stored versions yet.</td></tr>{{end}}
 </tbody>
 </table></div>
 {{end}}

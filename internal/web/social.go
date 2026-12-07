@@ -1311,6 +1311,10 @@ func handleDiaryModify(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Title, req.Content = economy.MaskBannedWords(req.Title), economy.MaskBannedWords(req.Content)
 	req.Images = slices.DeleteFunc(req.Images, func(image store.DiaryImage) bool { return image.ImageURL == "" })
+	if !diaryImagesAllowed(actor.Aid, req.Images) {
+		httpx.WriteJSON(w, http.StatusBadRequest, pictureRefusedBody)
+		return
+	}
 	for _, image := range req.Images {
 		if !store.ValidDiaryImage(image) || !store.MediaOwnedBy(image.ImageURL, actor.Aid) {
 			httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
@@ -1394,6 +1398,10 @@ func handleDiaryWrite(w http.ResponseWriter, r *http.Request) {
 	req.Title, req.Content = economy.MaskBannedWords(req.Title), economy.MaskBannedWords(req.Content)
 	// A text-only post still carries images:[{"imageUrl":""}] (runtime 2026-10-11); drop empty rows.
 	req.Images = slices.DeleteFunc(req.Images, func(image store.DiaryImage) bool { return image.ImageURL == "" })
+	if !diaryImagesAllowed(actor.Aid, req.Images) {
+		httpx.WriteJSON(w, http.StatusBadRequest, pictureRefusedBody)
+		return
+	}
 	for _, image := range req.Images {
 		// A picture must be one the poster uploaded (its row names the poster): a modified client may name anyone's URL.
 		if !store.ValidDiaryImage(image) || !store.MediaOwnedBy(image.ImageURL, actor.Aid) {

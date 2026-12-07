@@ -77,7 +77,7 @@ func TestPublishDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	newest := docKeep + 10
-	if len(history) != docKeep || history[0].Version != newest || history[0].State != "published" {
-		t.Fatalf("%d versions kept, newest %+v; want %d kept with v%d published", len(history), history[0], docKeep, newest)
+	if len(history) != newest || history[0].Version != newest || history[0].State != "published" {
+		t.Fatalf("%d versions kept, newest %+v; want all %d that were published, with v%d in use", len(history), history[0], newest, newest)
 	}
 }

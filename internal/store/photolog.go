@@ -21,10 +21,17 @@ type PictureRow struct {
 
 // PictureFilter narrows the photo page. Kind matches exactly; Player matches the uploader's avatar id exactly or the
 // uploader's name as a substring (any case). Binned picks the Recycle Bin's pictures instead of the others.
+// Scan picks by the image filter's result: PicturesFlagged or PicturesUnchecked ("" = any).
 type PictureFilter struct {
-	Kind, Player string
-	Binned       bool
+	Kind, Player, Scan string
+	Binned             bool
 }
+
+// Values of PictureFilter.Scan.
+const (
+	PicturesFlagged   = "flagged"
+	PicturesUnchecked = "unchecked"
+)
 
 // MediaSearch returns up to limit pictures the filter keeps, newest first (in the Recycle Bin: the last one thrown in first), from
 // the one after the picture with id before (0 = from the newest).
@@ -60,6 +67,15 @@ func MediaSearch(f PictureFilter, before int64, limit int) ([]PictureRow, error)
 		where = append(where, "m.kind = ?")
 		args = append(args, f.Kind)
 	}
+	switch f.Scan {
+	case "":
+	case PicturesFlagged:
+		where = append(where, "CASE m.scan WHEN '' THEN 0 ELSE json_array_length(m.scan, '$.flagged') END > 0")
+	case PicturesUnchecked:
+		where = append(where, "m.kind = 'diary' AND m.scan = ''")
+	default:
+		return nil, fmt.Errorf("%w: unknown filter result", ErrBadInput)
+	}
 	if f.Player != "" {
 		where = append(where, "(m.owner = ? OR instr(lower(a.name), lower(?)) > 0)")
 		args = append(args, f.Player, f.Player)
@@ -67,7 +83,7 @@ func MediaSearch(f PictureFilter, before int64, limit int) ([]PictureRow, error)
 	args = append(args, limit)
 	// a.aid <> '0' matches the partial unique index accounts_aid(aid) WHERE aid <> '0' so SQLite uses an index lookup
 	// instead of scanning the accounts table.
-	query := `SELECT m.id, m.kind, m.owner, m.file, m.size, m.created, m.binned, m.binned_by, COALESCE(a.id, 0), COALESCE(a.name, '')
+	query := `SELECT m.id, m.kind, m.owner, m.file, m.size, m.created, m.binned, m.binned_by, m.scan, COALESCE(a.id, 0), COALESCE(a.name, '')
 		FROM media_files m LEFT JOIN accounts a ON a.aid = m.owner AND a.aid <> '0'
 		WHERE ` + strings.Join(where, " AND ") + ` ORDER BY ` + order + ` LIMIT ?`
 	out := []PictureRow{}
@@ -79,7 +95,7 @@ func MediaSearch(f PictureFilter, before int64, limit int) ([]PictureRow, error)
 		defer rows.Close()
 		for rows.Next() {
 			var r PictureRow
-			if err := rows.Scan(&r.ID, &r.Kind, &r.Owner, &r.File, &r.Size, &r.Created, &r.Binned, &r.BinnedBy, &r.PlayerID, &r.OwnerName); err != nil {
+			if err := rows.Scan(&r.ID, &r.Kind, &r.Owner, &r.File, &r.Size, &r.Created, &r.Binned, &r.BinnedBy, &r.Scan, &r.PlayerID, &r.OwnerName); err != nil {
 				return err
 			}
 			out = append(out, r)

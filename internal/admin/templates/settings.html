@@ -104,6 +104,62 @@
 </form>{{end}}
 </section>
 
+{{with .Settings.Filter}}<section class="card stack" id="image-filter">
+<h2>Image filter</h2>
+<p>Every photo a player picks for a diary entry or their profile is judged by OpenAI's <span class="mono">omni-moderation</span>. Avatar and room pictures are drawn by the game and are not sent. A blocked photo goes to the <a href="/bin/photos?filter=flagged">Recycle Bin</a>; the player sees "Failed to register photo. Please register again." and the banner below.</p>
+<dl class="facts">
+<dt>OpenAI key</dt><dd>{{if .KeySet}}stored{{else}}<span class="pill error">missing</span>{{end}}</dd>
+<dt>Connection</dt><dd>{{if .Status.Error}}<span class="pill error">{{.Status.Error}}</span> {{.ErrorAt}} UTC{{else if .LastAt}}<span class="pill ok">working</span> last answer {{.LastAt}} UTC, {{.Took}}{{else}}<span class="muted">not used since the start</span>{{end}}</dd>
+<dt>Since the start</dt><dd>{{.Status.Checked}} checked ({{.Status.Reused}} known already), {{.Status.Flagged}} flagged</dd>
+<dt>Waiting</dt><dd>{{.Waiting}}{{if .Waiting}} · <a href="/photos?filter=unchecked">photos not checked</a>{{end}}</dd>
+</dl>
+<form method="post" action="/settings/image-filter" class="stack" data-confirm="Save the image filter's settings? They apply to the next photo.">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label><span class="label">Filter</span>
+<select name="mode">
+<option value="off"{{if eq .Mode "off"}} selected{{end}}>Off</option>
+<option value="watch"{{if eq .Mode "watch"}} selected{{end}}>Watch only</option>
+<option value="block"{{if eq .Mode "block"}} selected{{end}}>Block</option>
+</select>
+<small class="help">Watch only marks photos as flagged on the Photos page and blocks nothing: use it to find good scores.</small></label>
+<div class="scroll"><table>
+<thead><tr><th>Flag a photo for</th><th>From this score (%)</th></tr></thead>
+<tbody>
+{{range .RuleRows}}<tr>
+<td><label class="check"><input type="checkbox" name="on" value="{{.Category}}"{{if .On}} checked{{end}}> {{.Label}}</label></td>
+<td><input type="text" name="percent-{{.Category}}" value="{{.Percent}}" inputmode="numeric" maxlength="3" placeholder="OpenAI decides" aria-label="Score for {{.Label}}"></td>
+</tr>
+{{end}}</tbody>
+</table></div>
+<p class="muted small">Empty means OpenAI's own verdict. A lower score is stricter. For photos OpenAI has no other categories: hate symbols, harassment and minors are not detected.</p>
+<label><span class="label">If OpenAI does not answer in time</span>
+<select name="unchecked">
+<option value="later"{{if not .RefuseUnchecked}} selected{{end}}>Post it, check later</option>
+<option value="refuse"{{if .RefuseUnchecked}} selected{{end}}>Refuse the post</option>
+</select>
+<small class="help">A photo that is checked later and flagged is taken out of the game then.</small></label>
+<label><span class="label">Wait for an answer (seconds)</span>
+<input type="text" name="wait" value="{{.WaitSeconds}}" inputmode="numeric" maxlength="2" required>
+<small class="help">1 to 15. The check starts when the player picks the photo, so a post rarely waits.</small></label>
+<label><span class="label">Photos a minute</span>
+<input type="text" name="rate" value="{{.PerMinute}}" inputmode="numeric" maxlength="4" required>
+<small class="help">At most this many go to OpenAI. 25 is safe for 20,000 tokens a minute (Build tier). Older photos use at most half.</small></label>
+<label class="check"><input type="checkbox" name="older" value="1"{{if .Older}} checked{{end}}> Also check the photos from before the filter was switched on</label>
+<label><span class="label">Banner for the player</span>
+<input type="text" name="notice" value="{{.Notice}}" maxlength="{{.NoticeMax}}">
+<small class="help">At most {{.NoticeMax}} characters. Empty sends none.</small></label>
+<div class="actions"><button type="submit">Save the image filter</button></div>
+</form>
+<form method="post" action="/settings/image-filter/key" class="stack" autocomplete="off" data-confirm="Save this OpenAI key? It replaces the stored one.">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label><span class="label">{{if .KeySet}}Replace the OpenAI key{{else}}OpenAI key{{end}}</span>
+<input type="password" name="key" maxlength="500" autocomplete="off" required>
+<small class="help">Kept in a file on the server, never shown again. Saving it runs the test.</small></label>
+<div class="actions"><button type="submit">Save the key</button></div>
+</form>
+{{if .KeySet}}<form method="post" action="/settings/image-filter/test"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="ghost">Test the connection</button></form>{{end}}
+</section>{{end}}
+
 <section class="card stack">
 <h2>Concurrent player cap</h2>
 <p>{{if .Settings.MaxPlayersFromPanel}}Set in this panel{{else}}From the server's configuration{{end}}: {{if .Settings.MaxPlayers}}at most {{.Settings.MaxPlayers}} concurrent players may be logged in.{{else}}concurrent players are unlimited.{{end}}</p>

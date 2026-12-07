@@ -8,9 +8,9 @@ import "cherry/internal/store"
 //     redirects straight to /items.
 //   - Moderator: Dashboard, Players (view, ban/unban, kick, rename, remove content, single-player grant/mail, deleted
 //     avatars), Moderation (reports, chat, diary, circles, photos), Insights, Item names (incl. a pet's summoning item,
-//     which publishes pets.json), Operator Documents (drafts and review requests; publishing needs the owner), Audit log,
+//     which publishes pets.json), Operator Documents (draft, publish and roll back), Audit log,
 //     Search.
-//   - Owner:     Everything above plus Settings, publishing and rolling back documents (and rejecting a review), Broadcast,
+//   - Owner:     Everything above plus Settings, discarding another person's draft, Broadcast,
 //     All balances, mass mail, and Avatar move/restore.
 type staffRole int
 

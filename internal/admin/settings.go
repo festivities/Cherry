@@ -31,6 +31,7 @@ type maintWhitelistRow struct {
 
 // settingsPage is what the Settings page shows.
 type settingsPage struct {
+	Filter                    filterPage          // the image filter (settings_filter.go)
 	ChatDays                  int                 // the retention in effect
 	FromPanel                 bool                // the retention is the panel's value (else the server's configuration)
 	ConfigDays                int                 // the server's configured retention, the value the reset returns to
@@ -119,6 +120,11 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess ses
 		}
 		maintRows = append(maintRows, maintWhitelistRow{Aid: e.Aid, Name: name, Note: e.Note, Added: e.Added, By: auth.MaskIdentity(e.By)})
 	}
+	filter, err := filterPageOf()
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
 	roomCap, roomSet, err := store.SquareRoomCapSetting()
 	if err != nil {
 		s.storeError(w, err)
@@ -188,7 +194,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess ses
 	}
 	open, hosts := httpx.Conns.Counts()
 	v := s.base(r, sess, "Settings")
-	v.Settings = settingsPage{ChatDays: days, FromPanel: set, ConfigDays: s.cfg.ChatDays, Owner: s.owner, Members: rows,
+	v.Settings = settingsPage{Filter: filter, ChatDays: days, FromPanel: set, ConfigDays: s.cfg.ChatDays, Owner: s.owner, Members: rows,
 		MaintWhitelist: maintRows,
 		Allowlist:      s.cfg.StaffAllowlistFile != "", DevNames: s.cfg.AuthMode == config.AuthDevFake,
 		RoomCap: roomCap, RoomCapFromPanel: roomSet, RoomCapDefault: store.SquareRoomCapDefault,

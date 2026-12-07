@@ -77,6 +77,9 @@ func deletedByLabel(by, author string) string {
 	if id, ok := strings.CutPrefix(by, store.DeletedByStaff); ok {
 		return "staff " + auth.MaskIdentity(id)
 	}
+	if by == store.DeletedByFilter {
+		return "the image filter"
+	}
 	aid := strings.TrimPrefix(by, store.DeletedByAvatar)
 	if aid == author {
 		return "the author"

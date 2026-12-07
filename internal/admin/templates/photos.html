@@ -1,5 +1,5 @@
 {{define "page"}}{{if .PicFilter.Binned}}<h1>Recycle Bin: photos</h1>
-<p class="muted">Pictures that left the game because a player deleted or changed what showed them, or because staff removed them, the latest first. Only staff can see them. The owner can delete one for good.</p>
+<p class="muted">Pictures that left the game because a player deleted or changed what showed them, or because staff or the image filter removed them, the latest first. Only staff can see them. The owner can delete one for good.</p>
 <p class="actions-row"><a href="/bin{{with .PicFilter.Player}}?player={{.}}{{end}}">Diary entries, comments and earlier versions</a> · <strong>Photos</strong></p>
 <form method="get" action="/bin/photos" class="filters" role="search">
 {{else}}<h1>Photos</h1>
@@ -7,6 +7,8 @@
 <form method="get" action="/photos" class="filters" role="search">
 {{end}}<label><span class="label">Kind</span>
 <select name="kind"><option value="">Any</option>{{range .PicKinds}}<option value="{{.}}"{{if eq . $.PicFilter.Kind}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label><span class="label">Image filter</span>
+<select name="filter"><option value="">Any result</option><option value="flagged"{{if eq .PicFilter.Scan "flagged"}} selected{{end}}>flagged</option><option value="unchecked"{{if eq .PicFilter.Scan "unchecked"}} selected{{end}}>not checked</option></select></label>
 <label><span class="label">Player</span>
 <input type="text" name="player" value="{{.PicFilter.Player}}" maxlength="100" placeholder="avatar id or part of the name"></label>
 <div class="actions"><button type="submit">Filter</button> <a href="{{if .PicFilter.Binned}}/bin/photos{{else}}/photos{{end}}" class="button ghost">Clear</a></div>
@@ -18,7 +20,12 @@
 <p><span class="pill">{{.Kind}}</span> <span class="muted small">#{{.ID}} · {{.KiB}} KiB</span></p>
 <p class="small">{{if .PlayerHref}}<a href="{{.PlayerHref}}">{{.Name}}</a>{{else}}{{.Name}}{{end}} <span class="muted">{{.Owner}}</span></p>
 <p class="muted small">{{.Date}} UTC</p>
+{{with .Scan}}<p class="small">Filter: {{.}}</p>{{end}}
 {{if .Binned}}<p class="small">Binned {{.Binned}} UTC by {{.BinnedBy}}</p>
+{{if .CanAllow}}<form method="post" action="/bin/photos/{{.ID}}/allow" class="stack" data-confirm="Let this picture pass the image filter from now on? Anyone can post the same picture then.">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<button type="submit" class="ghost">Not a problem: allow it</button>
+</form>{{end}}
 {{if $.IsOwner}}<form method="post" action="/bin/photos/{{.ID}}/delete" class="stack" data-confirm="Delete this picture for good? It cannot be brought back.">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="text" name="reason" maxlength="200" placeholder="Reason (optional)" aria-label="Reason for deleting picture {{.ID}} for good">

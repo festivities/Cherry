@@ -292,6 +292,7 @@ func main() {
 	maintCtx, maintStop := context.WithCancel(ctx)
 	defer maintStop()
 	go maintain(maintCtx, logger, cfg)
+	go web.RunImageFilter(maintCtx)
 
 	restarting, announce := false, false
 	select { // each case first puts the journal back beside the log file: the shutdown is visible there too

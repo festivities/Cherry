@@ -171,7 +171,7 @@ form { margin: 0; }
 form .label { font-weight: 600; font-size: .92rem; }
 form label { display: grid; gap: .3rem; margin: .8rem 0; }
 .help { color: var(--muted); font-size: .85rem; font-weight: 400; }
-input[type="text"], input[type="search"], input[type="date"], select, textarea {
+input[type="text"], input[type="password"], input[type="search"], input[type="date"], select, textarea {
   font: inherit; color: inherit; background: var(--surface); width: 100%; max-width: 36rem;
   border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem;
 }
@@ -409,8 +409,8 @@ tr.chat-new td { animation: chatNewRow 1.8s ease-out; }
 
 /* diary entries moderation */
 .filter-checks { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .45rem 1rem; align-items: center; margin: .2rem 0 .25rem; }
-.filters label.check { display: inline-flex; align-items: center; gap: .35rem; margin: 0; min-width: 0; font-weight: 500; cursor: pointer; }
-.filters label.check input[type="checkbox"] { width: auto; max-width: none; margin: 0; }
+.filters label.check, .stack label.check { display: inline-flex; align-items: center; gap: .35rem; margin: 0; min-width: 0; font-weight: 500; cursor: pointer; }
+.filters label.check input[type="checkbox"], .stack label.check input[type="checkbox"] { width: auto; max-width: none; margin: 0; }
 .filter-sep { margin-left: .25rem; }
 .diary-list { display: grid; gap: .75rem; margin: .8rem 0 1rem; }
 .diary-card {

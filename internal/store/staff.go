@@ -522,3 +522,12 @@ func saveSocialAuditedLocked(c SocialChange, audit staffAudit) error {
 	}
 	return nil
 }
+
+// AuditNote writes an audit row without a detail, for a staff action whose effect is outside the database.
+func AuditNote(actor, action, target string) error {
+	d, err := docDB()
+	if err != nil {
+		return err
+	}
+	return d.Update(func(tx *sql.Tx) error { return auditTx(tx, actor, action, target, map[string]any{}) })
+}

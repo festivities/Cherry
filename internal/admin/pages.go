@@ -80,6 +80,7 @@ var notices = map[string]string{
 	"entry-removed":     "The guestbook entry is removed. The audit trail keeps its number and your reason.",
 	"comment-removed":   "The diary comment is in the Recycle Bin. The audit trail keeps its number and your reason.",
 	"picture-removed":   "The picture is in the Recycle Bin. Nothing in the game shows it any more.",
+	"picture-allowed":   "The image filter lets this picture pass from now on. The player has to post it again; the one here stays in the Recycle Bin.",
 	"picture-purged":    "The picture is deleted for good. The audit trail keeps its number and your reason.",
 	"kicked":            "The player's live connections are closed. This is not a ban: the player can sign in again at once.",
 	"draft-checked":     "The draft is saved and it passes its checks. Publish it when it is ready.",
@@ -101,6 +102,7 @@ var notices = map[string]string{
 	"upload-png-cap-reset":      "The target transparent PNG filesize uses the server's configured value again.",
 	"max-players-saved":         "The concurrent player cap is saved. New logins check it from now on; anyone already online stays connected.",
 	"max-players-reset":         "The concurrent player cap uses the server's configured value again.",
+	"image-filter-saved":        "The image filter's settings are saved and apply to the next picture.",
 	"limit-saved":               "The server limit is saved and applies now. Frame limits reach only connections opened from now on; open connections keep the values they had.",
 	"limit-reset":               "The server limit uses the server's configured value again. Frame limits reach only connections opened from now on.",
 	"staff-added":               "The staff member is added. They can sign in at this panel from now on.",
@@ -122,8 +124,6 @@ var notices = map[string]string{
 	"garden-picture-added":      "The custom picture is uploaded. Players download it at their next app start; a button can use it now.",
 	"garden-picture-removed":    "The custom picture is removed. Players get the updated button file at their next app start.",
 	"broadcast-sent":            "The announcement was sent to all currently online players. The audit trail has the line.",
-	"review-requested":          "The draft is sent to the owner for review. It goes live only when the owner publishes it.",
-	"review-rejected":           "The review is rejected. The draft stays in the history; its author can change it and send it again.",
 	"badge-added":               "The badge is added. Its picture is served at once; grant it to a player from the player's page.",
 	"badge-renamed":             "The badge is renamed. The audit trail has the line.",
 	"badge-removed":             "The badge is removed. It is taken from every player who owned it, and a worn one came off. The audit trail has the line.",
@@ -147,7 +147,7 @@ type check struct {
 type view struct {
 	Title, Server, Who, Role, RoleClass, CSRF string
 	CanSearch                                 bool   // moderators and the owner get the topbar global search
-	IsOwner                                   bool   // the signed-in person is the owner: the publish, rollback and review controls show
+	IsOwner                                   bool   // the signed-in person is the owner
 	SessionLeft                               string // how long the session lasts without a request, shown in the header
 	SearchQuery                               string // the header search box's value on the search page
 	Nav                                       bool
@@ -172,12 +172,8 @@ type view struct {
 	Body       string
 	Check      *check
 	Diff       *diffView
-	Scripts    []string                     // the page's own scripts (under /static; the layout adds the tags)
-	Reviews    []store.DocReview            // the drafts waiting for the owner's review (docs list: the owner's flash)
-	ReviewsOf  map[string][]store.DocReview // the same by document name (docs list: the Review column)
-	Waiting    map[int]bool                 // the versions of this document waiting for review (the history)
-	Review     *store.DocReview             // the review waiting on this version (the version page)
-	CanDiscard bool                         // this session may discard this draft: the owner, or the draft's author
+	Scripts    []string // the page's own scripts (under /static; the layout adds the tags)
+	CanDiscard bool     // this session may discard this draft: the owner, or the draft's author
 
 	// audit
 	Rows       []store.AuditRow
@@ -266,9 +262,6 @@ func (s *Server) base(r *http.Request, sess session, title string) view {
 	nav := navFor(r.URL.Path, role)
 	if role >= roleModerator {
 		reportsBadge(nav)
-	}
-	if role == roleOwner {
-		docsBadge(nav)
 	}
 	return view{
 		Title: title, Server: s.cfg.ServerName, Who: whoOf(sess), Role: role.Label(), RoleClass: role.Slug(),
@@ -432,20 +425,15 @@ func liveBody(live store.DocLive) (base string, body []byte, err error) {
 	return "the built-in default (nothing is published)", def, nil
 }
 
-// handleDocsList: the Live table of every document, with the drafts waiting for review.
+// handleDocsList: the Live table of every document.
 func (s *Server) handleDocsList(w http.ResponseWriter, r *http.Request, sess session) {
 	docs, err := store.Live()
 	if err != nil {
 		s.storeError(w, err)
 		return
 	}
-	reviews, err := pendingReviews()
-	if err != nil {
-		s.storeError(w, err)
-		return
-	}
 	v := s.base(r, sess, "Documents")
-	v.Docs, v.Reviews, v.ReviewsOf = docs, reviews, reviewsByName(reviews)
+	v.Docs = docs
 	s.render(w, http.StatusOK, "docs", v)
 }
 
@@ -462,15 +450,9 @@ func (s *Server) docPage(w http.ResponseWriter, r *http.Request, sess session, n
 		s.storeError(w, err)
 		return
 	}
-	reviews, err := pendingReviews()
-	if err != nil {
-		s.storeError(w, err)
-		return
-	}
 	v := s.base(r, sess, name)
 	v.Crumbs = []link{{Href: "/docs", Label: "Documents"}, {Label: name}}
 	v.DocName, v.Doc, v.Versions, v.Draft, v.DraftNote, v.Check = name, live, versions, draft, note, chk
-	v.Waiting = waitingVersions(reviews, name)
 	v.Scripts = []string{"editor.js"}
 	s.render(w, status, "doc", v)
 }
@@ -555,10 +537,7 @@ func (s *Server) handleDocVersion(w http.ResponseWriter, r *http.Request, sess s
 	v := s.base(r, sess, fmt.Sprintf("%s v%d", name, ver))
 	v.Crumbs = []link{{Href: "/docs", Label: "Documents"}, {Href: "/docs/" + url.PathEscape(name), Label: name}, {Label: fmt.Sprintf("v%d", ver)}}
 	v.DocName, v.Version, v.Body, v.Diff = name, dv, string(body), diff
-	if err := s.versionReview(&v, sess, dv); err != nil {
-		s.storeError(w, err)
-		return
-	}
+	v.CanDiscard = s.isOwner(sess) || dv.Author == sess.identity
 	s.render(w, http.StatusOK, "version", v)
 }
 
@@ -581,10 +560,7 @@ func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request, sess ses
 	v := s.base(r, sess, fmt.Sprintf("%s v%d", name, ver))
 	v.Crumbs = []link{{Href: "/docs", Label: "Documents"}, {Href: "/docs/" + url.PathEscape(name), Label: name}, {Label: fmt.Sprintf("v%d", ver)}}
 	v.DocName, v.Version, v.Body, v.Diff = name, dv, string(body), diff
-	if err := s.versionReview(&v, sess, dv); err != nil {
-		s.storeError(w, err)
-		return
-	}
+	v.CanDiscard = s.isOwner(sess) || dv.Author == sess.identity
 	status := http.StatusOK
 	artSkipped, verr := store.Validate(name, ver)
 	switch {

@@ -49,9 +49,21 @@ type MediaFile struct {
 	Size    int64
 	Created string // RFC 3339, UTC
 	// Binned is when the picture went to the Recycle Bin (RFC 3339, UTC; "" = it did not), BinnedBy who did it (DeletedByAvatar or
-	// DeletedByStaff and the id). Only mediaRow and MediaSearch read them.
+	// DeletedByStaff and the id, or DeletedByFilter). Content is the SHA-256 of a photo's bytes and Scan the image filter's result
+	// (imagefilter.go). Only the reads of mediaCols and MediaSearch fill these four.
 	Binned   string `json:",omitempty"`
 	BinnedBy string `json:",omitempty"`
+	Content  string `json:",omitempty"`
+	Scan     string `json:",omitempty"`
+}
+
+// mediaCols are the columns scanMedia reads.
+const mediaCols = `id, kind, owner, file, size, created, binned, binned_by, content, scan`
+
+// scanMedia reads one row of mediaCols.
+func scanMedia(sc interface{ Scan(...any) error }) (f MediaFile, err error) {
+	err = sc.Scan(&f.ID, &f.Kind, &f.Owner, &f.File, &f.Size, &f.Created, &f.Binned, &f.BinnedBy, &f.Content, &f.Scan)
+	return f, err
 }
 
 // MediaFileName is the stored name of the key tuple a client names a picture by: its userid, its ctime and its oid.
@@ -98,8 +110,8 @@ func AddMediaFile(f MediaFile) error {
 	}
 	f.Created = time.Now().UTC().Format(time.RFC3339)
 	return d.Update(func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO media_files (kind, owner, file, size, created) VALUES (?, ?, ?, ?, ?)`,
-			f.Kind, f.Owner, f.File, f.Size, f.Created)
+		_, err := tx.Exec(`INSERT INTO media_files (kind, owner, file, size, created, content) VALUES (?, ?, ?, ?, ?, ?)`,
+			f.Kind, f.Owner, f.File, f.Size, f.Created, f.Content)
 		return err
 	})
 }
@@ -151,8 +163,7 @@ type MediaKindTotal struct {
 
 // mediaRow reads the row where column = arg; found is false when there is none.
 func mediaRow(q Querier, column string, arg any) (f MediaFile, found bool, err error) {
-	err = q.QueryRow(`SELECT id, kind, owner, file, size, created, binned, binned_by FROM media_files WHERE `+column+` = ?`, arg).
-		Scan(&f.ID, &f.Kind, &f.Owner, &f.File, &f.Size, &f.Created, &f.Binned, &f.BinnedBy)
+	f, err = scanMedia(q.QueryRow(`SELECT `+mediaCols+` FROM media_files WHERE `+column+` = ?`, arg))
 	if errors.Is(err, sql.ErrNoRows) {
 		return MediaFile{}, false, nil
 	}
@@ -488,13 +499,13 @@ func RemovePlayerMedia(id, mediaID int64, reason, actor string) error {
 	if !found || row.Owner != acc.Aid || row.Binned != "" || !mediaFileOK(row.File) {
 		return ErrNoItem
 	}
-	return removeMediaLocked(d, row, reason, actor, playerTarget(id))
+	return removeMediaLocked(d, row, reason, actor, DeletedByStaff+actor, playerTarget(id))
 }
 
 // removeMediaLocked is the body of a picture removal: the references to row's file go (posts, profiles, room thumbnails), the
-// picture and the posts as they were go to the Recycle Bin, and the audit row (target, the owner's aid, the row id and kind, the
+// picture and the posts as they were go to the Recycle Bin (by is who it names), and the audit row (target, the owner's aid, the row id and kind, the
 // reason) is written in the same transaction. Caller holds AccountsMu and SocialMu, and d is the attached database.
-func removeMediaLocked(d *DB, row MediaFile, reason, actor, target string) error {
+func removeMediaLocked(d *DB, row MediaFile, reason, actor, by, target string) error {
 	var err error
 	site := callerSite()
 
@@ -586,7 +597,6 @@ func removeMediaLocked(d *DB, row MediaFile, reason, actor, target string) error
 		if err := saveSocialRowsTx(tx, SocialChange{Posts: changedPosts}); err != nil {
 			return err
 		}
-		by := DeletedByStaff + actor
 		for _, p := range prevPosts {
 			if slices.Contains(changedPosts, p.DiaryNo) {
 				if err := binPostTx(tx, binVersion, by, p, nil); err != nil {

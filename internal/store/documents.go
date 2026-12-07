@@ -20,8 +20,8 @@ import (
 // Publishing changes the running process only for a hot document (opdata.NewHot): it is swapped in once the transaction
 // commits (opdata.Swap) and the result says it is live. Every other document applies at the next restart.
 
-// MaxDocumentBytes caps one stored body. docKeep caps the versions kept per name: the newest docKeep plus the published
-// version, which is never removed. maxDocNote caps the note.
+// MaxDocumentBytes caps one stored body. docKeep caps the drafts kept per name: a draft older than the newest docKeep versions
+// goes. A version that is or was published is never removed, so every one can be published again. maxDocNote caps the note.
 const (
 	MaxDocumentBytes = 2 << 20
 	docKeep          = 50
@@ -155,7 +155,7 @@ func validateBody(name string, body []byte) (artSkipped bool, err error) {
 }
 
 // SaveDraft stores body as the next draft version of document name. The body must be JSON; the full validator runs when
-// the version is published, so a draft may hold work in progress. The newest docKeep versions are kept and the published
+// the version is published, so a draft may hold work in progress. Drafts older than the newest docKeep versions go; what is or was published
 // one never removed. The audit row records the version and the hash, never the body.
 func SaveDraft(name string, body []byte, actor, note string) (DocVersion, error) {
 	d, err := docDB()
@@ -225,9 +225,9 @@ func retireDocTx(tx *sql.Tx, name string, version int) error {
 	return err
 }
 
-// pruneDocsTx keeps the newest docKeep versions of name; the published version is never removed.
+// pruneDocsTx removes the drafts of name that are older than its newest docKeep versions.
 func pruneDocsTx(tx *sql.Tx, name string) error {
-	_, err := tx.Exec(`DELETE FROM documents WHERE name = ? AND state <> 'published'
+	_, err := tx.Exec(`DELETE FROM documents WHERE name = ? AND state = 'draft'
 		AND version NOT IN (SELECT version FROM documents WHERE name = ? ORDER BY version DESC LIMIT ?)`, name, name, docKeep)
 	return err
 }
@@ -252,9 +252,6 @@ func DiscardDraft(name string, version int, actor string) error {
 			return fmt.Errorf("%w: %s v%d is %s, only a draft can be discarded", ErrDocumentState, name, version, v.State)
 		}
 		if _, err := tx.Exec("DELETE FROM documents WHERE name = ? AND version = ? AND state = 'draft'", name, version); err != nil {
-			return err
-		}
-		if err := forgetDocReviewTx(tx, name, version); err != nil { // the next draft may take this number
 			return err
 		}
 		return auditTx(tx, actor, "doc-discard", name, map[string]any{"version": version})

@@ -62,6 +62,8 @@ type pictureRow struct {
 	KiB                     int64
 	PlayerHref              string
 	Binned, BinnedBy        string // the Recycle Bin's: when it left the game and who did it
+	Scan                    string // the image filter's result
+	Flagged, CanAllow       bool   // the filter flagged it; the filter blocked it and staff may allow it
 }
 
 // unixMsDate shows a Unix time in milliseconds in UTC, to the second.
@@ -357,6 +359,9 @@ func photoHref(f store.PictureFilter, before int64) string {
 	if f.Player != "" {
 		q.Set("player", f.Player)
 	}
+	if f.Scan != "" {
+		q.Set("filter", f.Scan)
+	}
 	if before > 0 {
 		q.Set("before", strconv.FormatInt(before, 10))
 	}
@@ -378,7 +383,7 @@ func (s *Server) handlePhotos(w http.ResponseWriter, r *http.Request, sess sessi
 		}
 		before = n
 	}
-	f := store.PictureFilter{Kind: strings.TrimSpace(q.Get("kind")), Player: strings.TrimSpace(q.Get("player")), Binned: r.URL.Path == "/bin/photos"}
+	f := store.PictureFilter{Kind: strings.TrimSpace(q.Get("kind")), Player: strings.TrimSpace(q.Get("player")), Scan: strings.TrimSpace(q.Get("filter")), Binned: r.URL.Path == "/bin/photos"}
 	if f.Kind != "" && !slices.Contains(photoKinds, f.Kind) {
 		s.fail(w, http.StatusBadRequest, "The picture kind is diary, room or profile.")
 		return
@@ -414,6 +419,8 @@ func pictureRows(pics []store.PictureRow) []pictureRow {
 		if p.PlayerID > 0 {
 			row.PlayerHref = playerPath(p.PlayerID)
 		}
+		row.Scan, row.Flagged = scanLabel(p.MediaFile)
+		row.CanAllow = row.Flagged && p.BinnedBy == store.DeletedByFilter
 		rows = append(rows, row)
 	}
 	return rows

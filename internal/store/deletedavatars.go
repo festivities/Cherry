@@ -437,7 +437,7 @@ func RemoveDeletedAvatarMedia(mediaID int64, reason, actor string) error {
 	if !deleted || row.Binned != "" || !mediaFileOK(row.File) {
 		return ErrNoItem
 	}
-	return removeMediaLocked(d, row, reason, actor, "avatar:"+row.Owner)
+	return removeMediaLocked(d, row, reason, actor, DeletedByStaff+actor, "avatar:"+row.Owner)
 }
 
 // PictureHidden reports whether file is a picture only staff may see: one in the Recycle Bin, one whose uploader is a deleted

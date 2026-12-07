@@ -260,6 +260,16 @@ func handleProfilePhotoSave(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 		return
 	}
+	if actor, ok := store.AccountForRequest(r); ok { // before the lock: the image filter may take seconds
+		urls := make([]string, len(photos))
+		for i, p := range photos {
+			urls[i] = p.ImageURL
+		}
+		if !picturesAllowed(actor.Aid, urls...) {
+			httpx.WriteJSON(w, http.StatusBadRequest, pictureRefusedBody)
+			return
+		}
+	}
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
 	acc := store.SessionAccountLocked(r)

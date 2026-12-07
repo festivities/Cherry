@@ -40,6 +40,12 @@ type pushNotiPayload struct {
 	Params        pushNotiParams `json:"params"`
 }
 
+// PushNotice sends the in-game banner with text (at most BannerMaxRunes characters) to one player's live :10123 session, as
+// BroadcastBanner does to everyone. No-op when targetAid is invalid or offline.
+func PushNotice(targetAid, text string) bool {
+	return sendPushNoti("postbox", targetAid, "0", text, "PBO", 0, PushBadgeInfo{})
+}
+
 // PushHeartNoti sends an LO op 0x1B heart-received notification (catg "heart", params.pType "HTR")
 // to targetAid's live :10123 session. No-op when targetAid is empty, self-targeted, invalid, or offline.
 func PushHeartNoti(targetAid, senderAid, senderName string) bool {

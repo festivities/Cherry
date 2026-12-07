@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"image"
@@ -420,7 +421,7 @@ func handleMediaUploadIn(w http.ResponseWriter, r *http.Request, dir string, sto
 			return
 		}
 	}
-	row := store.MediaFile{Kind: kindName(kind), Owner: owner, File: file, Size: written}
+	row := store.MediaFile{Kind: kindName(kind), Owner: owner, File: file, Size: written, Content: hex.EncodeToString(contentHash[:])}
 	if err := storeDiaryMedia(path, tmpPath, row, contentHash, storageLimit); err != nil {
 		var conflict diaryMediaConflictError
 		var quota diaryMediaQuotaError
@@ -435,6 +436,9 @@ func handleMediaUploadIn(w http.ResponseWriter, r *http.Request, dir string, sto
 			writeDiaryMediaJSON(w, http.StatusInternalServerError, diaryMediaSaveFailedBody)
 		}
 		return
+	}
+	if kind == mediaDiary {
+		pictureUploaded(file, owner)
 	}
 	if room {
 		// ResSaveMyRoomImgToOBS @0x1b08220 scans the reply for "x-obs-oid" and uses the

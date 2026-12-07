@@ -142,7 +142,7 @@ type Querier interface {
 }
 
 // migrations[i] takes the database from schema version i to i+1. Append only: a shipped step is never edited.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16}
 
 // migrate applies the missing steps, each in its own transaction together with its user_version bump.
 func migrate(db *sql.DB) error { return migrateTo(db, len(migrations)) }
@@ -586,6 +586,16 @@ CREATE INDEX deleted_diary_entry ON deleted_diary(diary_no, kind);
 ALTER TABLE media_files ADD COLUMN binned TEXT NOT NULL DEFAULT '';
 ALTER TABLE media_files ADD COLUMN binned_by TEXT NOT NULL DEFAULT '';
 CREATE INDEX media_files_binned ON media_files(binned, id) WHERE binned <> '';
+`
+
+// schemaV16 is the image filter (imagefilter.go; owner decision 2026-12-08): content is the SHA-256 of a photo's stored bytes (hex,
+// empty for a picture from before), scan the result of its check as JSON (empty = not checked). Additive only: every v15 row
+// carries over.
+const schemaV16 = `
+ALTER TABLE media_files ADD COLUMN content TEXT NOT NULL DEFAULT '';
+ALTER TABLE media_files ADD COLUMN scan TEXT NOT NULL DEFAULT '';
+CREATE INDEX media_files_content ON media_files(content) WHERE content <> '';
+CREATE INDEX media_files_unchecked ON media_files(id) WHERE kind = 'diary' AND scan = '' AND binned = '';
 `
 
 // Path is the file the database was opened from.
