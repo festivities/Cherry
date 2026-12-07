@@ -274,6 +274,18 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - **Please test:** open the Accessories tab (about 15,500 items), scroll fast for 30 s, then tap another tab and buy something: both should react at once. Item names must still appear in the shop, the Closet recycle list and Room Edit, also for items scrolled past quickly.
   - **Please name the build that ships it**, so Cherry can compare the queue delay before and after and watch for 429s.
 
+- **2026-12-07 ~20:30 (Cherry session): gift rows overlap their neighbours in the What's NEW Bell list. A stock layout bug with a one-instruction fix; please add it to the same build as the lookup request above if you can. Client-only.**
+  - **What players see (owner report):** What's NEW → Bell → scroll to a gift: "Gift sent.", the gift card and "This message will be deleted in 29 days." are drawn over the rows around it.
+  - **Cause [S], `libgame.so` arm64 10.1.0.0, read in IDA by Cherry's main agent:** `NaNewsLayerDX::AddTableViewData` (`0x228dc70`) computes the right height for a `POSTBOX_RECEIVE` row (cell type 4: 278 units plus the message text) and stores it with `ITableData::initWithSize` (`0x228de20`). The switch at `0x228e1dc` has no case of its own for type 4, so it runs the default block (`0x228de6c`) with the ordinary rows (type 1). That block ends in `setCellSize` with 55 units plus the title text (`0x228df84`), which overwrites the right height. `CNaNewsGiftCell::InitUI` (`0x21f8148`) then lays the tall card out in a ~55-unit row.
+  - **Request:** for type 4, leave the default block right after `NaNewsCellData::SetAvatarData` (`0x228de7c`), so the first height stays.
+  - **arm64:** at `0x228de80` replace `BL GetUIImageFactor` (`D1 74 22 94`) with `TBZ W22, #31, 0x228dfc8` (`56 0A F8 36`).
+    - That call's result is unused: the next instruction calls the same function again.
+    - `W22` holds the cell type minus 2 there (`0x228de60`), so it is 2 for a gift row and −1 for an ordinary row. No other type reaches this block.
+    - `0x228dfc8` is where every case joins to add the row to the table; nothing the skipped code creates is needed there.
+  - **ARMv7 and iOS:** the same function by symbol. The compiler may have laid the switch out differently, so please check the register and the join point on each.
+  - **Please test:** a Bell list with a gift between other alerts, scrolled out of view and back: an item gift with a message, one without, and a Gem or Cash mail. The ordinary rows must keep their height.
+  - **Server side:** nothing to change. No other alert type says "Gift sent.", so Cherry cannot work around it without dropping gift alerts.
+
 ## 11 Changelog
 
 - 2026-11-09 — contract 0 drafted (host set, port map, auth endpoints, modes, discovery, web pages).
@@ -304,3 +316,4 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-07 — the owner's server moved from Europe to East Asia. Hostnames, ports, certificate, CDN name and replies are unchanged, so clients need no new build and nothing is asked of Raspberry. No shared rule changed; contract stays 1.
 - 2026-12-07 — a superseded login is told with the 0x1F frame at its next `sendInit` too, not only on a live session (§10). No shared rule changed; contract stays 1.
 - 2026-12-07 — Raspberry asked to send item-name lookups (`items/{dress,room}/some`) through the download pool with a per-item URL, so they no longer block purchases and saves in the one-thread API queue (§10). No shared rule changed; contract stays 1.
+- 2026-12-07 — Raspberry asked to keep the right row height for gift alerts in the What's NEW Bell list (stock `AddTableViewData` overwrites it) (§10). No shared rule changed; contract stays 1.
