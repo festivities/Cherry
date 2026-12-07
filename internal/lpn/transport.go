@@ -154,6 +154,9 @@ func serveSessionConn(conn net.Conn, logger *log.Logger) {
 	}
 }
 
+// handleSessionFrame answers one frame of the session socket; false ends the connection. A sendInit binds the account whose
+// session key it presents (sessionAccount). A sendInit whose login a later sign-in superseded gets the 0x1F frame and the
+// connection ends (store.SessionSuperseded); any other sendInit gets the configure frame.
 func handleSessionFrame(conn *lockedConn, remote string, payload []byte, logger *log.Logger) bool {
 	if len(payload) == 2 && payload[0] == 'M' && (payload[1] == 'Q' || payload[1] == 'S') {
 		frame := binary.BigEndian.AppendUint32(nil, 2)
@@ -186,6 +189,13 @@ func handleSessionFrame(conn *lockedConn, remote string, payload []byte, logger 
 			}
 			bindSession(aid, conn)
 			logger.Printf("SESSION bind remote=%s aid=%d", remote, aid)
+		} else if sid, key := sendInitIdentity(body); store.SessionSuperseded(sid, key) {
+			// The device was away when a later sign-in ended this login, so KickAid could not reach it.
+			logger.Printf("SESSION superseded remote=%s aid=%s", remote, sid)
+			if _, err := conn.Write(buildLOFrame(loOpKick, 0, []byte(kickPayload))); err != nil {
+				logger.Printf("SESSION kick remote=%s err=%v", remote, err)
+			}
+			return false
 		}
 		frame := buildLOFrame(loOpConfigure, 0, configurePayload)
 		if _, err := conn.Write(frame); err != nil {
@@ -201,16 +211,14 @@ func handleSessionFrame(conn *lockedConn, remote string, payload []byte, logger 
 
 // sessionAccount is the aid of the account whose SessionKey is the sendInit's sessionKey (0 when no account has it).
 func sessionAccount(body []byte) uint64 {
-	var req struct {
-		SessionKey string `json:"sessionKey"`
-	}
-	if err := json.Unmarshal(bytes.TrimRight(body, "\x00"), &req); err != nil || req.SessionKey == "" {
+	_, key := sendInitIdentity(body)
+	if key == "" {
 		return 0
 	}
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
 	for _, acc := range store.AllAccountsLocked() {
-		if store.HoldsSessionKeyLocked(acc, []byte(req.SessionKey)) {
+		if store.HoldsSessionKeyLocked(acc, []byte(key)) {
 			aid, err := strconv.ParseUint(acc.Aid, 10, 64)
 			if err != nil {
 				return 0
@@ -219,6 +227,27 @@ func sessionAccount(body []byte) uint64 {
 		}
 	}
 	return 0
+}
+
+// sendInitIdentity reads a sendInit's sessionId (the avatar id, as a JSON string or number) and sessionKey. The aid is "0"
+// when the body has no usable id.
+func sendInitIdentity(body []byte) (aid, key string) {
+	var req struct {
+		SessionID  json.RawMessage `json:"sessionId"`
+		SessionKey string          `json:"sessionKey"`
+	}
+	if err := json.Unmarshal(bytes.TrimRight(body, "\x00"), &req); err != nil {
+		return "0", ""
+	}
+	var s string
+	if json.Unmarshal(req.SessionID, &s) != nil {
+		s = string(req.SessionID) // a number, as written
+	}
+	n, err := strconv.ParseUint(s, 10, 64)
+	if err != nil {
+		n = 0
+	}
+	return strconv.FormatUint(n, 10), req.SessionKey
 }
 
 // bindSession makes c the live session of aid (a newer session of the same account replaces it). It never refuses: the

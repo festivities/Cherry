@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
+
+	"cherry/internal/config"
 )
 
 // Provider identities (CONTRACT §3, slice 8.6a). An identity ("discord:<id>" or "dev-<name>") is stored on its account
@@ -128,9 +130,27 @@ func CodeLogin(code string) (string, error) {
 }
 
 // OnTakeover is called after a sign-in ended the account's earlier logins, with its avatar id ("0" when it has none).
-// cmd/cherry sets it to lpn.KickAid: the older device is told and its live connections close. It runs after AccountsMu
-// is released. Nil does nothing.
+// cmd/cherry sets it to lpn.KickAid: the older device is told and its live connections close. A device that is away (no
+// live connection) is told by its next sendInit instead (SessionSuperseded). It runs after AccountsMu is released.
+// Nil does nothing.
 var OnTakeover func(aid string)
+
+// SessionSuperseded reports whether a sendInit that names avatar id aid and presents key comes from a login that a later
+// sign-in ended, so lpn tells it to sign in again instead of serving it. It is true only in the identity modes, for a real
+// aid (not "" or "0") whose account is not banned, holds neither key nor its legacy key, and has a live login now: a token
+// that resolves to it. Logout, a ban and an avatar move leave no token, so the old key is served as before; a Delete
+// Avatar sets the aid back to "0" (ResetIdentityLocked), which the aid check covers. Codes do not count: a Discord sign-in
+// mints one before its login. It takes AccountsMu itself.
+// ponytail: scans accounts and tokens, only for a sendInit whose key no account holds; index by aid when the table grows.
+func SessionSuperseded(aid, key string) bool {
+	if !config.IdentityMode() || key == "" || aid == "" || aid == "0" {
+		return false
+	}
+	AccountsMu.Lock()
+	defer AccountsMu.Unlock()
+	acc := AccountByAidLocked(aid)
+	return acc != nil && acc.Ban == nil && !HoldsSessionKeyLocked(acc, []byte(key)) && len(AccountTokenHashesLocked(acc)) > 0
+}
 
 // Logout serves PUT sessionout for the account a clear token resolves to: every login and every code of the account ends
 // (endLoginsLocked), then OnRevoke closes its live connections, so the player signs in with Discord again. It reports

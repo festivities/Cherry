@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"cherry/internal/config"
 	"cherry/internal/httpx"
 	"cherry/internal/store"
 	"cherry/internal/testutil"
@@ -415,5 +416,208 @@ func TestRemoteConnectionCap(t *testing.T) {
 	releaseRemote(host + ":40000")
 	if !admitRemote(host + ":50001") {
 		t.Fatal("connection refused after one was released")
+	}
+}
+
+// identityFixture starts a test on an empty account table in mode, with the store's takeover hook wired as cmd/cherry
+// wires it, and returns a session listener's address. Config and hook are restored at cleanup.
+func identityFixture(t *testing.T, mode string) string {
+	t.Helper()
+	testutil.UseDatabase(t)
+	testutil.InstallAccounts(t, nil)
+	prevConfig := config.Current()
+	config.Activate(config.Config{AuthMode: mode})
+	t.Cleanup(func() { config.Activate(prevConfig) })
+	prevTakeover := store.OnTakeover
+	store.OnTakeover = KickAid
+	t.Cleanup(func() { store.OnTakeover = prevTakeover })
+	return listenSession(t)
+}
+
+// deviceSignIn is a Discord sign-in on one device: the exchange mints the code, then the login ends the account's earlier
+// logins (CodeLogin). It returns the device's access token.
+func deviceSignIn(t *testing.T, identity, code string) string {
+	t.Helper()
+	if _, _, err := store.MintIdentityCode(identity, store.CodeHash(code), true); err != nil {
+		t.Fatal(err)
+	}
+	token, err := store.CodeLogin(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+// setAvatar gives identity's account the avatar id aid, as the avatar creation does (these tests set it by hand).
+func setAvatar(t *testing.T, identity, aid string) {
+	t.Helper()
+	store.AccountsMu.Lock()
+	defer store.AccountsMu.Unlock()
+	acc := store.IdentityAccountLocked(identity)
+	if acc == nil {
+		t.Fatalf("no account for %s", identity)
+	}
+	acc.Aid = aid
+}
+
+// sessionKeyOf is the session key identity's account holds now.
+func sessionKeyOf(t *testing.T, identity string) string {
+	t.Helper()
+	store.AccountsMu.Lock()
+	defer store.AccountsMu.Unlock()
+	acc := store.IdentityAccountLocked(identity)
+	if acc == nil {
+		t.Fatalf("no account for %s", identity)
+	}
+	return acc.SessionKey
+}
+
+// sendInitAs sends a sendInit naming avatar id sid (a JSON string or number) and key, and returns the server's first frame.
+func sendInitAs(t *testing.T, conn net.Conn, sid any, key string) []byte {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"sessionId": sid, "sessionKey": key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSessionFrame(t, conn, buildLOFrame(loOpSendInit, 0x42, body)[4:])
+	return readSessionFrame(t, conn)
+}
+
+// TestSupersededSessionGetsKick: a device that was away (no live session) when a later sign-in ended its login reconnects
+// with the old key and is told to sign in again: the 0x1F frame, then the connection closes. The new key still gets the
+// configure frame and binds the account. A numeric sessionId works the same.
+func TestSupersededSessionGetsKick(t *testing.T) {
+	addr := identityFixture(t, config.AuthDevFake)
+	kick := buildLOFrame(loOpKick, 0, []byte(kickPayload))
+	configure := buildLOFrame(loOpConfigure, 0, configurePayload)
+
+	deviceSignIn(t, "dev-a", "code-a1")
+	setAvatar(t, "dev-a", "1301")
+	oldKey := sessionKeyOf(t, "dev-a")
+	deviceSignIn(t, "dev-a", "code-a2") // device B; device A has no session open, so KickAid reaches nobody
+	newKey := sessionKeyOf(t, "dev-a")
+
+	old := dialSession(t, addr)
+	if got := sendInitAs(t, old, "1301", oldKey); !bytes.Equal(got, kick) {
+		t.Fatalf("old key: reply = %x, want the 0x1F frame", got)
+	}
+	expectClosed(t, old)
+	if SessionOnline(1301) {
+		t.Fatal("the superseded connection bound the account")
+	}
+
+	numeric := dialSession(t, addr)
+	if got := sendInitAs(t, numeric, 1301, oldKey); !bytes.Equal(got, kick) {
+		t.Fatalf("old key with a numeric sessionId: reply = %x, want the 0x1F frame", got)
+	}
+	expectClosed(t, numeric)
+
+	cur := dialSession(t, addr)
+	if got := sendInitAs(t, cur, "1301", newKey); !bytes.Equal(got, configure) {
+		t.Fatalf("new key: reply = %x, want the configure frame", got)
+	}
+	if !SessionOnline(1301) {
+		t.Fatal("the new key's sendInit did not bind the account")
+	}
+}
+
+// TestEndedLoginsGetConfigure: a login that Logout or Delete Avatar ended is not superseded by a sign-in, so its old key
+// gets the configure frame. After Logout that holds also once an exchange (a new code, no sign-in yet) has run.
+func TestEndedLoginsGetConfigure(t *testing.T) {
+	addr := identityFixture(t, config.AuthDevFake)
+	configure := buildLOFrame(loOpConfigure, 0, configurePayload)
+
+	token := deviceSignIn(t, "dev-out", "code-out1")
+	setAvatar(t, "dev-out", "1401")
+	oldKey := sessionKeyOf(t, "dev-out")
+	if found, err := store.Logout(token); !found || err != nil {
+		t.Fatalf("logout = %v %v", found, err)
+	}
+	after := dialSession(t, addr)
+	if got := sendInitAs(t, after, "1401", oldKey); !bytes.Equal(got, configure) {
+		t.Fatalf("after logout: reply = %x, want the configure frame", got)
+	}
+	if _, _, err := store.MintIdentityCode("dev-out", store.CodeHash("code-out2"), true); err != nil {
+		t.Fatal(err)
+	}
+	exchanged := dialSession(t, addr)
+	if got := sendInitAs(t, exchanged, "1401", oldKey); !bytes.Equal(got, configure) {
+		t.Fatalf("after logout and an exchange: reply = %x, want the configure frame", got)
+	}
+
+	// Delete Avatar on the device that holds the login: the account keeps a fresh own token, but its aid is "0" now.
+	deviceSignIn(t, "dev-del", "code-del")
+	setAvatar(t, "dev-del", "1402")
+	delKey := sessionKeyOf(t, "dev-del")
+	store.AccountsMu.Lock()
+	_, err := store.ResetIdentityLocked(store.IdentityAccountLocked("dev-del"), []store.LedgerLine{{Aid: "1402", Reason: "account deleted"}})
+	store.AccountsMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reset := dialSession(t, addr)
+	if got := sendInitAs(t, reset, "1402", delKey); !bytes.Equal(got, configure) {
+		t.Fatalf("after delete avatar: reply = %x, want the configure frame", got)
+	}
+}
+
+// TestUnsupersededSendInitGetsConfigure: in the state where a superseded login's old key gets 0x1F, an empty key, aid "0"
+// (as a string or a number), an aid no account has, and a banned account each get the configure frame.
+func TestUnsupersededSendInitGetsConfigure(t *testing.T) {
+	addr := identityFixture(t, config.AuthDevFake)
+	configure := buildLOFrame(loOpConfigure, 0, configurePayload)
+
+	deviceSignIn(t, "dev-s", "code-s1")
+	setAvatar(t, "dev-s", "1501")
+	oldKey := sessionKeyOf(t, "dev-s")
+	deviceSignIn(t, "dev-s", "code-s2")
+
+	// An identity with no avatar yet holds aid "0"; its old key must not be matched through that aid.
+	deviceSignIn(t, "dev-new", "code-n1")
+	noAvatarKey := sessionKeyOf(t, "dev-new")
+	deviceSignIn(t, "dev-new", "code-n2")
+
+	cases := []struct {
+		name string
+		sid  any
+		key  string
+	}{
+		{"empty key", "1501", ""},
+		{"aid 0", "0", noAvatarKey},
+		{"aid 0 as a number", 0, noAvatarKey},
+		{"unknown aid", "9999", oldKey},
+	}
+	for _, c := range cases {
+		conn := dialSession(t, addr)
+		if got := sendInitAs(t, conn, c.sid, c.key); !bytes.Equal(got, configure) {
+			t.Fatalf("%s: reply = %x, want the configure frame", c.name, got)
+		}
+	}
+
+	deviceSignIn(t, "dev-ban", "code-b1")
+	setAvatar(t, "dev-ban", "1502")
+	banKey := sessionKeyOf(t, "dev-ban")
+	deviceSignIn(t, "dev-ban", "code-b2")
+	if err := store.BanPlayer(playerID(t, "1502"), "test", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	banned := dialSession(t, addr)
+	if got := sendInitAs(t, banned, "1502", banKey); !bytes.Equal(got, configure) {
+		t.Fatalf("banned account: reply = %x, want the configure frame", got)
+	}
+}
+
+// TestLabGuestKeepsConfigure: lab-guest has no identities, so a superseded old key still gets the configure frame.
+func TestLabGuestKeepsConfigure(t *testing.T) {
+	addr := identityFixture(t, config.AuthLabGuest)
+	configure := buildLOFrame(loOpConfigure, 0, configurePayload)
+
+	deviceSignIn(t, "lab-x", "code-x1")
+	setAvatar(t, "lab-x", "1601")
+	oldKey := sessionKeyOf(t, "lab-x")
+	deviceSignIn(t, "lab-x", "code-x2")
+	conn := dialSession(t, addr)
+	if got := sendInitAs(t, conn, "1601", oldKey); !bytes.Equal(got, configure) {
+		t.Fatalf("lab-guest: reply = %x, want the configure frame", got)
 	}
 }
