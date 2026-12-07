@@ -187,3 +187,44 @@ func TestGardenEditDecorSeqListSave(t *testing.T) {
 		}
 	}
 }
+
+// TestGardenLandscapeListPrice: field 9 is the table price of a bought item and absent for a free one; seq,
+// category, itemCode and using keep their numbers.
+func TestGardenLandscapeListPrice(t *testing.T) {
+	testutil.InstallAccounts(t, map[string]*store.Account{"lp-9721": {AccessToken: "lp-9721", SessionKey: "sk", Aid: "9721", Name: "Price", Landscapes: []string{"GULS0255R"}, GardenItems: []string{"GUHO0000A"}}})
+	testutil.SetLab(t, "9721", false)
+	testutil.UseDatabase(t)
+	list := pbFieldsOf(t, gardenLandscapeReply(4, 9721, 9721, nil, &gardenLandscape{}, quietLogger()).body)
+	if len(list.msgs[2]) != 18 {
+		t.Fatalf("list = %d items, want 18 (2 landscapes + 16 decor)", len(list.msgs[2]))
+	}
+	want := map[string]struct {
+		seq   uint64
+		cat   string
+		using bool
+		price uint64
+	}{
+		"GULS00003": {428400003, "LS", true, 0},
+		"GULS0255R": {428499999, "LS", false, 30},
+		"GUHO00005": {428300005, "HO", true, 0},
+		"GUHO0000A": {428300010, "HO", false, 30},
+	}
+	for _, raw := range list.msgs[2] {
+		item := pbFieldsOf(t, raw)
+		code := string(item.msgs[3][0])
+		w, ok := want[code]
+		if !ok {
+			continue
+		}
+		delete(want, code)
+		if item.vars[1] != w.seq || string(item.msgs[2][0]) != w.cat || (item.vars[4] == 1) != w.using {
+			t.Errorf("%s = seq %d category %q vars %v, want seq %d category %q using %v", code, item.vars[1], item.msgs[2][0], item.vars, w.seq, w.cat, w.using)
+		}
+		if price, priced := item.vars[9]; priced != (w.price > 0) || price != w.price {
+			t.Errorf("%s price field = %d (present %v), want %d", code, price, priced, w.price)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("items not listed: %v", want)
+	}
+}

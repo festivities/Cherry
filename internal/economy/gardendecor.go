@@ -1,15 +1,18 @@
 package economy
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
 	"maps"
+	"net/http"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 
 	"cherry/internal/assets"
+	"cherry/internal/httpx"
 	"cherry/internal/itemcode"
 	"cherry/internal/store"
 	"cherry/internal/thumbs"
@@ -45,6 +48,7 @@ type GardenEditItem struct {
 	ID       int64
 	Category string
 	Using    bool
+	Price    int64 // table price of a bought item (what a sale pays back); 0 for a free one
 }
 
 // isGardenDecorCode reports whether code is a canonical original GU* code in one of the 15 editable
@@ -303,7 +307,13 @@ func OwnedGardenEditItems(aid string) []GardenEditItem {
 	currentMap := gardenMapLocked(acc)
 	ownedDecor := ownedGardenDecorLocked(acc)
 	equipped := equippedGardenDecorLocked(acc, c)
-	store.AccountsMu.Unlock()
+	price := func(code string) int64 { // the editor shows the sale payout: bought items only
+		if !slices.Contains(acc.Landscapes, code) && !slices.Contains(acc.GardenItems, code) {
+			return 0
+		}
+		p, _, _, _ := ItemPrice(code)
+		return p
+	}
 
 	out := make([]GardenEditItem, 0, len(lands)+len(ownedDecor))
 	for _, l := range lands {
@@ -312,6 +322,7 @@ func OwnedGardenEditItems(aid string) []GardenEditItem {
 			ID:       l.ID,
 			Category: "LS",
 			Using:    l.Map == currentMap,
+			Price:    price(l.Code),
 		})
 	}
 	decor := make([]GardenEditItem, 0, len(ownedDecor))
@@ -325,8 +336,10 @@ func OwnedGardenEditItems(aid string) []GardenEditItem {
 			ID:       id,
 			Category: spec.Category,
 			Using:    equipped[spec.Kind] == code,
+			Price:    price(code),
 		})
 	}
+	store.AccountsMu.Unlock()
 	sort.Slice(decor, func(i, j int) bool {
 		if decor[i].Category != decor[j].Category {
 			return decor[i].Category < decor[j].Category
@@ -403,4 +416,104 @@ func ApplyGardenChanges(aid string, afterSeqs []int64, previewStem string) (stri
 		return "", err
 	}
 	return newMap, nil
+}
+
+// handleGardenRecycle serves inven/recycle/garden, the Edit Garden sell-back. A bought landscape or decor
+// item (acc.Landscapes, acc.GardenItems) leaves the account and pays soldPrice in Gems. The default
+// map's landscape and the starter decor, when not bought, are accepted for 0 and stay owned. An item in
+// use is refused with 50024; any other bad row refuses the whole batch with 50001.
+func handleGardenRecycle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		httpx.ServeNotFound(w)
+		return
+	}
+	raw, err := httpx.ReadNativeBody(r)
+	var req struct {
+		RecycleItems []struct {
+			ItemCode string          `json:"itemCode"`
+			Count    json.RawMessage `json:"count"`
+		} `json:"recycleItems"`
+	}
+	if err == nil {
+		_, err = httpx.UnmarshalNativeJSON(raw, &req)
+	}
+	if err != nil {
+		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
+		return
+	}
+	if len(req.RecycleItems) == 0 || len(req.RecycleItems) > maxShopBatch {
+		shopError(w, r, raw, errRecycle, "bad recycle list")
+		return
+	}
+	c := loadCatalog()
+	store.AccountsMu.Lock()
+	defer store.AccountsMu.Unlock()
+	acc := store.AccountByTokenLocked(httpx.CookieValue(r, "AV_AUTH"))
+	if acc == nil {
+		httpx.WriteJSON(w, http.StatusNotFound, httpx.UnknownSessionBody)
+		return
+	}
+	previous := *acc
+	lands := ownedLandscapesLocked(acc)
+	decor := ownedGardenDecorLocked(acc)
+	equipped := equippedGardenDecorLocked(acc, c)
+	gardenMap := gardenMapLocked(acc)
+	seen := map[string]bool{}
+	var sold []string // bought items that leave the account
+	var total int64
+	for _, it := range req.RecycleItems {
+		count := int64(1)
+		if len(it.Count) > 0 {
+			count, _ = lenientInt(it.Count)
+		}
+		code := it.ItemCode
+		if count != 1 || seen[code] {
+			shopError(w, r, raw, errRecycle, "bad item")
+			return
+		}
+		seen[code] = true
+		var inUse, bought bool
+		if strings.HasPrefix(code, "GULS") {
+			i := slices.IndexFunc(lands, func(l Landscape) bool { return l.Code == code })
+			if i < 0 {
+				shopError(w, r, raw, errRecycle, "not owned")
+				return
+			}
+			inUse = lands[i].Map == gardenMap
+			bought = slices.Contains(acc.Landscapes, code)
+		} else {
+			spec, _, ok := isGardenDecorCode(code)
+			if !ok || !decor[code] {
+				shopError(w, r, raw, errRecycle, "not owned")
+				return
+			}
+			inUse = equipped[spec.Kind] == code || acc.GardenDecor[spec.Kind] == code
+			bought = slices.Contains(acc.GardenItems, code)
+		}
+		if inUse {
+			shopError(w, r, raw, errInUse, "item in use")
+			return
+		}
+		if bought {
+			sold = append(sold, code)
+			total += soldPrice(code, 0)
+		}
+	}
+	if len(sold) > 0 { // only free items: nothing changes and nothing is written
+		lines, err := store.SpendLocked(acc, store.LedgerDeltas{Gems: total}, "recycle:garden:"+strings.Join(sold, ","))
+		if err != nil {
+			shopError(w, r, raw, errTooMany, "balance limit")
+			return
+		}
+		drop := func(s string) bool { return slices.Contains(sold, s) }
+		acc.Landscapes = slices.DeleteFunc(slices.Clone(acc.Landscapes), drop)
+		acc.GardenItems = slices.DeleteFunc(slices.Clone(acc.GardenItems), drop)
+		if err := store.SaveLocked(lines, acc); err != nil {
+			*acc = previous
+			httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
+			return
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"result": map[string]any{"balance": acc.Gems, "invalidItems": []any{}}})
+	httpx.WriteJSON(w, http.StatusOK, string(body))
 }

@@ -906,7 +906,7 @@ func recycleCfgBody() string {
 // handleRecycle serves inven/recycle/closet/v2 and inven/recycle/interior. Payout is 100% of the
 // table price per item (the client's exepectedPrice is ignored). The reply must never carry
 // config: rates that differ from the cached ones make the client drop the credit (msg 1028).
-// Garden recycle is not served.
+// Garden recycle is handleGardenRecycle (gardendecor.go).
 // ponytail: closet invenSeq is an ordinal that shifts after each sale (the client sends several
 // requests with its stale list), so clothing is matched by itemCode only; room items match by seq
 // (the interior request carries no itemCode).
@@ -1063,6 +1063,7 @@ func registerShopRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/v4/inven/recycle/cfg", httpx.HandleJSONBody(recycleCfgBody()))
 	mux.HandleFunc("/v4/inven/recycle/closet/v2", handleRecycle(false))
 	mux.HandleFunc("/v4/inven/recycle/interior", handleRecycle(true))
+	mux.HandleFunc("/v4/inven/recycle/garden", handleGardenRecycle)
 	registerGachaRoutes(mux)
 }
 

@@ -64,6 +64,9 @@ func gardenLandscapeList(viewer uint64, logger *log.Logger) gardenMsg {
 		if it.Using {
 			item = pbVar(item, 4, 1) // using: seeds the editor's before-snapshot and enables SAVE on change
 		}
+		if it.Price > 0 {
+			item = pbVar(item, 9, uint64(it.Price)) // price: what a sale pays back (bought items only)
+		}
 		body = pbLen(body, 2, item)
 	}
 	logger.Printf("GARDEN edit list aid=%s items=%d result=0", aid, len(owned))
