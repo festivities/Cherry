@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-08 ~01:10 (Claude Code, main agent; everything built so far is live as `e62a32a`; handoff initiated)
+Last revision: 2026-12-08 ~02:40 (Claude Code, main agent; handoff accepted, everything since `0e0d8ab` reviewed, filter and quota fixes on `main`, not deployed)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -57,6 +57,16 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Never feed Python a heredoc in Git Bash** (it hangs waiting on stdin; it happened again this session): write the script with the file tool and run it by path.
 - **Staff page checks without a server:** a temporary test that writes `c.get(path).body` and `staticFiles` to a folder, then headless Edge `--screenshot`; for a script, a small fake server and `--dump-dom`.
 - **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` would write CRLF here (core.autocrlf).
+
+### HANDOFF ACCEPTED — 2026-12-08 ~02:40 host time (Claude Code, main agent)
+
+- **Loaded:** AGENTS, PLAN, CONTRACT, DATASET, TESTING and JICAMA in full; REFERENCE by its changed sections; HISTORY by its three latest pairs. `main` = `origin/main` = `5fdd415`, CI green. The 10 files that show as modified have no content difference. The host was not looked at and nothing was deployed.
+- **Review of `0e0d8ab..5fdd415` (owner's request, main agent only).** No private value or secret in the diff. Fixed on `main`, gate green, **NOT deployed**:
+  - **Image filter, watch → block:** a photo flagged in Watch mode could still be posted in Block mode, because any stored result counted as settled. Now the post is refused and the photo goes to the bin, without asking OpenAI again. **Deploy this before the owner switches to "Block".**
+  - **Image filter, missing file:** a picture row without its file was tried again every 10 s for good, and 50 of them would have stopped the background check. It now gets the result "could not be checked".
+  - **Staff pages** no longer say that a change needs a Discord sign-in in the last five minutes (that rule went on 2026-12-05).
+- **Player storage (owner's decision, 2026-12-08), on `main`, NOT deployed:** pictures in the Recycle Bin no longer count towards a player's limit. Since `e62a32a` they do, so in production deleting a photo frees no space until this is deployed. They still count towards the server-wide cap ("Total photo storage cap"), because they fill the disk: watch it on the dashboard's Storage card. A modified client that uploads and deletes in a loop can now fill that cap, which stops uploads for everyone; the daily post cap does not stop it, because it counts live posts only.
+- **Photos flagged in Watch mode, recommended to the owner:** staff go through Photos → Image filter "flagged" before the switch to "Block" and remove the real ones. No bulk removal: it would take false alarms too, and there is no restore.
 
 ## Status (revised 2026-11-30)
 
