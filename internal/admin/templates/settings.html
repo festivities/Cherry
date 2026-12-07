@@ -51,7 +51,7 @@
 <button type="submit" class="ghost">Use the server's configured value ({{.Settings.UploadTotalCapConfigMiB}} MiB)</button>
 </form>{{end}}
 
-<p>{{if .Settings.UploadQuotaFromPanel}}Set in this panel{{else}}From the server's configuration{{end}}: each player may keep up to {{.Settings.UploadQuotaMiB}} MiB of pictures in all (diary, room and profile together). Photos in the Recycle Bin do not count.</p>
+<p>{{if .Settings.UploadQuotaFromPanel}}Set in this panel{{else}}From the server's configuration{{end}}: each player may keep up to {{.Settings.UploadQuotaMiB}} MiB of pictures in all (diary, room and profile together). The Recycle Bin counts too: a photo a player deletes frees no space until you delete it there for good.</p>
 <form method="post" action="/settings/upload-quota-bytes" data-confirm="Save this picture storage per player? New uploads check it from now on; existing pictures are kept.">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label><span class="label">Picture storage per player (MiB)</span>
@@ -121,7 +121,7 @@
 <option value="watch"{{if eq .Mode "watch"}} selected{{end}}>Watch only</option>
 <option value="block"{{if eq .Mode "block"}} selected{{end}}>Block</option>
 </select>
-<small class="help">Watch only marks photos as flagged on the Photos page and blocks nothing: use it to find good scores. After a switch to Block, photos flagged before stay in the game until they are posted again or staff remove them.</small></label>
+<small class="help">Watch only marks photos as flagged on the Photos page and blocks nothing: use it to find good scores. After a switch to Block, photos flagged before stay where they are until staff remove them; posting one again is refused. Photos still waiting for their check are removed if they are flagged then.</small></label>
 <div class="scroll"><table>
 <thead><tr><th>Flag a photo for</th><th>From this score (%)</th></tr></thead>
 <tbody>

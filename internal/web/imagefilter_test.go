@@ -195,7 +195,7 @@ func TestImageFilterBlocks(t *testing.T) {
 	refused("flagged photo in a post", rec)
 	refused("flagged photo in an edit", socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/diary2/ext/modify",
 		fmt.Sprintf(`{"avatarId":"1001","diaryNo":%q,"title":"t","content":"c","images":[{"imageUrl":%q}]}`, no, badURL)))
-	if picturesAllowed("1001", cleanURL, badURL) || !picturesAllowed("1001", cleanURL) || !picturesAllowed("1002", badURL) {
+	if picturesAllowed("1001", nil, cleanURL, badURL) || !picturesAllowed("1001", nil, cleanURL) || !picturesAllowed("1002", nil, badURL) {
 		t.Fatal("picturesAllowed: want the owner's flagged picture refused, and no judgement on another avatar's")
 	}
 	row := rowOf(t, bad)
@@ -274,7 +274,7 @@ func TestImageFilterWithoutAnAnswer(t *testing.T) {
 	fake.set(http.StatusBadRequest, 0)
 	odd, oddURL := fake.picture(t, dir, "1760000813", 5, false)
 	eventually(t, "an unreadable picture has no result", func() bool { s, ok := rowOf(t, odd).ScanOf(); return ok && s.Error != "" })
-	if picturesAllowed("1001", oddURL) {
+	if picturesAllowed("1001", nil, oddURL) {
 		t.Fatal("a picture that cannot be checked passes while unchecked ones are refused")
 	}
 }
@@ -333,23 +333,46 @@ func TestImageFilterModes(t *testing.T) {
 	}
 }
 
-// TestImageFilterWatchThenBlock: a photo that was flagged in Watch mode stays in the game when the owner switches to Block, but it
-// cannot be posted again: the post is refused from the kept result, and the photo goes to the Recycle Bin.
+// TestImageFilterWatchThenBlock: photos that were flagged in Watch mode stay in the game when the owner switches to Block, and the
+// entry and the profile that show them can still be changed. Posting one anew, or uploading the same bytes again, is refused from
+// the kept result.
 func TestImageFilterWatchThenBlock(t *testing.T) {
 	fake, dir, change := filterSetup(t)
 	change(func(f *store.ImageFilter) { f.Mode = store.FilterWatch })
 	seen, url := fake.picture(t, dir, "1760000831", 7, true)
 	eventually(t, "watch only: the photo is not marked", func() bool { s, _ := rowOf(t, seen).ScanOf(); return len(s.Flagged) == 1 })
+	rec, no := writePhoto(t, url)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("watch only: post = %d %s", rec.Code, rec.Body.String())
+	}
+	saveProfile := func() *httptest.ResponseRecorder {
+		return socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/profile/image", fmt.Sprintf(`[{"imageId":"1","imageUrl":%q,"mainImage":true}]`, url))
+	}
+	if rec := saveProfile(); rec.Code != http.StatusOK {
+		t.Fatalf("watch only: profile photo = %d %s", rec.Code, rec.Body.String())
+	}
+
 	change(func(f *store.ImageFilter) { f.Mode = store.FilterBlock })
 	pictureFilter.background(context.Background())
+	if rec := socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/diary2/ext/modify",
+		fmt.Sprintf(`{"avatarId":"1001","diaryNo":%q,"title":"t","content":"typo fixed","images":[{"imageUrl":%q}]}`, no, url)); rec.Code != http.StatusOK {
+		t.Fatalf("edit of the entry that shows the photo = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := saveProfile(); rec.Code != http.StatusOK {
+		t.Fatalf("save of the profile that shows the photo = %d %s", rec.Code, rec.Body.String())
+	}
+	_, againURL := fake.picture(t, dir, "1760000832", 7, true)
+	if rec, _ := writePhoto(t, againURL); rec.Code != http.StatusBadRequest || rec.Body.String() != pictureRefusedBody {
+		t.Fatalf("the same bytes uploaded and posted again = %d %s", rec.Code, rec.Body.String())
+	}
 	if rowOf(t, seen).Binned != "" {
-		t.Fatal("the switch to Block took a photo out of the game by itself")
+		t.Fatal("Block took a photo out of the game in retrospect")
 	}
 	if rec, _ := writePhoto(t, url); rec.Code != http.StatusBadRequest || rec.Body.String() != pictureRefusedBody {
-		t.Fatalf("photo flagged in Watch mode, posted in Block mode = %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("photo flagged in Watch mode, in a new entry in Block mode = %d %s", rec.Code, rec.Body.String())
 	}
-	if rowOf(t, seen).BinnedBy != store.DeletedByFilter || fake.count() != 1 {
-		t.Fatalf("binned by %q, OpenAI asked %d times; want the filter and 1", rowOf(t, seen).BinnedBy, fake.count())
+	if fake.count() != 1 {
+		t.Fatalf("OpenAI was asked %d times, want 1", fake.count())
 	}
 }
 

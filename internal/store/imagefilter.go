@@ -101,7 +101,8 @@ func (f ImageFilter) Judge(s ImageScan) []string {
 }
 
 // Needs reports whether the picture m has to be checked under f: it has no result yet, or Block mode flags the one it has (from
-// Watch mode, or from milder rules). Such a picture stays where it is until a post, an edit or a profile save names it again.
+// Watch mode, or from milder rules). Such a picture stays where it is shown (owner, 2026-12-08: not in retrospect); only showing
+// it somewhere new is refused (web picturesAllowed).
 func (f ImageFilter) Needs(m MediaFile) bool {
 	if f.Mode == FilterOff || m.Kind != MediaDiary || m.Binned != "" || !f.Older && m.Created < f.Since {
 		return false

@@ -1311,7 +1311,7 @@ func handleDiaryModify(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Title, req.Content = economy.MaskBannedWords(req.Title), economy.MaskBannedWords(req.Content)
 	req.Images = slices.DeleteFunc(req.Images, func(image store.DiaryImage) bool { return image.ImageURL == "" })
-	if !diaryImagesAllowed(actor.Aid, req.Images) {
+	if !diaryImagesAllowed(actor.Aid, req.DiaryNo, req.Images) {
 		httpx.WriteJSON(w, http.StatusBadRequest, pictureRefusedBody)
 		return
 	}
@@ -1398,7 +1398,7 @@ func handleDiaryWrite(w http.ResponseWriter, r *http.Request) {
 	req.Title, req.Content = economy.MaskBannedWords(req.Title), economy.MaskBannedWords(req.Content)
 	// A text-only post still carries images:[{"imageUrl":""}] (runtime 2026-10-11); drop empty rows.
 	req.Images = slices.DeleteFunc(req.Images, func(image store.DiaryImage) bool { return image.ImageURL == "" })
-	if !diaryImagesAllowed(actor.Aid, req.Images) {
+	if !diaryImagesAllowed(actor.Aid, "", req.Images) {
 		httpx.WriteJSON(w, http.StatusBadRequest, pictureRefusedBody)
 		return
 	}

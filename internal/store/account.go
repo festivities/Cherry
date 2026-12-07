@@ -790,7 +790,7 @@ func accountForToken(token string) (AccountSnapshot, bool) {
 		Aid: acc.Aid, Name: acc.Name, Gender: acc.Gender, Skin: acc.Skin,
 		Country: acc.Country, ItemCodes: append([]string(nil), acc.ItemCodes...),
 		InventoryCodes: append([]string(nil), AccountInventoryCodes(acc)...),
-		BirthdayClaims: acc.BirthdayClaims, ProfileImage: acc.ProfileImage, Remodel: acc.Remodel,
+		BirthdayClaims: acc.BirthdayClaims, ProfileImage: acc.ProfileImage, DiaryProfile: acc.DiaryProfile, Remodel: acc.Remodel,
 		GardenStats:     acc.GardenStats.clone(),
 		HighFive:        acc.HighFive.clone(),
 		FriendBookmarks: slices.Clone(acc.FriendBookmarks),

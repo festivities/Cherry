@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -391,17 +392,24 @@ func pictureUploaded(file, owner string) {
 
 // picturesAllowed reports whether the filter lets the avatar aid show the pictures that urls name. It waits for a check that is
 // not done, at most the time the settings give, so the caller holds no lock. Without an answer by then the settings decide. A URL
-// that is not a picture of aid is not judged here (store.MediaOwnedBy refuses it).
-func picturesAllowed(aid string, urls ...string) bool {
+// that is not a picture of aid is not judged here (store.MediaOwnedBy refuses it), and neither is one of shown, the pictures that
+// the entry or the profile has already: the filter does not act in retrospect (owner, 2026-12-08).
+func picturesAllowed(aid string, shown []string, urls ...string) bool {
 	set, err := store.ImageFilterSettings()
 	if err != nil || set.Mode != store.FilterBlock {
 		return true
+	}
+	has := map[string]bool{}
+	for _, u := range shown {
+		if file, ok := store.MediaRefFile(u); ok {
+			has[file] = true
+		}
 	}
 	timeout := time.NewTimer(time.Duration(set.WaitSeconds) * time.Second)
 	defer timeout.Stop()
 	for _, u := range urls {
 		file, ok := store.MediaRefFile(u)
-		if !ok {
+		if !ok || has[file] {
 			continue
 		}
 		row, found, err := store.MediaRowByFile(file)
@@ -428,13 +436,22 @@ func picturesAllowed(aid string, urls ...string) bool {
 	return true
 }
 
-// diaryImagesAllowed is picturesAllowed for the images of a diary entry.
-func diaryImagesAllowed(aid string, images []store.DiaryImage) bool {
-	urls := make([]string, len(images))
-	for i, img := range images {
-		urls[i] = img.ImageURL
+// diaryImagesAllowed is picturesAllowed for the images of a diary entry: entry no of aid that is being edited, "" for a new one.
+func diaryImagesAllowed(aid, no string, images []store.DiaryImage) bool {
+	urlsOf := func(images []store.DiaryImage) []string {
+		urls := make([]string, len(images))
+		for i, img := range images {
+			urls[i] = img.ImageURL
+		}
+		return urls
 	}
-	return picturesAllowed(aid, urls...)
+	var shown []string
+	store.SocialMu.Lock()
+	if i := slices.IndexFunc(store.DiaryPosts, func(p store.DiaryPost) bool { return p.AvatarID == aid && p.DiaryNo == no }); i >= 0 {
+		shown = urlsOf(store.DiaryPosts[i].Images)
+	}
+	store.SocialMu.Unlock()
+	return picturesAllowed(aid, shown, urlsOf(images)...)
 }
 
 // filterKeyPath is the file of the OpenAI key, <data.dir>/secrets/openai.key. It is never in the database, a log or a page.

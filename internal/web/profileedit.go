@@ -265,7 +265,13 @@ func handleProfilePhotoSave(w http.ResponseWriter, r *http.Request) {
 		for i, p := range photos {
 			urls[i] = p.ImageURL
 		}
-		if !picturesAllowed(actor.Aid, urls...) {
+		var shown []string
+		if actor.DiaryProfile != nil {
+			for _, p := range actor.DiaryProfile.Photos {
+				shown = append(shown, p.ImageURL)
+			}
+		}
+		if !picturesAllowed(actor.Aid, shown, urls...) {
 			httpx.WriteJSON(w, http.StatusBadRequest, pictureRefusedBody)
 			return
 		}
