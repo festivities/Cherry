@@ -401,8 +401,8 @@ func TestKickClosesAndAuditsWithoutBanning(t *testing.T) {
 	}
 }
 
-// TestKickIsRefusedWithoutItsGuards: a kick without the CSRF token, without a reason, for an unknown player, or without a
-// Discord login in the last five minutes closes nothing and writes no audit row.
+// TestKickIsRefusedWithoutItsGuards: a kick without the CSRF token, with a reason that is too long, or for an unknown player
+// closes nothing and writes no audit row.
 func TestKickIsRefusedWithoutItsGuards(t *testing.T) {
 	fx := newFixture(t, devConfig())
 	c := fx.client()

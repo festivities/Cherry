@@ -503,8 +503,9 @@ func RemovePlayerMedia(id, mediaID int64, reason, actor string) error {
 }
 
 // removeMediaLocked is the body of a picture removal: the references to row's file go (posts, profiles, room thumbnails), the
-// picture and the posts as they were go to the Recycle Bin (by is who it names), and the audit row (target, the owner's aid, the row id and kind, the
-// reason) is written in the same transaction. Caller holds AccountsMu and SocialMu, and d is the attached database.
+// picture and the posts as they were go to the Recycle Bin (by is who it names), and the audit row (target, the owner's aid, the
+// row id and kind, the reason) is written in the same transaction. Caller holds AccountsMu and SocialMu, and d is the attached
+// database.
 func removeMediaLocked(d *DB, row MediaFile, reason, actor, by, target string) error {
 	var err error
 	site := callerSite()

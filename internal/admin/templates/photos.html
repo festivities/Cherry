@@ -3,7 +3,7 @@
 <p class="actions-row"><a href="/bin{{with .PicFilter.Player}}?player={{.}}{{end}}">Diary entries, comments and earlier versions</a> · <strong>Photos</strong></p>
 <form method="get" action="/bin/photos" class="filters" role="search">
 {{else}}<h1>Photos</h1>
-<p class="muted">Pictures players uploaded (diary photos, My Room thumbnails and profile pictures), newest first. A removal clears the picture from every post or profile that shows it and moves it to the <a href="/bin/photos">Recycle Bin</a>. It needs a Discord sign-in in the last five minutes.</p>
+<p class="muted">Pictures players uploaded (diary photos, My Room thumbnails and profile pictures), newest first. A removal clears the picture from every post or profile that shows it and moves it to the <a href="/bin/photos">Recycle Bin</a>.</p>
 <form method="get" action="/photos" class="filters" role="search">
 {{end}}<label><span class="label">Kind</span>
 <select name="kind"><option value="">Any</option>{{range .PicKinds}}<option value="{{.}}"{{if eq . $.PicFilter.Kind}} selected{{end}}>{{.}}</option>{{end}}</select></label>

@@ -234,6 +234,13 @@ func (f *imageFilter) check(ctx context.Context, file string, urgent bool) bool 
 	data, err := os.ReadFile(path)
 	if err != nil {
 		log.Printf("cherry: image filter: picture %d cannot be read", row.ID)
+		if errors.Is(err, os.ErrNotExist) {
+			// A result ends it: the background would come back to this row every round. No content: these bytes were never judged.
+			gone := store.ImageScan{At: time.Now().UTC().Format(time.RFC3339), Error: "the file is missing"}
+			if err := store.RecordImageScan(file, "", gone, false); err != nil {
+				log.Printf("cherry: image filter: picture %d: %v", row.ID, err)
+			}
+		}
 		return true
 	}
 	sum := sha256.Sum256(data)

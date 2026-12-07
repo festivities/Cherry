@@ -155,8 +155,8 @@ func validateBody(name string, body []byte) (artSkipped bool, err error) {
 }
 
 // SaveDraft stores body as the next draft version of document name. The body must be JSON; the full validator runs when
-// the version is published, so a draft may hold work in progress. Drafts older than the newest docKeep versions go; what is or was published
-// one never removed. The audit row records the version and the hash, never the body.
+// the version is published, so a draft may hold work in progress. Drafts older than the newest docKeep versions go; a version
+// that is or was published stays. The audit row records the version and the hash, never the body.
 func SaveDraft(name string, body []byte, actor, note string) (DocVersion, error) {
 	d, err := docDB()
 	if err != nil {

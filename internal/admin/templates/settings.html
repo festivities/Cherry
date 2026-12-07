@@ -1,5 +1,5 @@
 {{define "page"}}<h1>Settings</h1>
-<p class="muted">Owner only. Each change is a privileged action: it needs a Discord sign-in in the last five minutes, and it writes an audit row.</p>
+<p class="muted">Owner only. Each change writes an audit row.</p>
 
 <section class="card stack">
 <h2>Chat log retention</h2>
@@ -121,7 +121,7 @@
 <option value="watch"{{if eq .Mode "watch"}} selected{{end}}>Watch only</option>
 <option value="block"{{if eq .Mode "block"}} selected{{end}}>Block</option>
 </select>
-<small class="help">Watch only marks photos as flagged on the Photos page and blocks nothing: use it to find good scores.</small></label>
+<small class="help">Watch only marks photos as flagged on the Photos page and blocks nothing: use it to find good scores. After a switch to Block, photos flagged before stay in the game until they are posted again or staff remove them.</small></label>
 <div class="scroll"><table>
 <thead><tr><th>Flag a photo for</th><th>From this score (%)</th></tr></thead>
 <tbody>

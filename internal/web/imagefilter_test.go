@@ -333,6 +333,46 @@ func TestImageFilterModes(t *testing.T) {
 	}
 }
 
+// TestImageFilterWatchThenBlock: a photo that was flagged in Watch mode stays in the game when the owner switches to Block, but it
+// cannot be posted again: the post is refused from the kept result, and the photo goes to the Recycle Bin.
+func TestImageFilterWatchThenBlock(t *testing.T) {
+	fake, dir, change := filterSetup(t)
+	change(func(f *store.ImageFilter) { f.Mode = store.FilterWatch })
+	seen, url := fake.picture(t, dir, "1760000831", 7, true)
+	eventually(t, "watch only: the photo is not marked", func() bool { s, _ := rowOf(t, seen).ScanOf(); return len(s.Flagged) == 1 })
+	change(func(f *store.ImageFilter) { f.Mode = store.FilterBlock })
+	pictureFilter.background(context.Background())
+	if rowOf(t, seen).Binned != "" {
+		t.Fatal("the switch to Block took a photo out of the game by itself")
+	}
+	if rec, _ := writePhoto(t, url); rec.Code != http.StatusBadRequest || rec.Body.String() != pictureRefusedBody {
+		t.Fatalf("photo flagged in Watch mode, posted in Block mode = %d %s", rec.Code, rec.Body.String())
+	}
+	if rowOf(t, seen).BinnedBy != store.DeletedByFilter || fake.count() != 1 {
+		t.Fatalf("binned by %q, OpenAI asked %d times; want the filter and 1", rowOf(t, seen).BinnedBy, fake.count())
+	}
+}
+
+// TestImageFilterMissingFile: a picture whose file is gone gets a result, so the background does not come back to it, and that
+// result is not reused for an upload of the same bytes.
+func TestImageFilterMissingFile(t *testing.T) {
+	fake, dir, change := filterSetup(t)
+	change(func(f *store.ImageFilter) { f.Mode = store.FilterOff })
+	gone, _ := fake.picture(t, dir, "1760000841", 3, true)
+	if err := os.Remove(filepath.Join(dir, gone)); err != nil {
+		t.Fatal(err)
+	}
+	change(func(f *store.ImageFilter) { f.Mode, f.Older = store.FilterBlock, true })
+	pictureFilter.background(context.Background())
+	if s, checked := rowOf(t, gone).ScanOf(); !checked || s.Error == "" || fake.count() != 0 {
+		t.Fatalf("missing file: result %+v (checked %t), OpenAI asked %d times", s, checked, fake.count())
+	}
+	_, url := fake.picture(t, dir, "1760000842", 3, true)
+	if rec, _ := writePhoto(t, url); rec.Code != http.StatusBadRequest || fake.count() != 1 {
+		t.Fatalf("the same bytes uploaded again = %d, OpenAI asked %d times; want a refusal after 1", rec.Code, fake.count())
+	}
+}
+
 // TestImageFilterRate: the requests of a minute stay under the rate, the background uses half, and one player's uploads queue at
 // most filterPerPlayer checks while a post is always queued.
 func TestImageFilterRate(t *testing.T) {

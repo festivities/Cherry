@@ -100,9 +100,14 @@ func (f ImageFilter) Judge(s ImageScan) []string {
 	return out
 }
 
-// Needs reports whether the picture m has to be checked under f.
+// Needs reports whether the picture m has to be checked under f: it has no result yet, or Block mode flags the one it has (from
+// Watch mode, or from milder rules). Such a picture stays where it is until a post, an edit or a profile save names it again.
 func (f ImageFilter) Needs(m MediaFile) bool {
-	return f.Mode != FilterOff && m.Kind == MediaDiary && m.Scan == "" && m.Binned == "" && (f.Older || m.Created >= f.Since)
+	if f.Mode == FilterOff || m.Kind != MediaDiary || m.Binned != "" || !f.Older && m.Created < f.Since {
+		return false
+	}
+	s, checked := m.ScanOf()
+	return !checked || f.Mode == FilterBlock && len(f.Judge(s)) > 0
 }
 
 // imageFilterOf reads the settings; the defaults when none are stored.
@@ -173,7 +178,8 @@ type ImageScan struct {
 
 // ScanOf decodes the row's result. checked is false for a picture that was not checked.
 func (m MediaFile) ScanOf() (s ImageScan, checked bool) {
-	return s, m.Scan != "" && json.Unmarshal([]byte(m.Scan), &s) == nil
+	checked = m.Scan != "" && json.Unmarshal([]byte(m.Scan), &s) == nil
+	return s, checked
 }
 
 // KnownScan is an earlier result for the same bytes (content), one that staff allowed first. found is false when there is none.
@@ -196,7 +202,7 @@ func KnownScan(content string) (s ImageScan, found bool, err error) {
 	return s, err == nil, err
 }
 
-// UncheckedMedia returns the newest limit pictures that still need a check under f.
+// UncheckedMedia returns the newest limit pictures without a result that need one under f.
 func UncheckedMedia(f ImageFilter, limit int) ([]MediaFile, error) {
 	d := attachedDB()
 	if d == nil || f.Mode == FilterOff {
@@ -221,11 +227,11 @@ func UncheckedMedia(f ImageFilter, limit int) ([]MediaFile, error) {
 	return out, err
 }
 
-// uncheckedSQL is ImageFilter.Needs for a filter that is on (arguments: Older, Since). The first three terms are the partial
-// index media_files_unchecked.
+// uncheckedSQL is ImageFilter.Needs for a filter that is on and a picture without a result (arguments: Older, Since). The first
+// three terms are the partial index media_files_unchecked.
 const uncheckedSQL = `kind = 'diary' AND scan = '' AND binned = '' AND (? OR created >= ?)`
 
-// CountUnchecked is the number of pictures that still need a check under f.
+// CountUnchecked is the number of pictures without a result that need one under f.
 func CountUnchecked(f ImageFilter) (n int, err error) {
 	d := attachedDB()
 	if d == nil || f.Mode == FilterOff {
