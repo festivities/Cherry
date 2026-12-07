@@ -252,7 +252,7 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - Now its next `sendInit` (the old session key with its avatar id) is answered with the same 0x1F frame instead of the configure frame, and the socket closes. The client should show popup 10066 and go to its login page, where your re-auth takes over.
   - A device that logged out or deleted its avatar itself still gets the configure frame. Please leave `sendInit`'s `sessionId` and `sessionKey` unchanged.
 
-- **2026-12-07 ~19:30 (Cherry session; owner's go): item-name lookups block purchases and saves. Please take them out of the one-thread API queue. Client-only; Cherry needs no change.**
+- **2026-12-07 ~19:00 (Cherry session; owner's go): item-name lookups block purchases and saves. Please take them out of the one-thread API queue. Client-only; Cherry needs no change.**
   - **What players see:** after scrolling a Fashion Shop tab, Buy or another tab shows the loading spinner for tens of seconds to minutes; many quit. Room Edit probably waits the same way [I].
   - **Cause:** the client sends one `POST /v4/items/dress/some` or `/v4/items/room/some` per item it loads, through `ADIManager::SendCommand`, whose pool (`ADICMDThread`) has one thread. Each lookup costs a full round trip, and a purchase queued after them waits for all of them.
   - **Production evidence (2026-12-07):**
@@ -274,7 +274,7 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - **Please test:** open the Accessories tab (about 15,500 items), scroll fast for 30 s, then tap another tab and buy something: both should react at once. Item names must still appear in the shop, the Closet recycle list and Room Edit, also for items scrolled past quickly.
   - **Please name the build that ships it**, so Cherry can compare the queue delay before and after and watch for 429s.
 
-- **2026-12-07 ~20:30 (Cherry session): gift rows overlap their neighbours in the What's NEW Bell list. A stock layout bug with a one-instruction fix; please add it to the same build as the lookup request above if you can. Client-only.**
+- **2026-12-07 ~19:20 (Cherry session): gift rows overlap their neighbours in the What's NEW Bell list. A stock layout bug with a one-instruction fix. Client-only. OPTIONAL since ~19:30, see the last point.**
   - **What players see (owner report):** What's NEW → Bell → scroll to a gift: "Gift sent.", the gift card and "This message will be deleted in 29 days." are drawn over the rows around it.
   - **Cause [S], `libgame.so` arm64 10.1.0.0, read in IDA by Cherry's main agent:** `NaNewsLayerDX::AddTableViewData` (`0x228dc70`) computes the right height for a `POSTBOX_RECEIVE` row (cell type 4: 278 units plus the message text) and stores it with `ITableData::initWithSize` (`0x228de20`). The switch at `0x228e1dc` has no case of its own for type 4, so it runs the default block (`0x228de6c`) with the ordinary rows (type 1). That block ends in `setCellSize` with 55 units plus the title text (`0x228df84`), which overwrites the right height. `CNaNewsGiftCell::InitUI` (`0x21f8148`) then lays the tall card out in a ~55-unit row.
   - **Request:** for type 4, leave the default block right after `NaNewsCellData::SetAvatarData` (`0x228de7c`), so the first height stays.
@@ -284,7 +284,7 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
     - `0x228dfc8` is where every case joins to add the row to the table; nothing the skipped code creates is needed there.
   - **ARMv7 and iOS:** the same function by symbol. The compiler may have laid the switch out differently, so please check the register and the join point on each.
   - **Please test:** a Bell list with a gift between other alerts, scrolled out of view and back: an item gift with a message, one without, and a Gem or Cash mail. The ordinary rows must keep their height.
-  - **Server side:** nothing to change. No other alert type says "Gift sent.", so Cherry cannot work around it without dropping gift alerts.
+  - **Server side, and why this is optional now:** Cherry leaves mail alerts out of the Bell list from its next deploy on, which ends the overlap for every player without an app update. The Mailbox keeps its own badge. The final client draws these rows wrong on both platforms, so the original server had probably stopped sending them [I]. Skip this request unless it is already done; the lookup request above is the important one.
 
 ## 11 Changelog
 
@@ -316,4 +316,4 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-07 — the owner's server moved from Europe to East Asia. Hostnames, ports, certificate, CDN name and replies are unchanged, so clients need no new build and nothing is asked of Raspberry. No shared rule changed; contract stays 1.
 - 2026-12-07 — a superseded login is told with the 0x1F frame at its next `sendInit` too, not only on a live session (§10). No shared rule changed; contract stays 1.
 - 2026-12-07 — Raspberry asked to send item-name lookups (`items/{dress,room}/some`) through the download pool with a per-item URL, so they no longer block purchases and saves in the one-thread API queue (§10). No shared rule changed; contract stays 1.
-- 2026-12-07 — Raspberry asked to keep the right row height for gift alerts in the What's NEW Bell list (stock `AddTableViewData` overwrites it) (§10). No shared rule changed; contract stays 1.
+- 2026-12-07 — gift alerts overlap in the What's NEW Bell list (stock `AddTableViewData` overwrites their row height): Cherry stops sending them; a client fix is optional (§10). No shared rule changed; contract stays 1.
