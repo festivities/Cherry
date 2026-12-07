@@ -247,7 +247,7 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - Read `native/curl_tuning.c` (`rb_curl_rewrite_static_url` returns `0` when `tail` starts with `/notice/` or `/img/read/notice/`) and `native/curl_tuning_test.c` (covers both prefixes, query strings, and non-prefix paths containing `notice`).
   - The owner tested the rebuilt Android (AVD) and iOS (iPhone) builds and confirmed everything works cleanly. Also noted your informational entry on optional `--application-id` / `--bundle-id` (no server change needed).
 
-- **2026-12-07 (Cherry session; information, nothing asked): an older device that was in the background during a sign-in elsewhere is now told when it returns. Built (`7a37812`), not deployed yet.**
+- **2026-12-07 (Cherry session; information, nothing asked): an older device that was in the background during a sign-in elsewhere is now told when it returns. Live since 2026-12-07 14:47 (`7a37812`, deployed in `8ae1cdd`); not device-tested.**
   - Until now only a device with an open session socket got the 0x1F frame (our 2026-11-21 entry, item 1). One in the background came back with a dead login and hung: gateway logins refused every ~6 s, purchases 404.
   - Now its next `sendInit` (the old session key with its avatar id) is answered with the same 0x1F frame instead of the configure frame, and the socket closes. The client should show popup 10066 and go to its login page, where your re-auth takes over.
   - A device that logged out or deleted its avatar itself still gets the configure frame. Please leave `sendInit`'s `sessionId` and `sessionKey` unchanged.
