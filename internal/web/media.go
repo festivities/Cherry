@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -494,6 +495,24 @@ func handleDiaryImageDownloadAt(w http.ResponseWriter, r *http.Request, dir stri
 	handleMediaDownload(w, r, dir, false)
 }
 
+// roomOIDCTime is the ctime a My Room picture's oid carries: "200x200" + userid + ctime as 8 lowercase hex digits +
+// "_tffffffff". It returns the ctime in decimal, or false for another shape or another userid.
+func roomOIDCTime(oid, userID string) (string, bool) {
+	rest, ok := strings.CutPrefix(oid, "200x200"+userID)
+	if !ok {
+		return "", false
+	}
+	hexTime, ok := strings.CutSuffix(rest, "_tffffffff")
+	if !ok || len(hexTime) != 8 || strings.ToLower(hexTime) != hexTime {
+		return "", false
+	}
+	seconds, err := strconv.ParseUint(hexTime, 16, 32)
+	if err != nil {
+		return "", false
+	}
+	return strconv.FormatUint(seconds, 10), true
+}
+
 func handleMediaDownload(w http.ResponseWriter, r *http.Request, dir string, room bool) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeDiaryMediaJSON(w, http.StatusNotFound, diaryMediaNotFoundBody)
@@ -511,6 +530,11 @@ func handleMediaDownload(w http.ResponseWriter, r *http.Request, dir string, roo
 	userID, userOK := store.OneDiaryMediaQueryValue(query, "userid")
 	ctime, ctimeOK := store.OneDiaryMediaQueryValue(query, "ctime")
 	oid, oidOK := store.OneDiaryMediaQueryValue(query, "oid")
+	if _, has := query["ctime"]; room && !has && userOK && oidOK {
+		// 2026-12-07: the client sometimes drops ctime from a My Room picture URL (checked on all 16,499 stored
+		// presets: the oid always carries it), so the oid is the source.
+		ctime, ctimeOK = roomOIDCTime(oid, userID)
+	}
 	tid, tidOK := store.OptionalDiaryMediaQueryValue(query, "tid")
 	if !userOK || !ctimeOK || !oidOK || !tidOK || !mediaUploadNameOK(diaryImageUploadParams{Name: oid, UserID: userID, OID: oid, CTime: ctime}, room) {
 		writeDiaryMediaJSON(w, http.StatusBadRequest, diaryMediaBadRequestBody)

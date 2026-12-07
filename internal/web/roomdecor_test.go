@@ -572,6 +572,47 @@ func TestRoomImageUploadDownload(t *testing.T) {
 	}
 }
 
+// TestRoomImageDownloadWithoutCTime: the client sometimes drops ctime from a My Room download (2026-12-07). The oid
+// carries it, so the picture comes back as with ctime; any other shape, userid, or ctime value stays 400.
+func TestRoomImageDownloadWithoutCTime(t *testing.T) {
+	testutil.UseDatabase(t)
+	dir := filepath.Join(t.TempDir(), "room-media")
+	const userID, ctime = "7697", "1796188811" // 6b0faa8b in hex
+	const oid = "200x200" + userID + "6b0faa8b_tffffffff"
+	params, _ := json.Marshal(diaryImageUploadParams{Version: "1.0", Type: "image", Name: oid, UserID: userID, OID: oid, CTime: ctime})
+	data := clientRoom(t, 7)
+	rec := httptest.NewRecorder()
+	handleMediaUpload(rec, pictureRequest(t, "/lineplay/r/upload.nhn", obsBoundary, params, data), dir, maxDiaryMediaStorage, mediaRoom)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload = %d %s", rec.Code, rec.Body.String())
+	}
+	get := func(path, query string, room bool) *httptest.ResponseRecorder {
+		g := httptest.NewRecorder()
+		handleMediaDownload(g, httptest.NewRequest(http.MethodGet, path+"?"+query, nil), dir, room)
+		return g
+	}
+	with := get(roomDownloadPath, "oid="+oid+"&ctime="+ctime+"&userid="+userID, true)
+	without := get(roomDownloadPath, "oid="+oid+"&userid="+userID, true)
+	if with.Code != http.StatusOK || !bytes.Equal(with.Body.Bytes(), data) || without.Code != http.StatusOK || !bytes.Equal(without.Body.Bytes(), data) {
+		t.Fatalf("download with ctime = %d, without = %d, want the same picture", with.Code, without.Code)
+	}
+	refused := []struct{ name, query string }{
+		{"wrong-shaped oid", "oid=200x200" + userID + "6b0faa8b_tfffffff&userid=" + userID},
+		{"upper-case hex", "oid=200x200" + userID + "6B0FAA8B_tffffffff&userid=" + userID},
+		{"other userid", "oid=" + oid + "&userid=7698"},
+		{"empty ctime", "oid=" + oid + "&ctime=&userid=" + userID},
+		{"repeated ctime", "oid=" + oid + "&ctime=" + ctime + "&ctime=" + ctime + "&userid=" + userID},
+	}
+	for _, c := range refused {
+		if g := get(roomDownloadPath, c.query, true); g.Code != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", c.name, g.Code)
+		}
+	}
+	if g := get(store.DiaryDownloadPath, "oid="+oid+"&userid="+userID, false); g.Code != http.StatusBadRequest {
+		t.Errorf("diary download without ctime = %d, want 400", g.Code)
+	}
+}
+
 func TestRoomPresetSecondFloorDefaults(t *testing.T) {
 	testutil.UseDatabase(t)
 	acc := decorSetup(t)
