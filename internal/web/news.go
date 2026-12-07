@@ -234,7 +234,9 @@ func buildAlertEnvelope(viewerAid string, alert store.NewsAlert, actor newsActor
 		data.Message = alert.Message
 	case "POSTBOX_RECEIVE":
 		data.GiftBoxID = alert.Ref
-		data.PostMsg = alert.Message
+		if !store.IsBlocked(viewerAid, alert.Actor) { // as in the Mailbox: a blocked sender's gift message is not shown
+			data.PostMsg = alert.Message
+		}
 		data.PostType = alert.PostType
 		if data.PostType == "" {
 			data.PostType = "gift"

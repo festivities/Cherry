@@ -658,3 +658,22 @@ func TestOneHeartButtonPerSender(t *testing.T) {
 		t.Fatalf("newsList = %+v, want no alerts in the feed", list.Result.NewsList)
 	}
 }
+
+// TestNewsHidesBlockedGiftMessage: the What's NEW alert of a gift drops its message while the viewer blocks the sender.
+func TestNewsHidesBlockedGiftMessage(t *testing.T) {
+	viewer := &store.Account{AccessToken: "nb-v", SessionKey: "sk", Aid: "9711"}
+	testutil.InstallAccounts(t, map[string]*store.Account{"nb-v": viewer})
+	alert := store.NewsAlert{Type: "POSTBOX_RECEIVE", Actor: "9712", Ref: "1", Message: "psst", PostType: "item"}
+	shown := func() bool {
+		return strings.Contains(buildAlertEnvelope("9711", alert, newsActorInfo{}, nil, "").Data, "psst")
+	}
+	if !shown() {
+		t.Fatal("the message of a sender who is not blocked is missing")
+	}
+	store.AccountsMu.Lock()
+	viewer.Blocked = []string{"9712"}
+	store.AccountsMu.Unlock()
+	if shown() {
+		t.Fatal("a blocked sender's gift message is shown")
+	}
+}

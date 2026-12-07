@@ -44,9 +44,10 @@ func validMailType(t string) bool {
 
 // mailPostJSON is the native Post row. An item row names the item (productData = code, title =
 // its display name, itemType ROOM/DRESS picks the receive message) and points its picture at the
-// item's dp.png on the host the client called.
-func mailPostJSON(m store.MailRow, host string) map[string]any {
-	row := m.PostRow()
+// item's dp.png on the host the client called. blocked is the receiver's current Blocked list: a gift from a sender
+// on it goes out as fromBlocked, without its message (staff mail has no SenderAid).
+func mailPostJSON(m store.MailRow, blocked []string, host string) map[string]any {
+	row := m.PostRow(m.SenderAid != "" && slices.Contains(blocked, m.SenderAid))
 	if m.Type != store.MailTypeItem {
 		return row
 	}
@@ -163,8 +164,10 @@ func handleMailList(w http.ResponseWriter, r *http.Request) {
 	store.AccountsMu.Lock()
 	acc := store.SessionAccountLocked(r)
 	var rows []store.MailRow
+	var blocked []string
 	if acc != nil {
 		rows = liveMail(acc, NowFunc())
+		blocked = slices.Clone(acc.Blocked) // read under the lock, used after it
 	}
 	store.AccountsMu.Unlock()
 	if acc == nil {
@@ -173,7 +176,7 @@ func handleMailList(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]map[string]any, 0, len(rows))
 	for i := len(rows) - 1; i >= 0; i-- { // newest first
-		items = append(items, mailPostJSON(rows[i], r.Host))
+		items = append(items, mailPostJSON(rows[i], blocked, r.Host))
 	}
 	httpx.WriteObj(w, map[string]any{"result": map[string]any{
 		"nextCursor": "0", "previousCursor": "0", "totalCount": strconv.Itoa(len(items)), "items": items,

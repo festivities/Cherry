@@ -15,7 +15,9 @@ import (
 	"cherry/internal/store"
 )
 
-// Home menu Gift Shop (goSomewhere(giftShop)): buy an item for an accepted friend. Client side (menu audit
+// Home menu Gift Shop (goSomewhere(giftShop)): buy an item for any player with an avatar, friend or not. Owner
+// decision 2026-12-07; the original took gifts even from blocked players: their mail rows carry fromBlocked and show
+// string 10226 "No message will be shown when blocked avatars send you gifts." (store.MailRow.PostRow). Client side (menu audit
 // 2026-10-28, rows-b-spec.md section 2): ParseGiftTable 0x2adbe48 reads DRESS and ROOM only; the send reply
 // ResGiftShopSendGift 0x1b2be6c takes result.errorCode into NaGiftShopSendDXTableLayer::ShowSendFailedMessage,
 // which has its own boxes for 2014, 2015 and 62100 only (signup, email and friend-age gates); every other code
@@ -270,8 +272,9 @@ func giftError(w http.ResponseWriter, r *http.Request, code, msg string) {
 	httpx.WriteJSON(w, http.StatusOK, fmt.Sprintf(`{"result":{"errorCode":%q,"errorMessage":"cherry: %s"}}`, code, msg))
 }
 
-// HandleGiftSend serves POST /v4/gift/send. Gems only: the price must be the item's current price, the receiver an
-// accepted friend with an account. The item goes to the receiver's mailbox as an item mail carrying the sender's
+// HandleGiftSend serves POST /v4/gift/send. Gems only: the price must be the item's current price, the receiver a
+// player with an avatar (no friendship needed: owner decision 2026-12-07, string 10226 at the top of the file; aid ""
+// and "0" never made one). The item goes to the receiver's mailbox as an item mail carrying the sender's
 // name and gift message, flagged Gift: on claim an item the receiver already owns pays no sell-back Gems, and a new
 // one is granted marked as a gift, so it sells for nothing later (grantItemLocked, deals.go soldPrice).
 func HandleGiftSend(w http.ResponseWriter, r *http.Request) {
@@ -324,15 +327,9 @@ func HandleGiftSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	recv := store.AccountByAidLocked(aid) // the synthetic friend (store.FriendAID) has no account: refused here
-	if recv == nil || recv.Aid == acc.Aid {
-		giftError(w, r, errUnknown, "no such friend")
-		return
-	}
-	store.SocialMu.Lock()
-	friends := store.FriendshipIndex(acc.Aid, recv.Aid, "accepted") >= 0
-	store.SocialMu.Unlock()
-	if !friends {
-		giftError(w, r, errUnknown, "not a friend")
+	// "" and "0" are accounts that never created an avatar (about 800 in production): no receiver.
+	if recv == nil || recv.Aid == acc.Aid || recv.Aid == "" || recv.Aid == "0" {
+		giftError(w, r, errUnknown, "no such player")
 		return
 	}
 	if recv.Gender == "ANIMAL" { // an animal friend cannot wear hair or a human face: refused before any Gem moves

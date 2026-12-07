@@ -18,7 +18,8 @@ import (
 )
 
 // giftFixture: CUTO00001 (tops), CUHA00001 (hair) and RUCH00001 (chair) with art. Sender 9601 (Gems) and receiver 9602,
-// linked by a friendship in state relation ("" = none). Ledger lines go to the returned dir.
+// linked by a friendship in state relation ("" = none; gifts need none). Aid "0" is an account that never made an
+// avatar. Ledger lines go to the returned dir.
 func giftFixture(t *testing.T, gems int64, relation string) (dir string) {
 	t.Helper()
 	shopFixture(t, map[string][]string{
@@ -29,6 +30,7 @@ func giftFixture(t *testing.T, gems int64, relation string) (dir string) {
 	testutil.InstallAccounts(t, map[string]*store.Account{
 		"gs-send": {AccessToken: "gs-send", SessionKey: "sk", Aid: "9601", Name: "Sender", Gender: "FEMALE", Gems: gems},
 		"gs-recv": {AccessToken: "gs-recv", SessionKey: "sk", Aid: "9602", Name: "Receiver", Gender: "MALE"},
+		"gs-none": {AccessToken: "gs-none", SessionKey: "sk", Aid: "0", Name: "NoAvatar"},
 	})
 	testutil.SetLab(t, "9601", false)
 	testutil.SetLab(t, "9602", false)
@@ -271,8 +273,7 @@ func TestGiftSendRefusals(t *testing.T) {
 		gems, off                       int64 // off: the price sent, relative to the current price
 		errCode                         string
 	}{
-		{"not a friend", "", "9602", code, "GEM", 1000, 0, errUnknown},
-		{"request still pending", "pending", "9602", code, "GEM", 1000, 0, errUnknown},
+		{"receiver with no avatar (Aid 0)", "", "0", code, "GEM", 1000, 0, errUnknown},
 		{"synthetic friend has no account", "accepted", store.FriendAID, code, "GEM", 1000, 0, errUnknown},
 		{"self", "accepted", "9601", code, "GEM", 1000, 0, errUnknown},
 		{"wrong price", "accepted", "9602", code, "GEM", 1000, 1, errUpdated},
@@ -295,7 +296,64 @@ func TestGiftSendRefusals(t *testing.T) {
 			if _, mail := giftState("9602"); len(mail) != 0 {
 				t.Errorf("receiver mail = %+v, want none", mail)
 			}
+			if _, mail := giftState("0"); len(mail) != 0 {
+				t.Errorf("no-avatar account mail = %+v, want none", mail)
+			}
 		})
+	}
+}
+
+// TestGiftSendStrangerDeliveredAndBlockHidesMessage: a non-friend's gift is delivered and paid. The receiver's postbox
+// list shows the message, an empty one once the receiver blocks the sender (and the message again after unblocking);
+// the stored row keeps the message throughout.
+func TestGiftSendStrangerDeliveredAndBlockHidesMessage(t *testing.T) {
+	phaseEClock(t, time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC))
+	giftFixture(t, 1000, "")
+	const code = "CUTO00001"
+	want := giftPrice(code, dealsOn(NowFunc()))
+	rec := giftPost("gs-send", giftBody("9602", code, want, "GEM", "hello stranger"))
+	if res := giftReply(t, rec); rec.Code != http.StatusOK || res["balance"] != float64(1000-want) {
+		t.Fatalf("stranger gift = %d %v, want 200 balance %d", rec.Code, res, 1000-want)
+	}
+	if gems, _ := giftState("9601"); gems != 1000-want {
+		t.Fatalf("sender gems = %d, want %d paid", gems, 1000-want)
+	}
+	postbox := func() (content string, fromBlocked bool) {
+		list := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/v4/postbox/list", nil)
+		req.Header.Set("Cookie", `AV_AUTH="gs-recv"`)
+		handleMailList(list, req)
+		var out struct {
+			Result struct {
+				Items []struct {
+					Content     string `json:"content"`
+					FromBlocked bool   `json:"fromBlocked"`
+				} `json:"items"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(list.Body.Bytes(), &out); err != nil || list.Code != http.StatusOK || len(out.Result.Items) != 1 {
+			t.Fatalf("postbox list = %d %s", list.Code, list.Body.String())
+		}
+		return out.Result.Items[0].Content, out.Result.Items[0].FromBlocked
+	}
+	if got, from := postbox(); got != "hello stranger" || from {
+		t.Fatalf("content = %q fromBlocked = %v, want the message", got, from)
+	}
+	setBlocked := func(blocked []string) {
+		store.AccountsMu.Lock()
+		defer store.AccountsMu.Unlock()
+		store.AccountByAidLocked("9602").Blocked = blocked
+	}
+	setBlocked([]string{"9601"})
+	if got, from := postbox(); got != "" || !from {
+		t.Fatalf("blocked sender content = %q fromBlocked = %v, want empty and true", got, from)
+	}
+	if _, mail := giftState("9602"); len(mail) != 1 || mail[0].Message != "hello stranger" {
+		t.Fatalf("stored mail = %+v, want the message kept", mail)
+	}
+	setBlocked(nil)
+	if got, from := postbox(); got != "hello stranger" || from {
+		t.Fatalf("unblocked content = %q fromBlocked = %v, want the message again", got, from)
 	}
 }
 

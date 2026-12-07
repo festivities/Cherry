@@ -38,8 +38,10 @@ func (m MailRow) Deltas() LedgerDeltas {
 	return LedgerDeltas{Gems: m.Amount}
 }
 
-// PostRow is the native Post JSON; every string field is asString, ints asInt.
-func (m MailRow) PostRow() map[string]any {
+// PostRow is the native Post JSON; every string field is asString, ints asInt. fromBlocked: the receiver has blocked the
+// sender, so the client shows string 10226 instead of the message (NaPostBoxUpDownCell::SetItemText 0x1a20d74) and the
+// message is not sent; the stored row keeps it.
+func (m MailRow) PostRow(fromBlocked bool) map[string]any {
 	postType, data, detail := "gem", strconv.FormatInt(m.Amount, 10), ""
 	switch m.Type {
 	case MailTypeCash:
@@ -49,11 +51,15 @@ func (m MailRow) PostRow() map[string]any {
 	case MailTypeItem:
 		postType, data = "item", m.Item // economy fills title, itemType, grade and the picture URL
 	}
+	content := m.Message
+	if fromBlocked {
+		content = ""
+	}
 	return map[string]any{
 		"postSeq": strconv.FormatInt(m.Seq, 10), "postType": postType,
 		"productData": data, "productDataDetail": detail, "productImageUrl": "",
-		"title": mailTitle, "content": m.Message,
-		"expireDate": strconv.FormatInt(m.Expires, 10), "fromBlocked": false,
+		"title": mailTitle, "content": content,
+		"expireDate": strconv.FormatInt(m.Expires, 10), "fromBlocked": fromBlocked,
 		"itemType": "", "itemGradeType": "", "dyeType": 0, "itemSpecialEffects": "",
 		"sent": strconv.FormatInt(m.Created, 10), "flagType": "", "recycleReward": 0,
 		"canReply":     false,
