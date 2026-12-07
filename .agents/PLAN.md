@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-07 ~19:00 (Claude Code, main agent; handoff accepted; gift and stalling reports investigated, nothing built)
+Last revision: 2026-12-07 ~19:00 (Claude Code, main agent; handoff accepted; gifts to non-friends and preset pictures built, not deployed; Raspberry asked to fix the stalled API queue)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -59,13 +59,13 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 
 ### HANDOFF ACCEPTED — 2026-12-07 ~19:00 host time (Claude Code, main agent)
 
-- **Loaded:** AGENTS, PLAN, CONTRACT, TESTING, DATASET and JICAMA in full; REFERENCE by section; HISTORY by its latest pair. The tree has only the 11 CRLF→LF files. No code changed, nothing deployed.
+- **Loaded:** AGENTS, PLAN, CONTRACT, TESTING, DATASET and JICAMA in full; REFERENCE by section; HISTORY by its latest pair. The tree has only the 11 CRLF→LF files. Nothing deployed.
 - **The Germany VPS is refunded (owner): no access any more.** Nothing depended on it.
 - **Production at 18:30 (`8ae1cdd`, ~620 sessions):** healthz ok, `NRestarts 0`, 0 gameplay 429s, refused connections and dropped frames; slowest save 223 ms; CPU ~21 % used, ~15 % steal, ~64 % idle (steal 14–18 % since 14:40, no longer rising).
-- **Player reports of 2026-12-07 evening, investigated read-only. Waiting for the owner before any design or code:**
-  1. **Endless spinner when buying in the Fashion Shop (aids 38033, 7697, 31117): the client's one-thread API queue is full of item-name lookups.** Evidence and numbers: REFERENCE "Known client-inherent limits", `items/*/some`. Seen on the reporters: 7697 had no logged API request from 11:55:53 to 12:01:11, then three shop tabs within 0.4 s; 38033's queue ran 35–53 s late three times and had not caught up 41 s after the 15:41 tick, when the session ended. Every Fashion Shop purchase that reached the server that day was answered within 120 ms: 142 with 200, 19 of 31117's with 400 "already owned" (61009). Only a client change (Raspberry) removes the cause; not requested yet.
-  2. **Room Edit save/load spinner:** the same queue [I], plus preset pictures that answer 400 because the request has no `ctime` (REFERENCE "Quick-pick presets"). 7697 hit it at 12:31:46 (nine pictures) and left without saving. Fixable on the server.
-  3. **Gifts to non-friends are refused (aid 2023):** Cherry's own rule, stricter than the original (REFERENCE "Home menu", Gift Shop). Owner decision. If opened, string 10226 asks that a blocked sender's message is not shown.
+- **Player reports of 2026-12-07 evening. The owner said yes to all three fixes; the two server fixes are on `main`, gate green, NOT deployed (needs the owner's go) and not device-tested:**
+  1. **Endless spinner when buying in the Fashion Shop (aids 38033, 7697, 31117): the client's one-thread API queue is full of item-name lookups.** Evidence and numbers: REFERENCE "Known client-inherent limits", `items/*/some`. Seen on the reporters: 7697 had no logged API request from 11:55:53 to 12:01:11, then three shop tabs within 0.4 s; 38033's queue ran 35–53 s late three times and had not caught up 41 s after the 15:41 tick, when the session ended. Every Fashion Shop purchase that reached the server that day was answered within 120 ms: 142 with 200, 19 of 31117's with 400 "already owned" (61009). Only a client change removes the cause: **requested from Raspberry (CONTRACT §10, 2026-12-07 ~19:30); the owner starts their agent.** When a build ships, measure again with `qdelay.py` and `ssrate.py` (`%TEMP%\opencode\cherry\apiqueue-20261207\`) and watch for 429s.
+  2. **Room Edit save/load spinner:** the same queue [I], plus preset pictures that answer 400 because the request has no `ctime` (REFERENCE "Quick-pick presets"). 7697 hit it at 12:31:46 (nine pictures) and left without saving. **Built:** `ctime` is read from the oid. After a deploy, `lineplay/r/download.nhn` 400s should stop.
+  3. **Gifts to non-friends are refused (aid 2023):** Cherry's own rule, stricter than the original (REFERENCE "Home menu", Gift Shop). **Built:** any player with an avatar can receive; a blocked sender's message is hidden the way the original did it. After a deploy, `gift reject … (not a friend)` should be gone.
 - **Open item 2 above (the earlier shop/recycle report) probably has the same cause as 1 [I].**
 
 ## Status (revised 2026-11-30)
