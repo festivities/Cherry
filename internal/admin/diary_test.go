@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -341,4 +342,21 @@ func TestDiaryJSONEndpoint(t *testing.T) {
 	expect(t, c.get("/diary.json?after_post=0&after_comment=0"), http.StatusOK)
 	fx.clk.advance(6 * time.Minute)
 	expect(t, c.get("/diary.json?after_post=0&after_comment=0"), http.StatusUnauthorized)
+}
+
+// TestBackTo: a removal returns to the filtered list it was sent from, and to the plain list without a usable Referer.
+func TestBackTo(t *testing.T) {
+	for _, tc := range []struct{ referer, want string }{
+		{"https://staff.test:1/photos?player=2580", "/photos?notice=picture-removed&player=2580"},
+		{"https://staff.test:1/photos?before=90&kind=diary&notice=old&player=a+b", "/photos?before=90&kind=diary&notice=picture-removed&player=a+b"},
+		{"https://staff.test:1/diary?player=2580", "/photos?notice=picture-removed"},
+		{"https://elsewhere.test//evil.test/photos?x=1", "/photos?notice=picture-removed"},
+		{"", "/photos?notice=picture-removed"},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/photos/7/remove", nil)
+		r.Header.Set("Referer", tc.referer)
+		if got := backTo(r, "/photos", "picture-removed"); got != tc.want {
+			t.Errorf("Referer %q: %q, want %q", tc.referer, got, tc.want)
+		}
+	}
 }

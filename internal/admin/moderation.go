@@ -503,7 +503,7 @@ func (s *Server) handlePhotoRemove(w http.ResponseWriter, r *http.Request, sess 
 			s.storeError(w, err)
 			return
 		}
-		redirect(w, http.StatusSeeOther, "/photos?notice=picture-removed")
+		redirect(w, http.StatusSeeOther, backTo(r, "/photos", "picture-removed"))
 		return
 	}
 	if err := store.RemovePlayerMedia(pid, mid, r.PostFormValue("reason"), sess.identity); err != nil {
@@ -514,5 +514,5 @@ func (s *Server) handlePhotoRemove(w http.ResponseWriter, r *http.Request, sess 
 		s.storeError(w, err)
 		return
 	}
-	redirect(w, http.StatusSeeOther, "/photos?notice=picture-removed")
+	redirect(w, http.StatusSeeOther, backTo(r, "/photos", "picture-removed"))
 }

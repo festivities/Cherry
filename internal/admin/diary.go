@@ -336,7 +336,7 @@ func (s *Server) diaryRemoval(remove func(id int64, no, reason, actor string) er
 			s.storeError(w, err)
 			return
 		}
-		redirect(w, http.StatusSeeOther, "/diary?notice="+notice)
+		redirect(w, http.StatusSeeOther, backTo(r, "/diary", notice))
 	}
 }
 

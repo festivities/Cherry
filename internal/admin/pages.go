@@ -354,6 +354,17 @@ func redirect(w http.ResponseWriter, code int, loc string) {
 	w.WriteHeader(code)
 }
 
+// backTo is the list page a form was sent from, with its filters and page, plus the notice. Those come from the Referer
+// (Referrer-Policy same-origin sends it); only its query is used, so the target stays path on this panel.
+func backTo(r *http.Request, path, notice string) string {
+	q := url.Values{}
+	if u, err := url.Parse(r.Referer()); err == nil && u.Path == path {
+		q = u.Query()
+	}
+	q.Set("notice", notice)
+	return path + "?" + q.Encode()
+}
+
 // storeError maps a store error to its status and a short message. Unknown errors are logged and answered generically.
 func (s *Server) storeError(w http.ResponseWriter, err error) {
 	switch {
