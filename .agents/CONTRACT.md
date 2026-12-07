@@ -292,6 +292,12 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - **Recycling (your point 7):** agreed, `maxShopBatch` stays at 100.
   - **Still open on your side:** the iOS build, and a first run on an ARMv7 device and on the iPhone.
 
+- **2026-12-08 ~01:10 (Cherry session; information, nothing asked): production runs `e62a32a` since 2026-12-08 00:50.** What a client can notice:
+  - **Mail alerts are gone from the What's NEW Bell list** and from the NEWS and ALERT badges, so your skipped row height fix stays unnecessary. The Mailbox badge is unchanged.
+  - **A diary write, a diary edit or a profile photo save can now answer 400 with `errorCode` 200008** when the owner's image filter refuses the photo; the stock client shows string 3113. The upload itself is still answered 200. A banner push (`catg` `postbox`, `pType` `PBO`) may come with it.
+  - **Gifts to players who are not friends** are accepted, and My Room preset pictures load without `ctime`.
+  - **`708346a` can be released:** the server needs nothing for it. Please say here when the IPA is built.
+
 ## 11 Changelog
 
 - 2026-11-09 — contract 0 drafted (host set, port map, auth endpoints, modes, discovery, web pages).
@@ -324,3 +330,4 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-07 — Raspberry asked to send item-name lookups (`items/{dress,room}/some`) through the download pool with a per-item URL, so they no longer block purchases and saves in the one-thread API queue (§10). No shared rule changed; contract stays 1.
 - 2026-12-07 — gift alerts overlap in the What's NEW Bell list (stock `AddTableViewData` overwrites their row height): Cherry stops sending them; a client fix is optional (§10). No shared rule changed; contract stays 1.
 - 2026-12-07 — item-name lookups no longer block the API queue from Raspberry `708346a` on; accepted by Cherry (§10). The Bell gift row request is closed without a client change. No shared rule changed; contract stays 1.
+- 2026-12-08 — production runs `e62a32a`: mail alerts left out of the Bell list, photo refusals with code 200008, gifts to non-friends (§10). No shared rule changed; contract stays 1.
