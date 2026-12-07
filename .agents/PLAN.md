@@ -76,14 +76,17 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
   - **CPU steal is rising with the day:** ~5 % at 08:00, ~10 % at 10:00, 10–13.5 % at noon, on top of ~22 % of Cherry's own use. The 40 % evening estimate did not include steal, so watch `sar -u` from 20:00 to 23:00 (open item 1).
   - **Saves:** 308 of 272,586 took over 100 ms (0.11 %), the slowest 394 ms (158 ms at 07:10).
 
-- **Player report, 2026-12-07 ("recycling or buying in the shop doesn't load, endless loop, neither works"): reporter not found, two server gaps found (logs read-only, 2026-12-05 00:00 to 12-07 12:55; nothing built or deployed).**
+- **Player report, 2026-12-07 ("recycling or buying in the shop doesn't load, endless loop, neither works"): reporter not found, two server gaps found (logs read-only, 2026-12-05 00:00 to 12-07 12:55) and fixed on the owner's go the same day: `7a37812` (gap 1) and `aa7d027` (gap 2), gate green, NOT deployed, NOT device-tested.**
   - **The reporter:** their Discord identity signed in once on 2026-11-29 and has no avatar, so they play under another Discord login. Needs their Avatar Code or in-game name.
   - **Gap 1, a dead login leaves the game hanging (fits the report; not proven to be this player):**
     - A sign-in on a second device ends the first device's login. `KickAid` can tell the first device only while its session socket is open. If the game is in the background then, it comes back with a dead login and is never told.
     - `handleSessionFrame` (`lpn/transport.go`) answers its `sendInit` as usual although no account holds the key. Then `garden-login` is refused without a reply (`lpn/observer.go`), the client retries every ~6 s, and `purchase/dress/buy` answers 404.
     - Seen: 98 episodes on 86 addresses, 14 of them longer than 2 minutes. The longest case traced (aid 15410, iPhone, after a sign-in on an Android phone): 23:41 to 01:54 with 477 refusals and 11 failed purchases, until an app restart and a new Discord sign-in at ~06:00.
-    - Proposed fix: answer a `sendInit` whose key no account holds with the 0x1F frame `KickAid` already sends (popup 10066, then the login page). An account without an avatar (aid "0") holds its key and must keep the normal reply. Needs a two-device check, also of Logout and Delete Avatar (no false popup).
-  - **Gap 2, Garden recycling is not built:** `POST /v4/inven/recycle/garden` answers 404 (27 tries in the same period). What the client shows after the 404 is unchecked.
+    - Fix (`7a37812`): `sendInit` names the avatar (`sessionId`), so `store.SessionSuperseded` can tell a later sign-in from a Logout or Delete Avatar; only the first gets the 0x1F frame `KickAid` sends. Production 2026-12-06/07: 110 of 133,865 `sendInit`s bound no account, 5 of them within a minute after a Logout or Delete Avatar.
+    - **Device check needed (two devices, one account):** A in the background, sign in on B, bring A back: popup 10066 and the login page (static reading could not prove the popup on every screen). Then Logout and Delete Avatar followed by a new sign-in: no popup, no second logout.
+  - **Gap 2, Garden recycling** (404 until now, 27 tries in the same period; players left the screen or tried again seconds later, so it was not the endless loop). Built in `aa7d027` (REFERENCE "Sell-back").
+    - **Open for the owner:** the payout. 30 Gems for a 30-Cash item today (the existing sell-back rule; the client can only pay Gems). A higher number needs a new `prices.json` key.
+    - **Device check needed:** the recycle screen shows 30 for bought and 0 for free items, the Gems are credited, the Edit Garden editor still looks and saves as before with the new price field.
   - **Checked and ruled out as a loop:** the many dress purchases refused with 61009 "already owned" (10,562 on 12-07 until 12:50) are different items at tapping speed.
   - **Large recycles:** one player's 100-item groups followed each other after ~85 ms from the new host (~300 ms per group from Germany on 2026-12-05). One sample.
 

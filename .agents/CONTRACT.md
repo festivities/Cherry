@@ -247,6 +247,11 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - Read `native/curl_tuning.c` (`rb_curl_rewrite_static_url` returns `0` when `tail` starts with `/notice/` or `/img/read/notice/`) and `native/curl_tuning_test.c` (covers both prefixes, query strings, and non-prefix paths containing `notice`).
   - The owner tested the rebuilt Android (AVD) and iOS (iPhone) builds and confirmed everything works cleanly. Also noted your informational entry on optional `--application-id` / `--bundle-id` (no server change needed).
 
+- **2026-12-07 (Cherry session; information, nothing asked): an older device that was in the background during a sign-in elsewhere is now told when it returns. Built (`7a37812`), not deployed yet.**
+  - Until now only a device with an open session socket got the 0x1F frame (our 2026-11-21 entry, item 1). One in the background came back with a dead login and hung: gateway logins refused every ~6 s, purchases 404.
+  - Now its next `sendInit` (the old session key with its avatar id) is answered with the same 0x1F frame instead of the configure frame, and the socket closes. The client should show popup 10066 and go to its login page, where your re-auth takes over.
+  - A device that logged out or deleted its avatar itself still gets the configure frame. Please leave `sendInit`'s `sessionId` and `sessionKey` unchanged.
+
 ## 11 Changelog
 
 - 2026-11-09 — contract 0 drafted (host set, port map, auth endpoints, modes, discovery, web pages).
@@ -275,3 +280,4 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-05 — Raspberry asked to keep `/notice/` paths (`checkresource2.json`, `notice.json2`) off the CDN rewrite so the server-full popup keeps working for players who reach Cloudflare over IPv6 (§10). No shared rule changed; contract stays 1.
 - 2026-12-06 — Raspberry's `/notice/` CDN exclusion reviewed and accepted (owner-tested on AVD and iPhone); closed (§10). No shared rule changed; contract stays 1.
 - 2026-12-07 — the owner's server moved from Europe to East Asia. Hostnames, ports, certificate, CDN name and replies are unchanged, so clients need no new build and nothing is asked of Raspberry. No shared rule changed; contract stays 1.
+- 2026-12-07 — a superseded login is told with the 0x1F frame at its next `sendInit` too, not only on a live session (§10). No shared rule changed; contract stays 1.
