@@ -371,7 +371,8 @@ func photoHref(f store.PictureFilter, before int64) string {
 	return path + "?" + q.Encode()
 }
 
-// handlePhotos: GET /photos, the newest pictures first, and GET /bin/photos, the Recycle Bin's. A page of photoPage.
+// handlePhotos: GET /photos, the newest pictures first, and GET /bin/photos, the Recycle Bin's. A page of photoPage. The first page
+// is live: photos.js reads it again from the same path plus /live.
 func (s *Server) handlePhotos(w http.ResponseWriter, r *http.Request, sess session) {
 	q := r.URL.Query()
 	var before int64
@@ -383,7 +384,7 @@ func (s *Server) handlePhotos(w http.ResponseWriter, r *http.Request, sess sessi
 		}
 		before = n
 	}
-	f := store.PictureFilter{Kind: strings.TrimSpace(q.Get("kind")), Player: strings.TrimSpace(q.Get("player")), Scan: strings.TrimSpace(q.Get("filter")), Binned: r.URL.Path == "/bin/photos"}
+	f := store.PictureFilter{Kind: strings.TrimSpace(q.Get("kind")), Player: strings.TrimSpace(q.Get("player")), Scan: strings.TrimSpace(q.Get("filter")), Binned: strings.HasPrefix(r.URL.Path, "/bin/")}
 	if f.Kind != "" && !slices.Contains(photoKinds, f.Kind) {
 		s.fail(w, http.StatusBadRequest, "The picture kind is diary, room or profile.")
 		return
@@ -404,6 +405,10 @@ func (s *Server) handlePhotos(w http.ResponseWriter, r *http.Request, sess sessi
 	v := s.base(r, sess, title)
 	v.Pictures, v.PicFilter, v.PicKinds = pictureRows(pics), f, photoKinds
 	v.NewestHref = photoHref(f, 0)
+	if before == 0 {
+		v.PicLiveURL, v.PicPage = strings.Replace(v.NewestHref, "/photos", "/photos/live", 1), photoPage
+		v.Scripts = []string{"photos.js"}
+	}
 	if len(pics) == photoPage {
 		v.OlderHref = photoHref(f, pics[len(pics)-1].ID)
 	}

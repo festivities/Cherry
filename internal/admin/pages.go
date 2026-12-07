@@ -207,6 +207,8 @@ type view struct {
 	Pictures     []pictureRow
 	PicFilter    store.PictureFilter
 	PicKinds     []string
+	PicLiveURL   string // what the live page polls; "" on an older page
+	PicPage      int    // pictures on a full page
 	Diary        diaryPage
 
 	// Insights (insights.go, online.go, economy.go, activity.go, geography.go)

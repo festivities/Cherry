@@ -582,3 +582,48 @@ func TestChatJSONEndpoint(t *testing.T) {
 	fx.clk.advance(6 * time.Minute)
 	expect(t, c.get("/chat.json?after=0"), http.StatusUnauthorized)
 }
+
+// TestPhotosAreLive: the first page of both photo lists names its live URL and loads the script; an older page does not. The live
+// URL answers the same cards under the same filter, and neither it nor a picture keeps the session alive.
+func TestPhotosAreLive(t *testing.T) {
+	fx := newFixture(t, devConfig())
+	c := fx.client()
+	expect(t, c.get("/photos/live"), http.StatusUnauthorized)
+	expect(t, c.get("/bin/photos/live"), http.StatusUnauthorized)
+	c.signInDev("owner")
+	id := seedPlayer(t, "dev-lv1", "9961", "Live", 0)
+	a := seedPicture(t, store.MediaDiary, "9961", "1760001001", pngBytes(t))
+	b := seedPicture(t, store.MediaDiary, "9961", "1760001002", pngBytes(t))
+	if err := store.RemovePlayerMedia(id, b.ID, "", "dev-owner"); err != nil {
+		t.Fatal(err)
+	}
+	card := func(m store.MediaFile) string { return fmt.Sprintf(`<figure class="photo-card" data-id="%d">`, m.ID) }
+	for _, tc := range []struct {
+		page, live string
+		has, not   store.MediaFile
+	}{
+		{"/photos?kind=diary&player=9961", "/photos/live?kind=diary&amp;player=9961", a, b},
+		{"/bin/photos", "/bin/photos/live", b, a},
+	} {
+		page := c.get(tc.page)
+		checkPage(t, tc.page, page)
+		if !strings.Contains(page.body, `data-live-url="`+tc.live+`"`) || !strings.Contains(page.body, `<script src="/static/photos.js?v=`) {
+			t.Errorf("%s is not live at %s", tc.page, tc.live)
+		}
+		live := c.get(strings.ReplaceAll(tc.live, "&amp;", "&"))
+		expect(t, live, http.StatusOK)
+		if !strings.Contains(live.body, card(tc.has)) || strings.Contains(live.body, card(tc.not)) {
+			t.Errorf("%s: wrong pictures", tc.live)
+		}
+	}
+	older := c.get(fmt.Sprintf("/photos?before=%d", a.ID))
+	if !strings.Contains(older.body, `data-live-url=""`) || strings.Contains(older.body, "photos.js") || !strings.Contains(older.body, "data-photo-empty>No pictures match.") {
+		t.Error("an older page is live, or an empty one does not say so")
+	}
+
+	fx.clk.advance(idleTimeout - 5*time.Minute)
+	expect(t, c.get("/photos/live"), http.StatusOK)
+	expect(t, c.get(fmt.Sprintf("/photos/%d/file", a.ID)), http.StatusOK)
+	fx.clk.advance(6 * time.Minute)
+	expect(t, c.get("/photos/live"), http.StatusUnauthorized)
+}

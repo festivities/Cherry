@@ -37,6 +37,9 @@ var chatJS []byte
 //go:embed static/diary.js
 var diaryJS []byte
 
+//go:embed static/photos.js
+var photosJS []byte
+
 //go:embed static/items.js
 var itemsJS []byte
 
@@ -57,6 +60,7 @@ var staticFiles = map[string]staticFile{
 	"editor.js":   newStaticFile("text/javascript; charset=utf-8", editorJS),
 	"chat.js":     newStaticFile("text/javascript; charset=utf-8", chatJS),
 	"diary.js":    newStaticFile("text/javascript; charset=utf-8", diaryJS),
+	"photos.js":   newStaticFile("text/javascript; charset=utf-8", photosJS),
 	"items.js":    newStaticFile("text/javascript; charset=utf-8", itemsJS),
 	"favicon.svg": newStaticFile("image/svg+xml", faviconSVG),
 }

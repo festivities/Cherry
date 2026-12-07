@@ -384,6 +384,8 @@ section[id] { scroll-margin-top: 4.5rem; }
 .chat-status.is-paused { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
 .chat-status.is-expired { background: var(--error-soft); border-color: var(--danger); color: var(--danger); }
 .chat-pending { border-color: var(--accent); }
+.photo-pending { position: sticky; top: .5rem; z-index: 5; background: var(--surface); }
+.photo-card.photo-new { animation: chatNewRow 1.8s ease-out; }
 .js .chat-feed .scroll { max-height: none; }
 .js .chat-pager-fallback { display: none; }
 .chat-more { display: none; align-items: center; gap: .75rem; margin: .75rem 0; }

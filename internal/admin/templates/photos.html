@@ -13,8 +13,14 @@
 <input type="text" name="player" value="{{.PicFilter.Player}}" maxlength="100" placeholder="avatar id or part of the name"></label>
 <div class="actions"><button type="submit">Filter</button> <a href="{{if .PicFilter.Binned}}/bin/photos{{else}}/photos{{end}}" class="button ghost">Clear</a></div>
 </form>
-{{if .Pictures}}<div class="photo-grid">
-{{range .Pictures}}<figure class="photo-card">
+<section data-photo-feed data-live-url="{{.PicLiveURL}}" data-page-size="{{.PicPage}}">
+{{if .PicLiveURL}}<div class="chat-bar">
+<span class="chat-status" data-photo-status></span>
+<button type="button" class="ghost" data-photo-toggle>Pause</button>
+<button type="button" class="ghost chat-pending photo-pending" data-photo-pending hidden></button>
+</div>{{end}}
+<div class="photo-grid" data-photo-grid>
+{{range .Pictures}}<figure class="photo-card" data-id="{{.ID}}">
 <a href="/photos/{{.ID}}/file"><img src="/photos/{{.ID}}/file" alt="{{.Kind}} picture {{.ID}}" loading="lazy" width="320" height="320" class="photo-img"></a>
 <figcaption>
 <p><span class="pill">{{.Kind}}</span> <span class="muted small">#{{.ID}} · {{.KiB}} KiB</span></p>
@@ -38,6 +44,8 @@
 </form>{{end}}
 </figcaption>
 </figure>{{end}}
-</div>{{else}}<p class="muted">No pictures match.</p>{{end}}
+</div>
+<p class="muted" data-photo-empty{{if .Pictures}} hidden{{end}}>No pictures match.</p>
+</section>
 <p class="pager">{{with .OlderHref}}<a href="{{.}}">Older pictures</a> · {{end}}<a href="{{.NewestHref}}">Newest pictures</a></p>
 {{end}}
