@@ -114,16 +114,25 @@ type ReportItem struct {
 
 // ReportedEntry is the diary entry a report is about, as it is now, and its pictures.
 type ReportedEntry struct {
-	Live     bool    // the entry still exists
+	Live     bool    // the entry is still in the game
+	Kept     bool    // it was deleted and is kept (deleteddiary.go)
 	Shared   string  // the number of the entry it shares ("" = none)
 	PhotoIDs []int64 // its pictures that are still stored (media_files.id)
 	Missing  int     // its pictures that are not
 }
 
 // ReportedEntryOf looks up the diary post it names. The pictures are the ones the report kept; a report from before they were
-// kept (2026-12-07) shows the post's present ones.
+// kept (2026-12-07) shows the post's own, live or deleted.
 func ReportedEntryOf(it ReportItem) (ReportedEntry, error) {
 	now := reportItemOf(ReportIn{Source: ReportDiary, RefID: it.No})
+	var kept bool
+	if !now.Found {
+		post, found, err := deletedPost(it.No)
+		if err != nil {
+			return ReportedEntry{}, err
+		}
+		kept, now.Shared, now.Photos = found, post.ScrapDiaryNo, diaryImageFiles(post.Images)
+	}
 	if it.Photos == nil {
 		it.Photos, it.Shared = now.Photos, cmp.Or(it.Shared, now.Shared)
 	}
@@ -131,7 +140,7 @@ func ReportedEntryOf(it ReportItem) (ReportedEntry, error) {
 	if err != nil {
 		return ReportedEntry{}, err
 	}
-	return ReportedEntry{Live: now.Found, Shared: it.Shared, PhotoIDs: rows[0].PhotoIDs, Missing: len(it.Photos) - len(rows[0].PhotoIDs)}, nil
+	return ReportedEntry{Live: now.Found, Kept: kept, Shared: it.Shared, PhotoIDs: rows[0].PhotoIDs, Missing: len(it.Photos) - len(rows[0].PhotoIDs)}, nil
 }
 
 // ReportLine is one chat line in a snapshot: the time (RFC 3339, UTC), the sender's avatar id and name, and the text.

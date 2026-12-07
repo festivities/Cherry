@@ -264,8 +264,9 @@ func TestRoomPresetRefusesForeignThumbnail(t *testing.T) {
 	}
 }
 
-// TestDiaryEraseRemovesItsPictureFile: the owner's in-game delete of a photo post deletes the picture's row and file.
-func TestDiaryEraseRemovesItsPictureFile(t *testing.T) {
+// TestDiaryEraseHidesItsPicture: after the owner's in-game delete of a photo post the game answers 404 for the picture, whose
+// row and file stay for staff.
+func TestDiaryEraseHidesItsPicture(t *testing.T) {
 	twoAccounts(t)
 	store.ResetSocial()
 	t.Cleanup(store.ResetSocial)
@@ -288,14 +289,25 @@ func TestDiaryEraseRemovesItsPictureFile(t *testing.T) {
 	if err := json.Unmarshal(wrote.Body.Bytes(), &out); wrote.Code != http.StatusOK || err != nil || out.Result.DiaryNo == "" {
 		t.Fatalf("photo write = %d %s", wrote.Code, wrote.Body.String())
 	}
+	download := func() int {
+		rec := httptest.NewRecorder()
+		handleDiaryImageDownloadAt(rec, httptest.NewRequest(http.MethodGet, "/lineplay/d/download.nhn?oid=1001_1760000600&ctime=1760000600&userid=1001", nil), dir)
+		return rec.Code
+	}
+	if code := download(); code != http.StatusOK {
+		t.Fatalf("download before the delete = %d", code)
+	}
 	if rec := socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/diary2/erase/"+out.Result.DiaryNo, ""); rec.Code != http.StatusOK {
 		t.Fatalf("erase = %d %s", rec.Code, rec.Body.String())
 	}
-	if _, found, _ := store.MediaRowByFile(file); found {
-		t.Fatal("the erased photo's row remains")
+	if code := download(); code != http.StatusNotFound {
+		t.Fatalf("download after the delete = %d, want 404", code)
 	}
-	if _, err := os.Stat(filepath.Join(dir, file)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the erased photo's file remains: %v", err)
+	if _, found, _ := store.MediaRowByFile(file); !found {
+		t.Fatal("the erased photo's row is gone")
+	}
+	if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+		t.Fatalf("the erased photo's file is gone: %v", err)
 	}
 }
 

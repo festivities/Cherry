@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cherry/internal/config"
 )
@@ -236,9 +237,9 @@ func TestRemovePlayerMediaRollsBackWithItsAudit(t *testing.T) {
 	}
 }
 
-// TestErasePostKeepsPicturesStillNamed: an owner's delete of a post removes the pictures only that post named (row and file),
-// keeps a picture another post still names, and a staff removal of a post does the same and writes its audit row.
-func TestErasePostKeepsPicturesStillNamed(t *testing.T) {
+// TestErasedPostsKeepTheirPictures: the pictures of a post its owner or staff deleted keep their row and file, also through the
+// clean-up and a restart. The game stops serving one once no live post names it. A staff removal writes its audit row.
+func TestErasedPostsKeepTheirPictures(t *testing.T) {
 	attachTestDB(t)
 	ResetSocial()
 	t.Cleanup(ResetSocial)
@@ -265,20 +266,31 @@ func TestErasePostKeepsPicturesStillNamed(t *testing.T) {
 	if err := EraseDiaryPost("1001", "8"); err != nil {
 		t.Fatalf("owner erase: %v", err)
 	}
-	if _, found, _ := MediaRowByFile(shared.File); !found || !onDisk(t, shared) {
-		t.Fatal("a picture post 9 still names was removed with post 8")
+	if PictureOfDeletedEntry(shared.File) {
+		t.Fatal("a picture post 9 still names is hidden with post 8")
 	}
 	if err := EraseDiaryPost("1002", "7"); err != nil {
 		t.Fatalf("erase of another's post: %v", err)
 	}
-	if _, found, _ := MediaRowByFile(only.File); !found {
-		t.Fatal("a post that is not the caller's removed a picture")
+	if PictureOfDeletedEntry(only.File) {
+		t.Fatal("a post that is not the caller's hid a picture")
 	}
 	if err := RemovePlayerPost(id, "7", "spam", "discord:2"); err != nil {
 		t.Fatalf("staff remove: %v", err)
 	}
-	if _, found, _ := MediaRowByFile(only.File); found || onDisk(t, only) {
-		t.Fatal("staff removal of post 7 kept its only picture")
+	if err := ReloadStores(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := PruneStaleMedia(time.Now().Add(48*time.Hour), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []MediaFile{shared, only} {
+		if _, found, _ := MediaRowByFile(f.File); !found || !onDisk(t, f) {
+			t.Fatalf("the picture %s of a deleted post is gone", f.File)
+		}
+	}
+	if !PictureOfDeletedEntry(only.File) || PictureOfDeletedEntry(shared.File) {
+		t.Fatal("after a restart the game serves the wrong one of the two pictures")
 	}
 	rows, err := AuditRows(0, 50)
 	if err != nil {

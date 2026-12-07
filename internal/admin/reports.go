@@ -76,7 +76,7 @@ type reportItemView struct {
 	Missing               int     // and how many are not
 	Shared                string  // the entry a shared post shows, whose pictures they are
 	Entry                 string  // the diary entry of a post or comment
-	EntryLive             bool    // it still has its page
+	EntryLive, EntryKept  bool    // it is in the game, or deleted and kept; either way it has its page
 }
 
 // reportDetail is one report on its page: the facts, the snapshot and the handling.
@@ -256,13 +256,13 @@ func (s *Server) reportDetailOf(row store.ReportRow) (reportDetail, error) {
 				return reportDetail{}, err
 			}
 			det.Item.Photos, det.Item.Missing, det.Item.Shared = e.PhotoIDs, e.Missing, e.Shared
-			det.Item.Entry, det.Item.EntryLive = it.No, e.Live
+			det.Item.Entry, det.Item.EntryLive, det.Item.EntryKept = it.No, e.Live, e.Kept
 		case store.ReportDiaryComment:
 			e, err := store.ReportedEntryOf(store.ReportItem{No: it.Post})
 			if err != nil {
 				return reportDetail{}, err
 			}
-			det.Item.Entry, det.Item.EntryLive = it.Post, e.Live
+			det.Item.Entry, det.Item.EntryLive, det.Item.EntryKept = it.Post, e.Live, e.Kept
 		}
 	}
 	if snap.Line != nil {

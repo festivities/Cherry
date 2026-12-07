@@ -425,8 +425,8 @@ func renameCopiesLocked(aid, name string) error {
 }
 
 // RemovePlayerPost removes diary post number of the player with row id, with the comments and likes on it: the owner's in-game
-// delete (erasePostLocked, the one cascade), which also deletes the pictures only the post named. The post, its cascade, those
-// file rows and the audit row (number, reason) are one save. ErrNoItem when the post is not the player's.
+// delete (erasePostLocked, the one cascade), which keeps all of it in deleted_diary. The post, its cascade and the audit row
+// (number, reason) are one save. ErrNoItem when the post is not the player's.
 func RemovePlayerPost(id int64, no, reason, actor string) error {
 	reason, err := cleanReason(reason)
 	if err != nil {
@@ -482,8 +482,8 @@ func RemovePlayerGuestbookEntry(id int64, no, reason, actor string) error {
 	return nil
 }
 
-// RemovePlayerComment removes diary comment number that the player with row id wrote. Nothing hangs off a comment. One save
-// with the audit row (number, host = the post's owner, reason). ErrNoItem when the comment is not the player's.
+// RemovePlayerComment removes diary comment number that the player with row id wrote; deleted_diary keeps it. One save with the
+// audit row (number, host = the post's owner, reason). ErrNoItem when the comment is not the player's.
 func RemovePlayerComment(id int64, no, reason, actor string) error {
 	reason, err := cleanReason(reason)
 	if err != nil {
@@ -502,14 +502,7 @@ func RemovePlayerComment(id int64, no, reason, actor string) error {
 		return ErrNoItem
 	}
 	host := DiaryComments[i].OwnerAvatarID
-	prev := DiaryComments
-	DiaryComments = slices.Delete(slices.Clone(prev), i, i+1)
-	audit := staffAudit{actor, "remove-comment", playerTarget(id), map[string]any{"aid": acc.Aid, "number": no, "host": host, "reason": reason}}
-	if err := saveSocialAuditedLocked(SocialChange{Comments: []string{no}}, audit); err != nil {
-		DiaryComments = prev
-		return err
-	}
-	return nil
+	return eraseCommentLocked(i, acc.Aid, &staffAudit{actor, "remove-comment", playerTarget(id), map[string]any{"aid": acc.Aid, "number": no, "host": host, "reason": reason}})
 }
 
 // saveSocialAuditedLocked is SaveSocialLocked with one audit row in the same transaction, so a staff removal that cannot be

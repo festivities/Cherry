@@ -375,12 +375,7 @@ func handleDiaryCommentErase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if index >= 0 {
-		prev := store.DiaryComments
-		store.DiaryComments = slices.Delete(slices.Clone(prev), index, index+1)
-		err = store.SaveSocialLocked(store.SocialChange{Comments: []string{commentNo}})
-		if err != nil {
-			store.DiaryComments = prev
-		}
+		err = store.EraseDiaryCommentLocked(index, actor.Aid)
 	}
 	store.SocialMu.Unlock()
 	if err != nil {

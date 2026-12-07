@@ -1581,7 +1581,7 @@ func handleDiaryErase(w http.ResponseWriter, r *http.Request) {
 	}
 	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v4/diary2/erase/"), "/")
 	diaryNo, _, _ := strings.Cut(rest, "/")
-	// The post, its comments and likes, and the pictures only it named go in one save (store.EraseDiaryPost).
+	// The post leaves the game with its comments and likes in one save, and all of it is kept for staff (store.EraseDiaryPost).
 	if err := store.EraseDiaryPost(actor.Aid, diaryNo); err != nil {
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
 		return

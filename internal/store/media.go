@@ -255,9 +255,19 @@ func refersTo(raw, file string) bool {
 	return ok && f == file
 }
 
-// referencedFilesLocked is the set of stored files the live data names: diary post images, profile photos and pictures, and
-// room thumbnails. Caller holds AccountsMu and SocialMu.
+// referencedFilesLocked is the set of stored files that must stay: the ones the live data names, and the pictures of kept deleted
+// diary entries. Caller holds AccountsMu and SocialMu.
 func referencedFilesLocked() map[string]bool {
+	refs := liveFilesLocked()
+	for f := range deletedDiaryFiles {
+		refs[f] = true
+	}
+	return refs
+}
+
+// liveFilesLocked is the set of stored files the live data names: diary post images, profile photos and pictures, and room
+// thumbnails. Caller holds AccountsMu and SocialMu.
+func liveFilesLocked() map[string]bool {
 	refs := map[string]bool{}
 	add := func(raw string) {
 		if f, ok := MediaRefFile(raw); ok {
@@ -284,8 +294,8 @@ func referencedFilesLocked() map[string]bool {
 	return refs
 }
 
-// unusedMediaLocked returns the rows of the pictures that the removed posts named, that owner uploaded and that the live data
-// no longer names. Call it after DiaryPosts holds the new list. Caller holds AccountsMu and SocialMu.
+// unusedMediaLocked returns the rows of the pictures that the removed posts named, that owner uploaded and that nothing names
+// any more (referencedFilesLocked). Call it after DiaryPosts holds the new list. Caller holds AccountsMu and SocialMu.
 func unusedMediaLocked(owner string, removed []DiaryPost) ([]MediaFile, error) {
 	d := attachedDB()
 	if d == nil {
@@ -322,10 +332,9 @@ func unusedMediaLocked(owner string, removed []DiaryPost) ([]MediaFile, error) {
 	return out, err
 }
 
-// saveSocialMediaLocked is SaveSocialLocked with the rows of media removed in the same transaction and, when audit is set, its
-// audit row. Without a database it saves nothing (memory only) unless an audit row is due, which fails with ErrNoDatabase.
+// saveSocialExtraLocked is SaveSocialLocked with extra run in the same transaction and, when audit is set, its audit row. Without a database it saves nothing (memory only) unless an audit row is due, which fails with ErrNoDatabase.
 // Caller holds SocialMu.
-func saveSocialMediaLocked(c SocialChange, media []MediaFile, audit *staffAudit) error {
+func saveSocialExtraLocked(c SocialChange, extra func(*sql.Tx) error, audit *staffAudit) error {
 	d := attachedDB()
 	if d == nil {
 		if audit != nil {
@@ -338,10 +347,8 @@ func saveSocialMediaLocked(c SocialChange, media []MediaFile, audit *staffAudit)
 		if err := saveSocialRowsTx(tx, c); err != nil {
 			return err
 		}
-		for _, m := range media {
-			if _, err := tx.Exec(`DELETE FROM media_files WHERE id = ?`, m.ID); err != nil {
-				return err
-			}
+		if err := extra(tx); err != nil {
+			return err
 		}
 		if audit != nil {
 			return auditTx(tx, audit.actor, audit.action, audit.target, audit.detail)
@@ -397,8 +404,8 @@ func RemoveMediaFiles(files []MediaFile) {
 	}
 }
 
-// EraseDiaryPost is the owner's in-game delete of diary post no (web handler /v4/diary2/erase): the post with its comments and
-// likes, and the pictures that only it named. A post that is not aid's is left alone, as the in-game delete always answers OK.
+// EraseDiaryPost is the owner's in-game delete of diary post no (web handler /v4/diary2/erase): the post leaves the game with its
+// comments and likes, and all of it is kept (deleteddiary.go). A post that is not aid's is left alone, as the in-game delete always answers OK.
 func EraseDiaryPost(aid, no string) error {
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
@@ -408,8 +415,8 @@ func EraseDiaryPost(aid, no string) error {
 	return err
 }
 
-// erasePostLocked removes diary post no of aid with its comments and likes, and the pictures only it named, in one save (with
-// audit when set). found is false when the post is not aid's (nothing is saved). Caller holds AccountsMu and SocialMu.
+// erasePostLocked moves diary post no of aid with its comments and likes to deleted_diary, in one save (with audit when set). Its
+// pictures keep their rows and files; the game stops serving those that nothing live names. found is false when the post is not aid's (nothing is saved). Caller holds AccountsMu and SocialMu.
 func erasePostLocked(aid, no string, audit *staffAudit) (found bool, err error) {
 	i := slices.IndexFunc(DiaryPosts, func(p DiaryPost) bool { return p.DiaryNo == no && p.AvatarID == aid })
 	if i < 0 {
@@ -417,10 +424,12 @@ func erasePostLocked(aid, no string, audit *staffAudit) (found bool, err error) 
 	}
 	prevPosts, prevComments, prevLikes := DiaryPosts, DiaryComments, DiaryLikes
 	var comments, likes []string
+	var goneComments []DiaryComment
+	var goneLikes []DiaryLike
 	keptComments := []DiaryComment{}
 	for _, c := range prevComments {
 		if c.OwnerAvatarID == aid && c.DiaryNo == no {
-			comments = append(comments, c.CommentNo)
+			comments, goneComments = append(comments, c.CommentNo), append(goneComments, c)
 		} else {
 			keptComments = append(keptComments, c)
 		}
@@ -428,23 +437,21 @@ func erasePostLocked(aid, no string, audit *staffAudit) (found bool, err error) 
 	keptLikes := []DiaryLike{}
 	for _, l := range prevLikes {
 		if l.OwnerAvatarID == aid && l.DiaryNo == no {
-			likes = append(likes, l.LikeNo)
+			likes, goneLikes = append(likes, l.LikeNo), append(goneLikes, l)
 		} else {
 			keptLikes = append(keptLikes, l)
 		}
 	}
-	removed := []DiaryPost{prevPosts[i]}
+	gone := prevPosts[i]
 	DiaryPosts, DiaryComments, DiaryLikes = slices.Delete(slices.Clone(prevPosts), i, i+1), keptComments, keptLikes
-	media, err := unusedMediaLocked(aid, removed)
+	err = saveSocialExtraLocked(SocialChange{Posts: []string{no}, Comments: comments, Likes: likes}, func(tx *sql.Tx) error {
+		return keepDeletedDiaryTx(tx, deletedBy(aid, audit), &gone, goneLikes, goneComments)
+	}, audit)
 	if err != nil {
 		DiaryPosts, DiaryComments, DiaryLikes = prevPosts, prevComments, prevLikes
 		return true, err
 	}
-	if err := saveSocialMediaLocked(SocialChange{Posts: []string{no}, Comments: comments, Likes: likes}, media, audit); err != nil {
-		DiaryPosts, DiaryComments, DiaryLikes = prevPosts, prevComments, prevLikes
-		return true, err
-	}
-	RemoveMediaFiles(media)
+	keepDiaryFilesLocked(gone)
 	return true, nil
 }
 
@@ -764,7 +771,7 @@ func ModifyDiaryPost(aid, diaryNo string, edit func(*DiaryPost)) (DiaryPost, boo
 		DiaryPosts[idx] = old
 		return DiaryPost{}, true, err
 	}
-	if err := saveSocialMediaLocked(SocialChange{Posts: []string{diaryNo}}, stale, nil); err != nil {
+	if err := saveSocialExtraLocked(SocialChange{Posts: []string{diaryNo}}, func(tx *sql.Tx) error { return deleteMediaRowsTx(tx, stale) }, nil); err != nil {
 		DiaryPosts[idx] = old
 		return DiaryPost{}, true, err
 	}

@@ -142,7 +142,7 @@ type Querier interface {
 }
 
 // migrations[i] takes the database from schema version i to i+1. Append only: a shipped step is never edited.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15}
 
 // migrate applies the missing steps, each in its own transaction together with its user_version bump.
 func migrate(db *sql.DB) error { return migrateTo(db, len(migrations)) }
@@ -564,6 +564,24 @@ CREATE TABLE player_ips (
 ) STRICT, WITHOUT ROWID;
 
 ALTER TABLE geo_countries ADD COLUMN network TEXT NOT NULL DEFAULT '';
+`
+
+// schemaV15 keeps deleted diary entries and comments (deleteddiary.go; owner decision 2026-12-07): one row each, with its
+// number, the entry it belongs to (its own number for an entry), the author's avatar id, when and by whom it was deleted, and
+// the item as JSON. The game only inserts rows. Only new objects: every v14 row carries over.
+const schemaV15 = `
+CREATE TABLE deleted_diary (
+	id         INTEGER PRIMARY KEY,
+	kind       TEXT NOT NULL CHECK (kind IN ('post', 'comment')),
+	no         TEXT NOT NULL,
+	diary_no   TEXT NOT NULL,
+	aid        TEXT NOT NULL,
+	deleted_at TEXT NOT NULL,
+	deleted_by TEXT NOT NULL,
+	data       TEXT NOT NULL,
+	UNIQUE (kind, no)
+) STRICT;
+CREATE INDEX deleted_diary_entry ON deleted_diary(diary_no, kind);
 `
 
 // Path is the file the database was opened from.

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"cherry/internal/auth"
 	"cherry/internal/store"
 )
 
@@ -18,10 +19,12 @@ const (
 	diaryMaxPage     = 1_000_000
 )
 
-// diaryPage is the list of /diary, or with EntryNo one entry's page: the entry, then its comments.
+// diaryPage is the list of /diary, or with EntryNo one entry's page: the entry, then its comments. Static is a page without the
+// live feed and its script: an entry's, and the list of deleted items.
 
 type diaryPage struct {
 	EntryNo         string
+	Static          bool
 	Filter          store.DiaryModFilter
 	Rows            []diaryRow
 	Total           int
@@ -63,6 +66,20 @@ type diaryRow struct {
 	SharedNo       string     `json:"shared_no"`
 	CommentCount   int        `json:"comment_count"`
 	Comments       []diaryRow `json:"comments"`
+	DeletedAt      string     `json:"-"` // "" = live; the live feed has no deleted row
+	DeletedBy      string     `json:"-"`
+}
+
+// deletedByLabel names who deleted a diary item: its author, another avatar (the owner of the entry), or staff (masked).
+func deletedByLabel(by, author string) string {
+	if id, ok := strings.CutPrefix(by, store.DeletedByStaff); ok {
+		return "staff " + auth.MaskIdentity(id)
+	}
+	aid := strings.TrimPrefix(by, store.DeletedByAvatar)
+	if aid == author {
+		return "the author"
+	}
+	return "avatar " + aid
 }
 
 func diaryFilterOf(q url.Values) (store.DiaryModFilter, bool, string) {
@@ -74,6 +91,7 @@ func diaryFilterOf(q url.Values) (store.DiaryModFilter, bool, string) {
 		TextOnly:   true,
 		Player:     strings.TrimSpace(q.Get("player")),
 		Text:       strings.TrimSpace(q.Get("text")),
+		Deleted:    q.Get("deleted") == "1",
 	}
 	if explicit {
 		f.Posts = q.Get("posts") == "1"
@@ -103,6 +121,9 @@ func diaryFilterValues(f store.DiaryModFilter, explicit bool) url.Values {
 		if f.TextOnly {
 			q.Set("textonly", "1")
 		}
+	}
+	if f.Deleted {
+		q.Set("deleted", "1")
 	}
 	if f.Player != "" {
 		q.Set("player", f.Player)
@@ -177,6 +198,8 @@ func diaryRows(in []store.DiaryModRow) []diaryRow {
 			SharedNo:       r.SharedNo,
 			CommentCount:   r.CommentCount,
 			Comments:       diaryRows(r.Comments),
+			DeletedAt:      rfcDate(r.DeletedAt),
+			DeletedBy:      deletedByLabel(r.DeletedBy, r.AuthorAid),
 		})
 	}
 	return rows
@@ -214,10 +237,10 @@ func (s *Server) handleDiaryEntry(w http.ResponseWriter, r *http.Request, sess s
 		return
 	}
 	if !found {
-		s.fail(w, http.StatusNotFound, "No such diary entry. It may have been removed.")
+		s.fail(w, http.StatusNotFound, "No such diary entry. Entries deleted before they were kept, and those that went with a deleted avatar, have no page.")
 		return
 	}
-	dp := diaryPage{EntryNo: no, Rows: diaryRows(append([]store.DiaryModRow{entry}, comments...)), Total: entry.CommentCount}
+	dp := diaryPage{EntryNo: no, Static: true, Rows: diaryRows(append([]store.DiaryModRow{entry}, comments...)), Total: entry.CommentCount}
 	if len(comments) > 0 {
 		dp.Start, dp.End = offset+1, offset+len(comments)
 	}
@@ -242,6 +265,10 @@ func (s *Server) handleDiary(w http.ResponseWriter, r *http.Request, sess sessio
 	f, explicit, problem := diaryFilterOf(r.URL.Query())
 	if problem != "" {
 		s.fail(w, http.StatusBadRequest, problem)
+		return
+	}
+	if f.Deleted {
+		s.diaryDeleted(w, r, sess, f, explicit, page)
 		return
 	}
 	// Read max IDs before DiaryModSearch so NewestPostID/NewestCommentID never exceed the search snapshot.
@@ -288,6 +315,29 @@ func (s *Server) handleDiary(w http.ResponseWriter, r *http.Request, sess sessio
 	}
 	v := s.base(r, sess, "Diary entries")
 	v.Scripts = []string{"diary.js"}
+	v.Diary = dp
+	s.render(w, http.StatusOK, "diary", v)
+}
+
+// diaryDeleted is /diary?deleted=1: the kept deleted entries and comments, the latest delete first.
+func (s *Server) diaryDeleted(w http.ResponseWriter, r *http.Request, sess session, f store.DiaryModFilter, explicit bool, page int) {
+	offset := (page - 1) * diaryPageSize
+	res, total, err := store.DeletedDiarySearch(f, offset, diaryPageSize)
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	dp := diaryPage{Static: true, Filter: f, Rows: diaryRows(res), Total: total}
+	if len(res) > 0 {
+		dp.Start, dp.End = offset+1, offset+len(res)
+	}
+	if page > 1 {
+		dp.NewerHref = diaryHref(f, explicit, page-1)
+	}
+	if len(res) > 0 && dp.End < total {
+		dp.OlderHref = diaryHref(f, explicit, page+1)
+	}
+	v := s.base(r, sess, "Deleted diary entries")
 	v.Diary = dp
 	s.render(w, http.StatusOK, "diary", v)
 }

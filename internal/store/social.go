@@ -210,8 +210,8 @@ type SocialChange struct {
 	Scalars  bool
 }
 
-// LoadSocialLocked reads the social store of the attached database into memory (OpenStore, ReloadStores). Without a
-// database the store is emptied.
+// loadSocialLocked reads the social store of the attached database into memory (OpenStore, ReloadStores). Without a
+// database the store is emptied. Caller holds AccountsMu, with the accounts loaded.
 func loadSocialLocked(d *DB) error {
 	var s savedSocial
 	if d != nil {
@@ -228,7 +228,7 @@ func loadSocialLocked(d *DB) error {
 	SocialMu.Lock()
 	defer SocialMu.Unlock()
 	installSocialLocked(s)
-	return nil
+	return loadDeletedDiaryFilesLocked(d)
 }
 
 // ResetSocial empties the social store in memory (tests). It does not touch an attached database: a test that resets
@@ -237,6 +237,7 @@ func ResetSocial() {
 	SocialMu.Lock()
 	defer SocialMu.Unlock()
 	installSocialLocked(savedSocial{})
+	deletedDiaryFiles = map[string]bool{}
 }
 
 // ReloadSocial replaces the social store in memory with the attached database's rows: the restart check of a test, the
@@ -246,6 +247,8 @@ func ReloadSocial() error {
 	if d == nil {
 		return errors.New("no database attached")
 	}
+	AccountsMu.Lock()
+	defer AccountsMu.Unlock()
 	return loadSocialLocked(d)
 }
 

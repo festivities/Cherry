@@ -261,8 +261,8 @@
       form.action = kind === 'post' ? '/diary/remove-post' : '/diary/remove-comment';
       form.className = 'row-form';
       form.setAttribute('data-confirm', kind === 'post'
-        ? 'Remove this diary entry? Its comments, likes and unreferenced photos go with it. The audit trail keeps the number and your reason.'
-        : 'Remove this diary comment? The audit trail keeps the number and your reason.');
+        ? 'Remove this diary entry? Its comments, likes and photos leave the game with it and are kept under Deleted. The audit trail keeps the number and your reason.'
+        : 'Remove this diary comment? It is kept under Deleted. The audit trail keeps the number and your reason.');
       form.appendChild(buildHiddenInput('csrf', csrf));
       form.appendChild(buildHiddenInput('player_id', String(row.author_player_id)));
       form.appendChild(buildHiddenInput('no', String(row.no || '')));

@@ -16,6 +16,7 @@ type DiaryModFilter struct {
 	TextOnly   bool   // when Posts is true: include posts with len(Images) == 0
 	Player     string // author avatar id (exact) or author name (case-insensitive substring); for comments also matches owner avatar id (exact) or owner name (case-insensitive substring)
 	Text       string // case-insensitive substring of title or content
+	Deleted    bool   // the kept deleted items instead of the live ones (DeletedDiarySearch; the live searches ignore it)
 }
 
 // DiaryModRow is one diary entry or comment returned by the moderation search.
@@ -39,6 +40,8 @@ type DiaryModRow struct {
 	SharedNo       string        // for posts: DiaryNo of the original when the post shares another entry
 	CommentCount   int           // for posts: its comments
 	Comments       []DiaryModRow // for posts: its newest diaryModPreview comments, newest first
+	DeletedAt      string        // for a kept deleted item: RFC 3339 UTC ("" = live)
+	DeletedBy      string        // and who deleted it: DeletedByAvatar + avatar id, or DeletedByStaff + staff identity
 }
 
 const diaryModPreview = 3 // comments an entry carries in the list; DiaryModEntry has them all
@@ -324,8 +327,8 @@ func (m diaryModMatcher) addComments(rows []DiaryModRow) {
 	}
 }
 
-// DiaryModEntry returns the diary entry with number no and its comments [offset : offset+limit], newest first. The entry's
-// CommentCount counts all of them. found is false when there is no such entry.
+// DiaryModEntry returns the diary entry with number no, live or deleted, and its comments [offset : offset+limit], deleted ones
+// included, newest first. The entry's CommentCount counts all of them. found is false when there is no such entry.
 func DiaryModEntry(no string, offset, limit int) (entry DiaryModRow, comments []DiaryModRow, found bool, err error) {
 	if limit < 1 || limit > 200 || offset < 0 {
 		return DiaryModRow{}, nil, false, fmt.Errorf("%w: invalid diary entry offset or limit", ErrBadInput)
@@ -346,6 +349,17 @@ func DiaryModEntry(no string, offset, limit int) (entry DiaryModRow, comments []
 	}
 	SocialMu.Unlock()
 	AccountsMu.Unlock()
+	deleted, err := m.deletedDiaryItems(`WHERE d.diary_no = ?`, no)
+	if err != nil {
+		return DiaryModRow{}, nil, false, err
+	}
+	for _, it := range deleted {
+		if it.row.Kind == "comment" {
+			items = append(items, it)
+		} else if post == nil {
+			post = append(post, it)
+		}
+	}
 	if post == nil {
 		return DiaryModRow{}, nil, false, nil
 	}

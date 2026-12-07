@@ -239,7 +239,8 @@ func TestChatReportDetailShowsTheLines(t *testing.T) {
 }
 
 // TestReportShowsTheReportedPhotos: a diary report shows the post's picture and links to the entry; a shared post shows the
-// original's. A report from before the snapshot kept pictures shows the present ones. After the post is gone the page says so.
+// original's. A report from before the snapshot kept pictures shows the present ones. A deleted post keeps its link; one that is
+// gone without a record is named as such.
 func TestReportShowsTheReportedPhotos(t *testing.T) {
 	store.ResetSocial()
 	t.Cleanup(store.ResetSocial)
@@ -258,7 +259,11 @@ func TestReportShowsTheReportedPhotos(t *testing.T) {
 		{DiaryNo: "72", AvatarID: "4202", RegDate: "1700000000000", ScrapAvatarID: "4202", ScrapDiaryNo: "71"},
 	}
 	store.DiaryComments = []store.DiaryComment{{CommentNo: "5", DiaryNo: "71", OwnerAvatarID: "4202", CommentAvatarID: "4202", Content: "rude", Date: "1700000001000"}}
+	err := store.SaveSocialLocked(store.SocialChange{Posts: []string{"71", "72"}, Comments: []string{"5"}, Scalars: true})
 	store.SocialMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
 	in := store.ReportIn{Source: store.ReportDiary, Reporter: "4201", Target: "4202", Reason: "R5", RefID: "71"}
 	post := seedReport(t, in)
 	in.RefID = "72"
@@ -289,11 +294,19 @@ func TestReportShowsTheReportedPhotos(t *testing.T) {
 	check(shared.ID, img, `<a href="/diary/71">Entry #71</a>`, `<a href="/diary/72">Open entry #72`)
 	check(comment.ID, "rude", link)
 
+	if err := store.EraseDiaryPost("4202", "71"); err != nil {
+		t.Fatal(err)
+	}
+	check(post.ID, img, link, "(deleted since)")
+	check(comment.ID, link, "(deleted since)")
+	old, err = fxReportDetail(t, fx, post, func(it *store.ReportItem) { it.Photos = nil })
+	if err != nil || len(old.Item.Photos) != 1 || !old.Item.EntryKept {
+		t.Errorf("a report without kept pictures on a deleted post = %+v (err %v)", old.Item, err)
+	}
 	store.SocialMu.Lock()
 	store.DiaryPosts = nil
 	store.SocialMu.Unlock()
-	check(post.ID, img, "Entry #71 has been removed since.")
-	check(comment.ID, "Entry #71 has been removed since.")
+	check(shared.ID, "Entry #72 is gone and was not kept.")
 }
 
 // fxReportDetail is the page data of a report whose snapshot item change has altered.
