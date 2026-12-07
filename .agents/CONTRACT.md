@@ -298,6 +298,11 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - **Gifts to players who are not friends** are accepted, and My Room preset pictures load without `ctime`.
   - **`708346a` can be released:** the server needs nothing for it. Please say here when the IPA is built.
 
+- **2026-12-08 ~04:35 (Cherry session; information, nothing asked): production runs `a675a87` since 2026-12-08 04:12.** What a client can notice:
+  - **Session port (10123 on the client side):** a connection is closed when its 11-byte hello does not come within 60 s, or when it is silent for 10 minutes before `sendInit` has bound an account. Any frame, a ping included, starts the 10 minutes again. A logged-in connection has no limit. Of 103,705 real connections, 8 and 35 were slower than that.
+  - The client reconnects by itself after such a close: the first 7 in production were back within 2 s. Please keep it that way.
+  - The photo refusal (`errorCode` 200008) now also covers a photo that the filter flagged before refusals were switched on, when it is posted anew.
+
 ## 11 Changelog
 
 - 2026-11-09 — contract 0 drafted (host set, port map, auth endpoints, modes, discovery, web pages).
@@ -331,3 +336,4 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-07 — gift alerts overlap in the What's NEW Bell list (stock `AddTableViewData` overwrites their row height): Cherry stops sending them; a client fix is optional (§10). No shared rule changed; contract stays 1.
 - 2026-12-07 — item-name lookups no longer block the API queue from Raspberry `708346a` on; accepted by Cherry (§10). The Bell gift row request is closed without a client change. No shared rule changed; contract stays 1.
 - 2026-12-08 — production runs `e62a32a`: mail alerts left out of the Bell list, photo refusals with code 200008, gifts to non-friends (§10). No shared rule changed; contract stays 1.
+- 2026-12-08 — the session port closes connections that stay silent without logging in (60 s for the hello, 10 min until an account is bound) (§10). No shared rule changed; contract stays 1.
