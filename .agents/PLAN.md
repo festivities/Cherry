@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-08 ~02:40 (Claude Code, main agent; handoff accepted, everything since `0e0d8ab` reviewed, filter fixes on `main`, not deployed)
+Last revision: 2026-12-08 ~03:50 (Claude Code, main agent; handoff accepted, everything since `0e0d8ab` reviewed, filter and session port fixes on `main`, not deployed)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -68,6 +68,9 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Owner's decisions, 2026-12-08:**
   - **The filter does not act in retrospect.** Photos flagged in Watch mode stay where they are after the switch to "Block", and the entry or profile that shows them can still be edited. Recommended before the switch: staff go through Photos → Image filter "flagged" and remove the real ones. No bulk removal. **Switch only when Settings → Image filter shows 0 waiting:** with "older photos" ticked, the ones still waiting are checked under Block, and a flagged one is taken out of the game.
   - **Pictures in the Recycle Bin count towards the player's storage limit**, as `e62a32a` does. `54f5b65` changed that briefly and is undone on `main`; it was never deployed. If a player reports that uploads fail, look at their storage first.
+- **Connection flood, 2026-12-08 02:35–03:00 (owner's question about 624 refused connections; host read-only, nothing changed there).** One address opened about 86,000 junk connections in bursts, one port after another (HTTPS, gateway, HTTPS, session), at most ~1,500 a second. The 624 are the ones over `limits.conns-per-address` (2,048), all at 02:35; no other refusal in the logs since 2026-12-04. No 5xx, CPU ~76–79 % idle, other players' disconnects as usual; no SSH attempt and only ordinary game and sign-in requests from it. An account plays from the same address; the owner decided to do nothing about it.
+  - **Gap found and fixed on `main`, NOT deployed:** the session port never dropped a silent connection, so about 20 addresses could have held all 40,000 slots. Now 60 s for the hello and 10 min of silence until an account is bound; no limit afterwards (`lpn` `sessionHelloTTL`, `sessionPreAuthTTL`). **Do not shorten the second one to seconds:** 18 % of real logins come more than 5 s after the connect.
+  - **If it happens again:** count per address and second from `refused remote=`, `TLS handshake error`, `OBS :10000 connect` and `SESSION connect` lines (mask addresses). A ban does not stop it, because it needs no login; a firewall rule for the address does, on the owner's go.
 
 ## Status (revised 2026-11-30)
 
