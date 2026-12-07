@@ -394,7 +394,8 @@ func TestMailboxExpiry(t *testing.T) {
 	}
 }
 
-// TestBadgeInfosPostboxCount: POSTBOX is the unexpired mail still in the box, and nothing else in the reply changes.
+// TestBadgeInfosPostboxCount: POSTBOX is the unexpired mail still in the box, and nothing else in the reply changes (mail is not
+// in the What's NEW lists, so NEWS and ALERT stay 0: web hiddenAlert).
 func TestBadgeInfosPostboxCount(t *testing.T) {
 	ecoSetup(t, 0, 0, 0)
 	clock := setClock(t, day0)
@@ -408,11 +409,11 @@ func TestBadgeInfosPostboxCount(t *testing.T) {
 	}
 	adminMail(t, "127.0.0.1:9", `{"aid":"9401","type":"gems","amount":100,"expiresDays":2}`)
 	adminMail(t, "127.0.0.1:9", `{"aid":"9401","type":"gems","amount":200,"expiresDays":10}`)
-	if got := decorReq(t, "etok", "GET", "/v4/badge/infos/", "").Body.String(); got != want(2, 2, 2) {
+	if got := decorReq(t, "etok", "GET", "/v4/badge/infos/", "").Body.String(); got != want(2, 0, 0) {
 		t.Fatalf("two live mails: %s", got)
 	}
 	*clock = day0.Add(3 * 24 * time.Hour) // the 2-day mail has expired
-	if got := decorReq(t, "etok", "GET", "/v4/badge/infos/", "").Body.String(); got != want(1, 2, 2) {
+	if got := decorReq(t, "etok", "GET", "/v4/badge/infos/", "").Body.String(); got != want(1, 0, 0) {
 		t.Fatalf("one expired: %s", got)
 	}
 	if got := serve(t, "GET", "/v4/badge/infos/").Body.String(); got != want(0, 0, 0) {

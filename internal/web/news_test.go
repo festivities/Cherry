@@ -230,8 +230,8 @@ func TestNewsAllAlertTypesDiaryFriendsBadgesAndPersistence(t *testing.T) {
 		t.Fatalf("gb reply = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// 5. Gift send Bob -> Alice -> POSTBOX_RECEIVE on Alice (with live postExprDate and item imageUrl),
-	//    then Alice claims gift -> POSTBOX_OPEN on Bob & postExprDate becomes "0" on Alice.
+	// 5. Gift send Bob -> Alice: no POSTBOX_RECEIVE row in Alice's Bell list and nothing on her badges (hiddenAlert),
+	//    then Alice claims the gift -> POSTBOX_OPEN on Bob.
 	*clock = clock.Add(time.Second)
 	giftListRec := socialTestRequestAs(t, "tok2", http.MethodGet, "/v4/shop/gift/list/DRESS/ALL", "")
 	if giftListRec.Code != http.StatusOK {
@@ -264,6 +264,7 @@ func TestNewsAllAlertTypesDiaryFriendsBadgesAndPersistence(t *testing.T) {
 		t.Fatalf("CUTO00001 missing from gift list: %s", giftListRec.Body.String())
 	}
 	giftBody := fmt.Sprintf(`{"language":"en","deviceType":"Android","receiveUser":{"aid":"9101"},"coinUnit":"GEM","giftMessage":"Enjoy!","itemType":"DRESS","items":[{"itemCode":"CUTO00001","price":%d}]}`, price)
+	newsBefore, alertsBefore := newsBadgeCounts("9101", *clock)
 	giftReq := httptest.NewRequest(http.MethodPost, "/v4/gift/send", strings.NewReader(giftBody))
 	giftReq.Header.Set("Cookie", `AV_AUTH="tok2"`)
 	giftReq.Host = "fapi.example.test"
@@ -271,23 +272,16 @@ func TestNewsAllAlertTypesDiaryFriendsBadgesAndPersistence(t *testing.T) {
 	if giftRec.Code != http.StatusOK || !strings.Contains(giftRec.Body.String(), `"balanceUnit":"GEM"`) {
 		t.Fatalf("gift send = %d %s", giftRec.Code, giftRec.Body.String())
 	}
-	// Find postSeq on Alice before claim.
-	preClaimList := fetchNewsList(t, "tok1", "Android")
-	var postSeq, preExpr string
-	for _, a := range preClaimList.Result.AlertList {
-		if a.Type == "POSTBOX_RECEIVE" {
-			postSeq = a.RefID
-			d := parseEnvelopeData(t, a)
-			preExpr, _ = d["postExprDate"].(string)
-			imgURL, _ := d["imageUrl"].(string)
-			if d["postType"] != "item" || d["postMsg"] != "Enjoy!" || !strings.HasPrefix(imgURL, "https://") || !strings.Contains(imgURL, "/arts_item_dress_225000001/dp.png") {
-				t.Fatalf("POSTBOX_RECEIVE data = %+v", d)
-			}
-		}
+	if news, alerts := newsBadgeCounts("9101", *clock); news != newsBefore || alerts != alertsBefore {
+		t.Fatalf("badges after a gift = %d, %d, want %d, %d unchanged", news, alerts, newsBefore, alertsBefore)
 	}
-	if postSeq == "" || preExpr == "" || preExpr == "0" {
-		t.Fatalf("missing POSTBOX_RECEIVE or live postExprDate: seq=%q expr=%q", postSeq, preExpr)
+	store.AccountsMu.Lock()
+	aliceMail := slices.Clone(store.AccountByAidLocked("9101").Mail)
+	store.AccountsMu.Unlock()
+	if len(aliceMail) != 1 {
+		t.Fatalf("Alice's mailbox = %+v, want the gift", aliceMail)
 	}
+	postSeq := strconv.FormatInt(aliceMail[0].Seq, 10)
 	*clock = clock.Add(time.Second)
 	if rec := socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/postbox/receive/"+postSeq, ""); rec.Code != http.StatusOK {
 		t.Fatalf("postbox receive = %d %s", rec.Code, rec.Body.String())
@@ -361,9 +355,7 @@ func TestNewsAllAlertTypesDiaryFriendsBadgesAndPersistence(t *testing.T) {
 				t.Fatalf("HEART_RECEIVE actor profile = %+v", dataMap)
 			}
 		case "POSTBOX_RECEIVE":
-			if dataMap["postExprDate"] != "0" {
-				t.Fatalf("claimed POSTBOX_RECEIVE postExprDate = %v, want \"0\"", dataMap["postExprDate"])
-			}
+			t.Fatal("a mail alert is in the Bell list")
 		case "CIRCLE_APPLY_JOIN":
 			if dataMap["circleId"] != cidStr || dataMap["circleName"] != "NewsClub" ||
 				dataMap["circleLogoImgPath"] == "" || dataMap["circleLogoBgImgPath"] == "" {
@@ -373,7 +365,7 @@ func TestNewsAllAlertTypesDiaryFriendsBadgesAndPersistence(t *testing.T) {
 	}
 	for _, want := range []string{
 		"HEART_RECEIVE", "DIARY_COMMENT_SAVE", "DIARY_STICKER_SAVE",
-		"GUESTBOOK_WRITE_SAVE", "POSTBOX_RECEIVE", "CIRCLE_APPLY_JOIN",
+		"GUESTBOOK_WRITE_SAVE", "CIRCLE_APPLY_JOIN",
 		"ROOM_INVITE_RECEIVE", "SQUARE_INVITE_RECEIVE",
 	} {
 		if !seenAlerts[want] {
@@ -611,19 +603,18 @@ func TestNewsFriendAcceptAndCheckExistAndHaveHeart(t *testing.T) {
 		t.Fatalf("haveHeart = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Verify gem / cash / faceTickets POSTBOX_RECEIVE alerts map to "gem", "cash", "gift".
+	// Gem / cash / faceTickets mail is stored as POSTBOX_RECEIVE alerts "gem", "cash", "gift" (the Bell list hides them).
 	adminMail(t, "127.0.0.1:9", `{"aid":"9301","type":"gems","amount":50,"message":"g"}`)
 	adminMail(t, "127.0.0.1:9", `{"aid":"9301","type":"cash","amount":10,"message":"c"}`)
 	adminMail(t, "127.0.0.1:9", `{"aid":"9301","type":"faceTickets","amount":2,"message":"t"}`)
-	mailList := fetchNewsList(t, "t1", "Android")
 	gotPostTypes := map[string]bool{}
-	for _, a := range mailList.Result.AlertList {
+	store.AccountsMu.Lock()
+	for _, a := range store.AccountByAidLocked("9301").News.Alerts {
 		if a.Type == "POSTBOX_RECEIVE" {
-			d := parseEnvelopeData(t, a)
-			pt, _ := d["postType"].(string)
-			gotPostTypes[pt] = true
+			gotPostTypes[a.PostType] = true
 		}
 	}
+	store.AccountsMu.Unlock()
 	for _, want := range []string{"gem", "cash", "gift"} {
 		if !gotPostTypes[want] {
 			t.Errorf("POSTBOX_RECEIVE missing postType %q: got %v", want, gotPostTypes)

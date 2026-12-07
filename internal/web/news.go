@@ -318,6 +318,14 @@ func buildDiaryNewsEnvelope(post store.DiaryPost, actor newsActorInfo, orig scra
 	}
 }
 
+// hiddenAlert reports the alerts the Bell list leaves out and the badges do not count: an answered friend request, and mail
+// (POSTBOX_RECEIVE). The 10.1 client squeezes the tall mail card into an ordinary row, over the rows around it
+// (NaNewsLayerDX::AddTableViewData 0x228dc70, owner report 2026-12-07); the Mailbox has its own badge.
+// ponytail: the alerts are still stored; show them again once all clients have a row-height fix (CONTRACT section 10).
+func hiddenAlert(alert store.NewsAlert, pendingFrom map[string]bool) bool {
+	return alert.Type == "POSTBOX_RECEIVE" || alert.Type == "FRIEND_RECEIVE" && !pendingFrom[alert.Actor]
+}
+
 func handleNewsList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		httpx.ServeNotFound(w)
@@ -368,7 +376,7 @@ func handleNewsList(w http.ResponseWriter, r *http.Request) {
 	// (CNaNewsAvatarCell::CButtonHandler), so each sender gets one button, on its newest alert (rawAlerts is newest
 	// first); repeats would only be refused by the per-target cooldown (economy.HeartSend) while looking sent.
 	for _, alert := range rawAlerts {
-		if alert.Type == "FRIEND_RECEIVE" && !pendingFrom[alert.Actor] {
+		if hiddenAlert(alert, pendingFrom) {
 			continue
 		}
 		actor := actors.resolve(alert.Actor, alert.ActorName)
@@ -549,7 +557,7 @@ func newsBadgeCounts(aid string, now time.Time) (newsUnread, alertUnread int) {
 
 	newsUnread += unreadPosts
 	for _, alert := range rawAlerts {
-		if alert.Type == "FRIEND_RECEIVE" && !pendingFrom[alert.Actor] {
+		if hiddenAlert(alert, pendingFrom) {
 			continue
 		}
 		if alert.At > alertReadAt {
