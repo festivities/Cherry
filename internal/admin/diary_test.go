@@ -362,8 +362,8 @@ func TestBackTo(t *testing.T) {
 }
 
 // TestDiaryEntryPageAndComments: an entry in the list shows its newest three comments and links to its page, a comment links
-// to its entry, the page has every comment in pages, and a comment removed there returns there. Removed items are listed under
-// Deleted and keep the entry's page, without a removal form.
+// to its entry, the page has every comment in pages, and a comment removed there returns there. Edits show on the
+// entry. Removed items and earlier versions are in the Recycle Bin and keep the entry's page, without a removal form.
 func TestDiaryEntryPageAndComments(t *testing.T) {
 	store.ResetSocial()
 	t.Cleanup(store.ResetSocial)
@@ -450,12 +450,22 @@ func TestDiaryEntryPageAndComments(t *testing.T) {
 
 	byStaff := " UTC by staff dev-owner</span>"
 	has("/diary/61", []string{"the original", byStaff, "Comments 1–100 of 102"}, []string{`action="/diary/remove-`})
-	has("/diary?deleted=1&filter=1&posts=1&photos=1&textonly=1&player=9741",
-		[]string{"<h1>Deleted diary entries</h1>", "the original", byStaff, `<a href="/diary/61">All comments (102)</a>`, "Showing 1–1 of 1"},
+	has("/bin?filter=1&posts=1&photos=1&textonly=1&player=9741",
+		[]string{"<h1>Recycle Bin</h1>", `href="/bin" aria-current="page"`, `href="/bin/photos?player=9741"`, "the original", byStaff, `<a href="/diary/61">All comments (102)</a>`, "Showing 1–1 of 1"},
 		[]string{"remark", "data-diary-feed", "diary.js", `action="/diary/remove-`})
-	has("/diary?deleted=1&page=2", []string{"Showing 51–100 of 103", `href="/diary?deleted=1"`, `href="/diary?deleted=1&amp;page=3"`}, nil)
+	has("/bin?page=2", []string{"Showing 51–100 of 103", `href="/bin"`, `href="/bin?page=3"`}, nil)
+	expect(t, c.get("/bin?page=0"), http.StatusBadRequest)
 	has("/diary", []string{"look at this"}, []string{"the original"})
-	has(fmt.Sprintf("/players/%d", author), []string{`href="/diary?deleted=1&amp;filter=1&amp;photos=1&amp;player=9741&amp;posts=1&amp;textonly=1">Deleted diary entries</a>`}, nil)
+	has(fmt.Sprintf("/players/%d", author), []string{`<a href="/bin?player=9741">Recycle Bin of this player</a>`}, nil)
+
+	for _, text := range []string{"second words", "third words"} {
+		if _, found, err := store.ModifyDiaryPost("9742", "62", func(p *store.DiaryPost) { p.Content = text }); err != nil || !found {
+			t.Fatalf("edit: found %t, err %v", found, err)
+		}
+	}
+	has("/diary", []string{"third words", `<a href="/diary/62" class="pill warn">Edited 2×</a>`}, []string{"second words", "look at this"})
+	has("/diary/62", []string{"third words", "Edited 2 times", "second words", "look at this", "Earlier version", "Replaced ", " UTC by the author", `action="/diary/remove-post"`}, nil)
+	has("/bin?filter=1&versions=1&textonly=1", []string{"second words", "look at this", "Showing 1–2 of 2"}, []string{"third words", "the original"})
 	for by, want := range map[string]string{"avatar:1": "the author", "avatar:2": "avatar 2", "staff:discord:123456": "staff discord:…3456"} {
 		if got := deletedByLabel(by, "1"); got != want {
 			t.Errorf("deleted by %s = %q, want %q", by, got, want)

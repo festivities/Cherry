@@ -207,8 +207,8 @@ func TestSearchFindsDeletedAvatars(t *testing.T) {
 	}
 }
 
-// TestDeletedAvatarPictureRemovalFromPhotos: a picture of a deleted avatar is removed from the Photos page like any other: the row
-// and the file go, and the audit row names the avatar.
+// TestDeletedAvatarPictureRemovalFromPhotos: a picture of a deleted avatar is removed from the Photos page like any other: it goes
+// to the Recycle Bin, and the audit row names the avatar. There only the owner can delete it for good.
 func TestDeletedAvatarPictureRemovalFromPhotos(t *testing.T) {
 	fx := newFixture(t, devConfig())
 	c := fx.client()
@@ -221,12 +221,20 @@ func TestDeletedAvatarPictureRemovalFromPhotos(t *testing.T) {
 	}
 	expect(t, c.post("/photos/"+strconv.FormatInt(pid, 10)+"/remove", url.Values{"csrf": {c.csrf()}, "reason": {strings.Repeat("r", 201)}}), http.StatusBadRequest)
 	expect(t, c.post("/photos/"+strconv.FormatInt(pid, 10)+"/remove", url.Values{"csrf": {c.csrf()}, "reason": {"old snap"}}), http.StatusSeeOther)
-	if _, found, _ := store.MediaRowByFile(file); found {
-		t.Fatal("the removed picture's row remains")
+	purge := "/bin/photos/" + strconv.FormatInt(pid, 10) + "/delete"
+	if strings.Contains(c.get("/photos?player=8431").body, "photo-card") {
+		t.Fatal("the Photos page still lists the removed picture")
+	}
+	bin := c.get("/bin/photos?player=8431")
+	checkPage(t, "/bin/photos", bin)
+	for _, want := range []string{"<h1>Recycle Bin: photos</h1>", `href="/bin" aria-current="page"`, `href="/bin?player=8431"`, " UTC by staff dev-owner", `action="` + purge + `"`} {
+		if !strings.Contains(bin.body, want) {
+			t.Errorf("the Recycle Bin's photos lack %q", want)
+		}
 	}
 	dir, _ := store.MediaDir(store.MediaDiary)
-	if _, err := os.Stat(filepath.Join(dir, file)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the removed picture's file remains: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+		t.Fatalf("the removed picture's file is gone: %v", err)
 	}
 	found := false
 	for _, r := range auditRows(t) {
@@ -238,4 +246,21 @@ func TestDeletedAvatarPictureRemovalFromPhotos(t *testing.T) {
 		t.Fatal("no remove-media audit row for the deleted avatar")
 	}
 	expect(t, c.post("/photos/"+strconv.FormatInt(pid, 10)+"/remove", url.Values{"csrf": {c.csrf()}, "reason": {"again"}}), http.StatusNotFound)
+
+	expect(t, c.post("/settings/staff/add", url.Values{"csrf": {c.csrf()}, "identity": {"dev-mod"}, "role": {"moderator"}, "note": {"Mod"}}), http.StatusSeeOther)
+	mod := fx.client()
+	mod.signInDev("mod")
+	if page := mod.get("/bin/photos"); !strings.Contains(page.body, "photo-card") || strings.Contains(page.body, "Delete for good") {
+		t.Error("a moderator sees no picture in the bin, or the owner's delete")
+	}
+	expect(t, mod.post(purge, url.Values{"csrf": {mod.csrf()}}), http.StatusForbidden)
+	gone := c.post(purge, url.Values{"csrf": {c.csrf()}, "reason": {"illegal"}})
+	expect(t, gone, http.StatusSeeOther)
+	if loc := gone.Header.Get("Location"); loc != "/bin/photos?notice=picture-purged" {
+		t.Errorf("after the delete the owner goes to %q", loc)
+	}
+	if _, err := os.Stat(filepath.Join(dir, file)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the picture deleted for good keeps its file: %v", err)
+	}
+	expect(t, c.post(purge, url.Values{"csrf": {c.csrf()}}), http.StatusNotFound)
 }

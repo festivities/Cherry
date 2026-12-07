@@ -115,7 +115,7 @@ type ReportItem struct {
 // ReportedEntry is the diary entry a report is about, as it is now, and its pictures.
 type ReportedEntry struct {
 	Live     bool    // the entry is still in the game
-	Kept     bool    // it was deleted and is kept (deleteddiary.go)
+	Kept     bool    // it was deleted and is in the Recycle Bin
 	Shared   string  // the number of the entry it shares ("" = none)
 	PhotoIDs []int64 // its pictures that are still stored (media_files.id)
 	Missing  int     // its pictures that are not
@@ -127,7 +127,7 @@ func ReportedEntryOf(it ReportItem) (ReportedEntry, error) {
 	now := reportItemOf(ReportIn{Source: ReportDiary, RefID: it.No})
 	var kept bool
 	if !now.Found {
-		post, found, err := deletedPost(it.No)
+		post, found, err := binnedPost(it.No)
 		if err != nil {
 			return ReportedEntry{}, err
 		}

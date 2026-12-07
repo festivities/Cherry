@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -530,11 +529,11 @@ func TestPictureRemovalFromThePage(t *testing.T) {
 	}
 
 	expect(t, c.post(mediaRemove, url.Values{"csrf": {c.csrf()}, "reason": {"stolen photo"}}), http.StatusSeeOther)
-	if _, found, _ := store.MediaRowByFile(file); found {
-		t.Fatal("the removed picture's row remains")
+	if got, _, _ := store.MediaRowByFile(file); got.BinnedBy != "staff:dev-owner" {
+		t.Fatalf("the removed picture is not in the Recycle Bin: %+v", got)
 	}
-	if _, err := os.Stat(filepath.Join(dir, file)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the removed picture's file remains: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+		t.Fatalf("the removed picture's file is gone: %v", err)
 	}
 	store.SocialMu.Lock()
 	post := store.DiaryPosts[0]

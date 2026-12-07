@@ -117,7 +117,7 @@ func TestSaveRoomPresetsPrunesSupersededAndRemoved(t *testing.T) {
 	}
 }
 
-func TestSaveProfilePhotosAndModifyDiaryPostPruneUnused(t *testing.T) {
+func TestSaveProfilePhotosAndModifyDiaryPostBinUnused(t *testing.T) {
 	_, acc := openMediaPruneStore(t)
 
 	phOld := storeMediaFile(t, MediaDiary, "7101", "7101", "1760000020", "7101_1760000020")
@@ -135,9 +135,7 @@ func TestSaveProfilePhotosAndModifyDiaryPostPruneUnused(t *testing.T) {
 		t.Fatal(err)
 	}
 	AccountsMu.Unlock()
-	if _, found, _ := MediaRowByFile(phOld.File); found || onDisk(t, phOld) {
-		t.Fatalf("removed profile photo still present")
-	}
+	inBin(t, phOld)
 	if _, found, _ := MediaRowByFile(phKeep.File); !found || !onDisk(t, phKeep) {
 		t.Fatalf("kept profile photo missing")
 	}
@@ -165,9 +163,7 @@ func TestSaveProfilePhotosAndModifyDiaryPostPruneUnused(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("ModifyDiaryPost: found=%v err=%v", found, err)
 	}
-	if _, ok, _ := MediaRowByFile(dOld.File); ok || onDisk(t, dOld) {
-		t.Fatalf("removed diary post image still present")
-	}
+	inBin(t, dOld)
 	if _, ok, _ := MediaRowByFile(dKeep.File); !ok || !onDisk(t, dKeep) {
 		t.Fatalf("kept diary post image missing")
 	}

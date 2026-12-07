@@ -1,6 +1,6 @@
 {{define "page"}}<h1>Player #{{.Player.ID}}{{with .Player.Name}} <span class="muted">{{.}}</span>{{end}}</h1>
 <nav class="jump" aria-label="Sections">{{range .Page.Sections}}<a href="{{.Href}}">{{.Label}}</a>{{end}}</nav>
-<p class="actions-row"><a href="/mail?player={{.Player.ID}}">Send mail to this player</a> · <a href="/audit?target=player:{{.Player.ID}}">Audit rows for this player</a>{{if ne .Player.Aid "0"}} · <a href="/chat?player={{.Player.Aid}}">Chat by this player</a> · <a href="/photos?player={{.Player.Aid}}">Photos by this player</a> · <a href="/diary?filter=1&amp;photos=1&amp;player={{.Player.Aid}}&amp;posts=1&amp;textonly=1">Diary entries by this player</a> · <a href="/diary?deleted=1&amp;filter=1&amp;photos=1&amp;player={{.Player.Aid}}&amp;posts=1&amp;textonly=1">Deleted diary entries</a>{{end}}</p>
+<p class="actions-row"><a href="/mail?player={{.Player.ID}}">Send mail to this player</a> · <a href="/audit?target=player:{{.Player.ID}}">Audit rows for this player</a>{{if ne .Player.Aid "0"}} · <a href="/chat?player={{.Player.Aid}}">Chat by this player</a> · <a href="/photos?player={{.Player.Aid}}">Photos by this player</a> · <a href="/diary?filter=1&amp;photos=1&amp;player={{.Player.Aid}}&amp;posts=1&amp;textonly=1">Diary entries by this player</a> · <a href="/bin?player={{.Player.Aid}}">Recycle Bin of this player</a>{{end}}</p>
 {{if .Page.CanMove}}<p class="actions-row"><a href="/players/{{.Player.ID}}/avatar/move">Move this avatar to another Discord account</a></p>{{end}}
 
 <section id="overview" class="page-section">
@@ -13,7 +13,7 @@
 <dt>Avatar code</dt><dd>{{with .Player.AvatarCode}}<span class="mono">{{.}}</span>{{else}}—{{end}}</dd>
 <dt>Identity</dt><dd>{{if .Player.Identity}}{{.Player.Identity}}{{else}}none (lab account){{end}}</dd>
 <dt>Last connected IP</dt><dd>{{with .Player.LastIP}}<span class="mono">{{.}}</span>{{else}}—{{end}}</dd>
-<dt>Last signed-in country</dt><dd>{{if .Page.CountryCode}}{{.Page.CountryName}}{{if ne .Page.CountryName .Page.CountryCode}} <span class="muted small mono">{{.Page.CountryCode}}</span>{{end}}{{if .Page.CountryByIP}} <span class="muted small" title="The client sent no country; looked up from the player's network">by IP</span>{{end}}{{else if .Page.CountryName}}{{.Page.CountryName}}{{else}}—{{end}}</dd>
+<dt>Last signed-in country</dt><dd>{{if .Page.CountryCode}}{{.Page.CountryName}}{{if ne .Page.CountryName .Page.CountryCode}} <span class="muted small mono">{{.Page.CountryCode}}</span>{{end}}{{else if .Page.CountryName}}{{.Page.CountryName}}{{else}}—{{end}}</dd>
 <dt>Created (UTC)</dt><dd>{{with .Page.Created}}{{.}}{{else}}—{{end}}</dd>
 <dt>Last seen (UTC)</dt><dd>{{with .Page.Seen}}{{.}}{{else}}—{{end}}</dd>
 <dt>Ban</dt><dd>{{with .Player.Ban}}banned on {{.At}} by {{.By}}: {{.Reason}}{{else}}not banned{{end}}</dd>
@@ -182,7 +182,7 @@
 <thead><tr><th>Post</th><th>Date (UTC)</th><th>Text (first 80 characters)</th><th>Photo</th><th>Remove</th></tr></thead>
 <tbody>
 {{range .Posts}}<tr><td><a href="/diary/{{.No}}">{{.No}}</a></td><td>{{.Date}}</td><td>{{.Text}}</td><td>{{if .Photo}}yes{{else}}no{{end}}</td><td>
-<form method="post" action="/players/{{$.Player.ID}}/posts/{{.No}}/remove" class="row-form" data-confirm="Remove this diary post? Its comments and likes go with it. Staff can still read it under Deleted diary entries. The audit trail keeps the number and your reason."><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<form method="post" action="/players/{{$.Player.ID}}/posts/{{.No}}/remove" class="row-form" data-confirm="Remove this diary post? Its comments and likes go with it. Staff can still read it in the Recycle Bin. The audit trail keeps the number and your reason."><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="text" name="reason" maxlength="200" placeholder="Reason (optional)" aria-label="Reason"> <button type="submit" class="danger">Remove</button></form></td></tr>
 {{else}}<tr class="empty"><td colspan="5">No diary posts.</td></tr>{{end}}
 </tbody>
@@ -215,12 +215,12 @@
 <thead><tr><th>Picture</th><th>Kind</th><th class="num">Size (KiB)</th><th>Uploaded (UTC)</th><th>Remove</th></tr></thead>
 <tbody>
 {{range .Media}}<tr><td>{{.ID}}</td><td>{{.Kind}}</td><td class="num">{{.KiB}}</td><td>{{.Date}}</td><td>
-<form method="post" action="/players/{{$.Player.ID}}/media/{{.ID}}/remove" class="row-form" data-confirm="Remove this picture? The file is deleted, and every post, profile or room thumbnail that shows it loses it."><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<form method="post" action="/players/{{$.Player.ID}}/media/{{.ID}}/remove" class="row-form" data-confirm="Remove this picture? Every post, profile or room thumbnail that shows it loses it. Staff can still see it in the Recycle Bin."><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="text" name="reason" maxlength="200" placeholder="Reason (optional)" aria-label="Reason"> <button type="submit" class="danger">Remove</button></form></td></tr>
 {{else}}<tr class="empty"><td colspan="5">No pictures.</td></tr>{{end}}
 </tbody>
 </table></div>
-<p class="muted small">Removing a picture deletes the file and clears every post, profile or room thumbnail that names it (a post keeps its text). The audit row names the picture's number and the reason, never the picture.</p>
+<p class="muted small">Removing a picture clears it from every post, profile or room thumbnail that names it (a post keeps its text) and moves it to the Recycle Bin. The audit row names the picture's number and the reason, never the picture.</p>
 
 <h3>Audit rows for this player (newest 20)</h3>
 <div class="scroll"><table>

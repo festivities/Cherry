@@ -2,13 +2,15 @@ package store
 
 import (
 	"database/sql"
+	"net/netip"
 	"sync"
 	"time"
 )
 
-// Countries looked up from the network of an avatar whose client sent none (schema v12 geo_countries; the lookup is
-// cmd/cherry geocountry.go). Only the staff pages read them (Geography, Online now, the player page): Account.Country, which
-// the game itself shows, is never changed. The table is read into memory at start; geoMu comes after AccountsMu.
+// The country of every avatar on the staff pages (Geography, Online now, the player page), looked up from the network of its last
+// connection (schema v12 geo_countries; the lookup is cmd/cherry geocountry.go). Since 2026-12-07 (owner) this is the only
+// source there: Account.Country, which the client sends from the phone's settings, stays with the game, and the game never sees a
+// looked-up country. The table is read into memory at start; geoMu comes after AccountsMu.
 var (
 	geoMu        sync.Mutex
 	geoCountries = map[string]string{} // avatar id -> ISO 3166-1 alpha-2 code
@@ -47,54 +49,40 @@ func loadGeoCountries(d *DB) error {
 	return nil
 }
 
-// CountryUnknownAids returns those of aids whose account has no country code and no looked-up country yet.
-func CountryUnknownAids(aids []string) []string {
+// LastNetworks is the network (a /24, or a /48 for IPv6, never the full address) of the last connection of every account with an
+// avatar, by avatar id. An account that has not connected since addresses are kept (2026-11-30) is missing.
+func LastNetworks() map[string]string {
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
-	geoMu.Lock()
-	defer geoMu.Unlock()
-	var out []string
-	for _, aid := range aids {
-		acc := AccountByAidLocked(aid)
-		if acc == nil {
+	out := map[string]string{}
+	for _, acc := range accountList {
+		addr, err := netip.ParseAddr(lastIPOf(accountRows[acc].id))
+		if err != nil || acc.Aid == "" || acc.Aid == "0" {
 			continue
 		}
-		if code, _, _ := CountryInfo(acc.Country); code != "" {
-			continue
+		bits := 24
+		if addr.Is6() {
+			bits = 48
 		}
-		if geoCountries[aid] == "" {
-			out = append(out, aid)
+		if p, err := addr.Prefix(bits); err == nil {
+			out[acc.Aid] = p.String()
 		}
 	}
 	return out
 }
 
-// CountryLookupAids returns those of aids (map aid -> /24 or /48 network) whose account has no client-sent country and
-// either has no looked-up country yet or connected from a different network than the one last looked up.
+// CountryLookupAids returns those avatar ids of netOf (avatar id -> network address) that have no looked-up country yet or
+// connected from a different network than the one last looked up.
 func CountryLookupAids(netOf map[string]string) []string {
-	AccountsMu.Lock()
-	defer AccountsMu.Unlock()
 	geoMu.Lock()
 	defer geoMu.Unlock()
 	var out []string
 	for aid, net := range netOf {
-		acc := AccountByAidLocked(aid)
-		if acc == nil {
-			continue
-		}
-		if code, _, _ := CountryInfo(acc.Country); code != "" {
-			continue
-		}
 		if geoCountries[aid] == "" || geoNetworks[aid] != net {
 			out = append(out, aid)
 		}
 	}
 	return out
-}
-
-// SetGeoCountries keeps looked-up countries (avatar id -> ISO code), in the database when one is attached and in memory.
-func SetGeoCountries(found map[string]string, now time.Time) error {
-	return SetGeoCountriesWithNetworks(found, nil, now)
 }
 
 // SetGeoCountriesWithNetworks keeps looked-up countries (avatar id -> ISO code) together with the /24 or /48 network
@@ -140,16 +128,9 @@ func SetGeoCountriesForTest(m map[string]string) {
 	}
 }
 
-// countryOfLocked is the country the staff pages show for acc: the one its client sent, else the looked-up one (byIP).
-// Caller holds AccountsMu.
-func countryOfLocked(acc *Account) (raw string, byIP bool) {
-	if code, _, _ := CountryInfo(acc.Country); code != "" {
-		return acc.Country, false
-	}
+// geoCountryOf is the looked-up country of avatar aid, "" when there is none yet.
+func geoCountryOf(aid string) string {
 	geoMu.Lock()
 	defer geoMu.Unlock()
-	if code := geoCountries[acc.Aid]; code != "" {
-		return code, true
-	}
-	return acc.Country, false
+	return geoCountries[aid]
 }

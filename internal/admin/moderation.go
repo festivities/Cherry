@@ -61,6 +61,7 @@ type pictureRow struct {
 	Kind, Owner, Name, Date string
 	KiB                     int64
 	PlayerHref              string
+	Binned, BinnedBy        string // the Recycle Bin's: when it left the game and who did it
 }
 
 // unixMsDate shows a Unix time in milliseconds in UTC, to the second.
@@ -343,8 +344,12 @@ func (s *Server) handleChatJSON(w http.ResponseWriter, r *http.Request, _ sessio
 	}
 }
 
-// photoHref is the photo page with the filter and, when before is set, the page marker.
+// photoHref is the photo page (the Recycle Bin's for its pictures) with the filter and, when before is set, the page marker.
 func photoHref(f store.PictureFilter, before int64) string {
+	path := "/photos"
+	if f.Binned {
+		path = "/bin/photos"
+	}
 	q := url.Values{}
 	if f.Kind != "" {
 		q.Set("kind", f.Kind)
@@ -356,12 +361,12 @@ func photoHref(f store.PictureFilter, before int64) string {
 		q.Set("before", strconv.FormatInt(before, 10))
 	}
 	if len(q) == 0 {
-		return "/photos"
+		return path
 	}
-	return "/photos?" + q.Encode()
+	return path + "?" + q.Encode()
 }
 
-// handlePhotos: GET /photos. The newest pictures first, a page of photoPage.
+// handlePhotos: GET /photos, the newest pictures first, and GET /bin/photos, the Recycle Bin's. A page of photoPage.
 func (s *Server) handlePhotos(w http.ResponseWriter, r *http.Request, sess session) {
 	q := r.URL.Query()
 	var before int64
@@ -373,7 +378,7 @@ func (s *Server) handlePhotos(w http.ResponseWriter, r *http.Request, sess sessi
 		}
 		before = n
 	}
-	f := store.PictureFilter{Kind: strings.TrimSpace(q.Get("kind")), Player: strings.TrimSpace(q.Get("player"))}
+	f := store.PictureFilter{Kind: strings.TrimSpace(q.Get("kind")), Player: strings.TrimSpace(q.Get("player")), Binned: r.URL.Path == "/bin/photos"}
 	if f.Kind != "" && !slices.Contains(photoKinds, f.Kind) {
 		s.fail(w, http.StatusBadRequest, "The picture kind is diary, room or profile.")
 		return
@@ -387,7 +392,11 @@ func (s *Server) handlePhotos(w http.ResponseWriter, r *http.Request, sess sessi
 		s.storeError(w, err)
 		return
 	}
-	v := s.base(r, sess, "Photos")
+	title := "Photos"
+	if f.Binned {
+		title = "Recycle Bin: photos"
+	}
+	v := s.base(r, sess, title)
 	v.Pictures, v.PicFilter, v.PicKinds = pictureRows(pics), f, photoKinds
 	v.NewestHref = photoHref(f, 0)
 	if len(pics) == photoPage {
@@ -400,7 +409,8 @@ func (s *Server) handlePhotos(w http.ResponseWriter, r *http.Request, sess sessi
 func pictureRows(pics []store.PictureRow) []pictureRow {
 	rows := []pictureRow{}
 	for _, p := range pics {
-		row := pictureRow{ID: p.ID, Kind: p.Kind, Owner: p.Owner, Name: p.OwnerName, Date: rfcDate(p.Created), KiB: (p.Size + 1023) / 1024}
+		row := pictureRow{ID: p.ID, Kind: p.Kind, Owner: p.Owner, Name: p.OwnerName, Date: rfcDate(p.Created), KiB: (p.Size + 1023) / 1024,
+			Binned: rfcDate(p.Binned), BinnedBy: deletedByLabel(p.BinnedBy, p.Owner)}
 		if p.PlayerID > 0 {
 			row.PlayerHref = playerPath(p.PlayerID)
 		}
@@ -515,4 +525,21 @@ func (s *Server) handlePhotoRemove(w http.ResponseWriter, r *http.Request, sess 
 		return
 	}
 	redirect(w, http.StatusSeeOther, backTo(r, "/photos", "picture-removed"))
+}
+
+// handlePhotoPurge: POST /bin/photos/{id}/delete (privileged, owner). The form: reason. Deletes a picture of the Recycle Bin for good.
+func (s *Server) handlePhotoPurge(w http.ResponseWriter, r *http.Request, sess session) {
+	mid, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || mid < 1 {
+		s.fail(w, http.StatusBadRequest, "The picture number is not valid.")
+		return
+	}
+	if err := store.PurgeBinnedMedia(mid, r.PostFormValue("reason"), sess.identity); errors.Is(err, store.ErrNoItem) {
+		s.fail(w, http.StatusNotFound, "No such picture in the Recycle Bin.")
+		return
+	} else if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	redirect(w, http.StatusSeeOther, backTo(r, "/bin/photos", "picture-purged"))
 }

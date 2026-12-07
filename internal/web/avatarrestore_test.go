@@ -142,7 +142,7 @@ func TestRestoreBringsTheRecordBack(t *testing.T) {
 	}
 
 	deleteAvatarOverHTTP(t, avA, aidA)
-	if !store.PictureOfDeletedAvatar("pic-a.img") {
+	if !store.PictureHidden("pic-a.img") {
 		t.Fatal("the picture of a deleted avatar is served")
 	}
 	rec := recordOf(t, aidA)
@@ -155,7 +155,7 @@ func TestRestoreBringsTheRecordBack(t *testing.T) {
 	if plan.Counts != want || len(plan.Skipped) != 0 {
 		t.Fatalf("restore counts = %+v skipped %v, want %+v and none", plan.Counts, plan.Skipped, want)
 	}
-	if store.PictureOfDeletedAvatar("pic-a.img") {
+	if store.PictureHidden("pic-a.img") {
 		t.Fatal("the restored avatar's picture is still hidden")
 	}
 	store.SocialMu.Lock()

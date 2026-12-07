@@ -3,9 +3,9 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"cherry/internal/config"
 )
@@ -133,8 +133,8 @@ func TestMediaTotalsSumsEachKind(t *testing.T) {
 }
 
 // TestRemovePlayerMediaClearsEveryReference: one removal clears the picture from the post that holds it (the post stays with its
-// other picture), from the profile photos, the profile picture and a room preset; deletes its row and file; and writes one audit
-// row that names the number and the reason, never the picture. The other picture is untouched.
+// other picture), from the profile photos, the profile picture and a room preset; moves it and the post as it was to the Recycle
+// Bin; and writes one audit row that names the number and the reason, never the picture. The other picture is untouched.
 func TestRemovePlayerMediaClearsEveryReference(t *testing.T) {
 	attachTestDB(t)
 	ResetSocial()
@@ -182,11 +182,12 @@ func TestRemovePlayerMediaClearsEveryReference(t *testing.T) {
 	if preset.Image != "" {
 		t.Fatalf("room thumbnail after removal = %q", preset.Image)
 	}
-	if _, found, _ := MediaRowByFile(shot.File); found || onDisk(t, shot) {
-		t.Fatalf("removed picture still has a row (%t) or a file (%t)", found, onDisk(t, shot))
+	e, _, err := DiaryModEntry("5", 0, 10)
+	if err != nil || len(e.Versions) != 1 || !slices.Equal(e.Versions[0].PhotoIDs, []int64{inBin(t, shot), keep.ID}) || e.Versions[0].DeletedBy != "staff:discord:9" {
+		t.Fatalf("the post's earlier versions = %+v (err %v)", e.Versions, err)
 	}
-	if _, found, _ := MediaRowByFile(keep.File); !found || !onDisk(t, keep) {
-		t.Fatal("the other picture lost its row or its file")
+	if row, found, _ := MediaRowByFile(keep.File); !found || row.Binned != "" || !onDisk(t, keep) {
+		t.Fatal("the other picture lost its row or its file, or went to the bin")
 	}
 	rows, err := AuditRows(0, 50)
 	if err != nil {
@@ -237,8 +238,8 @@ func TestRemovePlayerMediaRollsBackWithItsAudit(t *testing.T) {
 	}
 }
 
-// TestErasedPostsKeepTheirPictures: the pictures of a post its owner or staff deleted keep their row and file, also through the
-// clean-up and a restart. The game stops serving one once no live post names it. A staff removal writes its audit row.
+// TestErasedPostsKeepTheirPictures: the pictures of a post its owner or staff deleted go to the Recycle Bin once no live post names
+// them. A staff removal writes its audit row.
 func TestErasedPostsKeepTheirPictures(t *testing.T) {
 	attachTestDB(t)
 	ResetSocial()
@@ -266,31 +267,21 @@ func TestErasedPostsKeepTheirPictures(t *testing.T) {
 	if err := EraseDiaryPost("1001", "8"); err != nil {
 		t.Fatalf("owner erase: %v", err)
 	}
-	if PictureOfDeletedEntry(shared.File) {
+	if PictureHidden(shared.File) {
 		t.Fatal("a picture post 9 still names is hidden with post 8")
 	}
 	if err := EraseDiaryPost("1002", "7"); err != nil {
 		t.Fatalf("erase of another's post: %v", err)
 	}
-	if PictureOfDeletedEntry(only.File) {
+	if PictureHidden(only.File) {
 		t.Fatal("a post that is not the caller's hid a picture")
 	}
 	if err := RemovePlayerPost(id, "7", "spam", "discord:2"); err != nil {
 		t.Fatalf("staff remove: %v", err)
 	}
-	if err := ReloadStores(); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := PruneStaleMedia(time.Now().Add(48*time.Hour), time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []MediaFile{shared, only} {
-		if _, found, _ := MediaRowByFile(f.File); !found || !onDisk(t, f) {
-			t.Fatalf("the picture %s of a deleted post is gone", f.File)
-		}
-	}
-	if !PictureOfDeletedEntry(only.File) || PictureOfDeletedEntry(shared.File) {
-		t.Fatal("after a restart the game serves the wrong one of the two pictures")
+	inBin(t, only)
+	if PictureHidden(shared.File) {
+		t.Fatal("a picture post 9 still names is hidden")
 	}
 	rows, err := AuditRows(0, 50)
 	if err != nil {
@@ -299,4 +290,8 @@ func TestErasedPostsKeepTheirPictures(t *testing.T) {
 	if len(rows) == 0 || rows[0].Action != "remove-post" || rows[0].Target != playerTarget(id) {
 		t.Fatalf("newest audit row = %+v, want remove-post", rows)
 	}
+	if err := EraseDiaryPost("1001", "9"); err != nil {
+		t.Fatal(err)
+	}
+	inBin(t, shared)
 }

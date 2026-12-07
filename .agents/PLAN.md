@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-07 ~22:30 (Claude Code, main agent; server fixes built, not deployed; Raspberry's fix for the stalled API queue reviewed and accepted)
+Last revision: 2026-12-07 ~23:50 (Claude Code, main agent; server fixes and the Recycle Bin built, not deployed; Raspberry's fix for the stalled API queue accepted)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -68,10 +68,11 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
   3. **Gifts to non-friends are refused (aid 2023):** Cherry's own rule, stricter than the original (REFERENCE "Home menu", Gift Shop). **Built:** any player with an avatar can receive; a blocked sender's message is hidden the way the original did it. After a deploy, `gift reject … (not a friend)` should be gone.
 - **Gift rows overlap in the What's NEW Bell list (owner report):** a stock layout bug (REFERENCE "Known client-inherent limits"). **Built, not deployed:** Cherry leaves mail alerts out of that list and its badges. To undo it, drop `POSTBOX_RECEIVE` from `web` `hiddenAlert`. Raspberry skipped the client fix, as agreed.
 - **Staff panel (owner request), built, not deployed:** removing a picture, diary entry or comment returns to the filtered page it was on (`admin` `backTo`).
-- **Staff diary and reports (owner requests, 2026-12-07 night), built, NOT pushed, NOT deployed:** `13455d8` (reports show the reported photos; `/diary/{no}` has an entry with all its comments; links from list cards, reports and the player page) and the commit after it (**schema v15 `deleted_diary`**: entries and comments deleted by a player or staff are kept under the author's aid, `/diary?deleted=1`; their photos stay on disk and the game answers 404 for them; code `store/deleteddiary.go`).
-  - **Left to do:** the race and no-archive runs of the gate, push, CI, a look at the pages in a browser, REFERENCE and AGENTS (schema 15, staff pages).
-  - **The deploy now has a migration:** stop Cherry and copy `cherry.db` first (host notes); a rollback to an older build needs that copy.
-  - **Not kept:** the old text or photo of an edited entry, a picture removed on the Photos page, and the entries of an avatar deleted in its first 3 days (owner's rule of 2026-12-05). Kept photos count towards the player's upload quota and the total cap.
+- **Recycle Bin, diary pages, report photos, country.is only (owner requests, 2026-12-07 night), built, gate green, NOT deployed:** AGENTS code map "Recycle Bin" and "Country lookup". Pages checked in a browser with sample data.
+  - **The deploy has a migration (schema v15, additive):** build first (`cherry-build <commit>`), then stop Cherry, copy `cherry.db`, deploy (host notes). An older build refuses schema 15, so a rollback needs that copy.
+  - **Until the deploy, deletes and edits in production are final.**
+  - **After the deploy:** the country lookup works through every avatar with a known network (about 7,300 had only the phone's country); most are placed within the first rounds. About 1,400 have not connected since 2026-11-30 and stay Unset until they do.
+  - **Open questions to the owner:** a Restore button; guestbook entries in the bin; whether moderators may publish documents without the owner (today they draft and send for review, the owner's decision of 2026-12-01).
 - **Image moderation (owner is deciding; nothing built):** only diary photos can be arbitrary pictures. Successful uploads 2026-12-05 / 12-06: 1,054 / 1,062 diary photos, at most 8 in any 60 s and 118 in an hour; all kinds together 6,552 / 6,864, at most 32 in 60 s. OpenAI's free `omni-moderation` tier (250 requests a minute, 5,000 a day, 10,000 tokens a minute) covers diary photos only. It does not score `sexual/minors`, hate or harassment for images. Tokens per image are not documented (forum estimates 300–765).
 - **Open item 2 above (the earlier shop/recycle report) probably has the same cause as 1 [I].**
 

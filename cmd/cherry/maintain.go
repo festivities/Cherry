@@ -6,12 +6,11 @@ import (
 	"time"
 
 	"cherry/internal/config"
-	"cherry/internal/lpn"
 	"cherry/internal/store"
 )
 
 // maintain runs the housekeeping of the stores until ctx ends (PLAN 8.6b part 4): every few minutes the batched writes of the
-// tokens' last use and the country lookup of online players without one (geocountry.go), and once an hour the pruning of
+// tokens' last use and the country lookup of avatars on a new network (geocountry.go), and once an hour the pruning of
 // idle and superseded alias tokens (retention.idle-token-days), the deletion of old chat messages (retention.chat-days), the
 // daily ledger rollups and the deletion of raw ledger lines older than retention.ledger-days. Deleted avatars at least
 // store.MinArchivedAvatarAge (3 days) old at deletion are kept with no expiry; younger archive rows are pruned.
@@ -35,7 +34,7 @@ func maintain(ctx context.Context, logger *log.Logger, c config.Config) {
 				logger.Printf("cherry: player IP write failed: %v", err)
 			}
 			if geo != nil {
-				if n, err := geo.round(ctx, lpn.Online(), time.Now()); err != nil {
+				if n, err := geo.round(ctx, store.LastNetworks(), time.Now()); err != nil {
 					logger.Printf("cherry: country lookup failed: %v", err)
 				} else if n > 0 {
 					logger.Printf("cherry: country lookup placed %d avatars", n)

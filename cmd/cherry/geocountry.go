@@ -8,23 +8,21 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
-	"strconv"
 	"strings"
 	"time"
 
-	"cherry/internal/lpn"
 	"cherry/internal/store"
 )
 
-// The staff pages' country of an avatar whose client sent none (store/geocountry.go). Each maintenance round takes the online
-// players without a country, and posts their networks (lpn.Online: the /24 or /48 network address, never the player's own
-// address) to the country.is batch API (geo.country-url) in batches of at most geoBatch. A network's answer is kept for the
-// process: a network with no answer is not asked again until a restart. Private, loopback and other non-public networks are
-// never sent. The game itself never sees these countries.
+// The staff pages' country of an avatar (store/geocountry.go). Each maintenance round takes the avatars, online or not, whose last
+// network has not been looked up, and posts those networks (store.LastNetworks: the /24 or /48 network address, never the
+// player's own address) to the country.is batch API (geo.country-url) in batches of at most geoBatch. A network's answer is kept
+// for the process: a network with no answer is not asked again until a restart. Private, loopback and other non-public networks
+// are never sent. The game itself never sees these countries.
 
 const (
 	geoBatch      = 100 // country.is takes at most 100 addresses a request
-	geoMaxBatches = 5   // requests a round: far below its 10 a second per caller
+	geoMaxBatches = 20  // requests a round, one after the other: below its 10 a second per caller
 )
 
 // geoLookup is the country lookup of one process: the endpoint, the client and the answers so far (network -> ISO code, ""
@@ -43,7 +41,7 @@ func newGeoLookup(url string) *geoLookup {
 	return &geoLookup{url: url, client: &http.Client{Timeout: 10 * time.Second}, known: map[string]string{}}
 }
 
-// publicNetwork is the network address of a Connection.Remote ("203.0.113.0/24"), false when it is not a public network.
+// publicNetwork is the network address of a network ("203.0.113.0/24"), false when it is not a public network.
 func publicNetwork(remote string) (string, bool) {
 	p, err := netip.ParsePrefix(remote)
 	if err != nil {
@@ -56,16 +54,12 @@ func publicNetwork(remote string) (string, bool) {
 	return a.String(), true
 }
 
-// round looks up online players that have no client-sent country and either have no looked-up country yet or
-// connected from a different /24 or /48 network than the one last looked up, and returns how many it placed/refreshed.
-func (g *geoLookup) round(ctx context.Context, conns []lpn.Connection, now time.Time) (int, error) {
+// round looks up the avatars of nets (avatar id -> the network it last connected from) that have no looked-up country yet or
+// changed networks since, and returns how many it placed.
+func (g *geoLookup) round(ctx context.Context, nets map[string]string, now time.Time) (int, error) {
 	netOf := map[string]string{} // avatar id -> network address
-	for _, c := range conns {
-		aid := strconv.FormatUint(c.Aid, 10)
-		if _, ok := netOf[aid]; ok {
-			continue
-		}
-		if n, ok := publicNetwork(c.Remote); ok {
+	for aid, remote := range nets {
+		if n, ok := publicNetwork(remote); ok {
 			netOf[aid] = n
 		}
 	}

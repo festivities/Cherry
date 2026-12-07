@@ -103,16 +103,16 @@ func TestGeographyPageRendersStatsAndCSP(t *testing.T) {
 	oldMs := fx.clk.t.Add(-10 * 24 * time.Hour).UnixMilli()
 	store.AccountsMu.Lock()
 	for _, set := range []struct {
-		id, country, gender string
-		created             int64
+		id, gender string
+		created    int64
 	}{
-		{"dev-geo1", "id", "FEMALE", recentMs},
-		{"dev-geo2", "ID", "MALE", oldMs},
-		{"dev-geo3", "th", "ANIMAL", recentMs},
-		{"dev-geo4", "", "", oldMs},
+		{"dev-geo1", "FEMALE", recentMs},
+		{"dev-geo2", "MALE", oldMs},
+		{"dev-geo3", "ANIMAL", recentMs},
+		{"dev-geo4", "", oldMs},
 	} {
 		acc := store.IdentityAccountLocked(set.id)
-		acc.Country = set.country
+		acc.Country = "KR" // what the client sent never counts
 		acc.Gender = set.gender
 		acc.AvatarCreated = set.created
 		if err := store.SaveLocked(nil, acc); err != nil {
@@ -121,6 +121,8 @@ func TestGeographyPageRendersStatsAndCSP(t *testing.T) {
 		}
 	}
 	store.AccountsMu.Unlock()
+	store.SetGeoCountriesForTest(map[string]string{"2301": "ID", "2302": "ID", "2303": "TH"})
+	t.Cleanup(func() { store.SetGeoCountriesForTest(nil) })
 
 	fakeOnline(fx,
 		lpn.Connection{Aid: 2301, Listener: "session", Since: fx.clk.t},
@@ -158,14 +160,8 @@ func TestOnlinePageListsConnectionsPlacesAndKicks(t *testing.T) {
 	c.signInDev("owner")
 	id1 := seedPlayer(t, "dev-online1", "2001", "Alpha", 0)
 	id2 := seedPlayer(t, "dev-online2", "2002", "Beta", 0)
-	store.AccountsMu.Lock()
-	acc1 := store.IdentityAccountLocked("dev-online1")
-	acc1.Country = "id"
-	if err := store.SaveLocked(nil, acc1); err != nil {
-		store.AccountsMu.Unlock()
-		t.Fatal(err)
-	}
-	store.AccountsMu.Unlock()
+	store.SetGeoCountriesForTest(map[string]string{"2001": "ID"})
+	t.Cleanup(func() { store.SetGeoCountriesForTest(nil) })
 
 	since := fx.clk.t.Add(-90 * time.Minute)
 	fakeOnline(fx,

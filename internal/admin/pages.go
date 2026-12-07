@@ -43,6 +43,7 @@ var navGroups = []navGroup{
 		{Href: "/diary", Label: "Diary entries", MinRole: roleModerator},
 		{Href: "/circles", Label: "Circles", MinRole: roleModerator},
 		{Href: "/photos", Label: "Photos", MinRole: roleModerator},
+		{Href: "/bin", Label: "Recycle Bin", MinRole: roleModerator},
 	}},
 	{"Insights", []link{
 		{Href: "/online", Label: "Online now", MinRole: roleModerator},
@@ -75,10 +76,11 @@ var notices = map[string]string{
 	"banned":            "The identity is banned. Its sessions and live connections end now.",
 	"unbanned":          "The ban is lifted. The player can sign in again.",
 	"renamed":           "The nickname is changed. Diary posts and guestbook entries take it too.",
-	"post-removed":      "The diary post is removed. The audit trail keeps its number and your reason.",
+	"post-removed":      "The diary post is in the Recycle Bin. The audit trail keeps its number and your reason.",
 	"entry-removed":     "The guestbook entry is removed. The audit trail keeps its number and your reason.",
-	"comment-removed":   "The diary comment is removed. The audit trail keeps its number and your reason.",
-	"picture-removed":   "The picture is removed. Posts that showed it no longer do.",
+	"comment-removed":   "The diary comment is in the Recycle Bin. The audit trail keeps its number and your reason.",
+	"picture-removed":   "The picture is in the Recycle Bin. Nothing in the game shows it any more.",
+	"picture-purged":    "The picture is deleted for good. The audit trail keeps its number and your reason.",
 	"kicked":            "The player's live connections are closed. This is not a ban: the player can sign in again at once.",
 	"draft-checked":     "The draft is saved and it passes its checks. Publish it when it is ready.",
 	// draft-checked-art-skipped: the art checks could not run in this process (no asset store), so the note says so.

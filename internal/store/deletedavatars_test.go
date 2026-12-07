@@ -250,7 +250,7 @@ func TestGatherAvatarHistoryReadsTheStores(t *testing.T) {
 	}
 }
 
-// TestRemoveDeletedAvatarMedia: a picture of a deleted avatar goes with its row, its file and an audit row that names the
+// TestRemoveDeletedAvatarMedia: a picture of a deleted avatar goes to the Recycle Bin with an audit row that names the
 // avatar; a picture of a live account (or of nobody) is not one this removal takes.
 func TestRemoveDeletedAvatarMedia(t *testing.T) {
 	attachTestDB(t)
@@ -268,9 +268,7 @@ func TestRemoveDeletedAvatarMedia(t *testing.T) {
 	if err := RemoveDeletedAvatarMedia(gone.ID, "old picture", "dev-owner"); err != nil {
 		t.Fatal(err)
 	}
-	if _, found, _ := MediaRowByFile(gone.File); found || onDisk(t, gone) {
-		t.Fatal("the removed picture's row or file remains")
-	}
+	inBin(t, gone)
 	if _, found, _ := MediaRowByFile(live.File); !found {
 		t.Fatal("a live account's picture went")
 	}
@@ -290,10 +288,10 @@ func TestPictureOfDeletedAvatarIsNotServed(t *testing.T) {
 	insertDeletedRowForTest(t, "8601")
 	gone := storeMediaFile(t, MediaDiary, "8601", "8601", "1760000300", "8601_1760000300")
 	live := storeMediaFile(t, MediaDiary, "1001", "1001", "1760000400", "1001_1760000400")
-	if !PictureOfDeletedAvatar(gone.File) {
+	if !PictureHidden(gone.File) {
 		t.Fatal("a deleted avatar's picture is served")
 	}
-	if PictureOfDeletedAvatar(live.File) || PictureOfDeletedAvatar(strings.Repeat("0", 64)+".img") {
+	if PictureHidden(live.File) || PictureHidden(strings.Repeat("0", 64)+".img") {
 		t.Fatal("a live player's picture or a file with no row is refused")
 	}
 }

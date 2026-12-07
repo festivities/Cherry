@@ -330,11 +330,11 @@ func TestPhotoRemovalFromThePhotoPage(t *testing.T) {
 	if loc := r.Header.Get("Location"); loc != "/photos?notice=picture-removed" {
 		t.Fatalf("redirect to %q", loc)
 	}
-	if _, found, _ := store.MediaRowByFile(row.File); found {
-		t.Fatal("the removed picture's row remains")
+	if got, _, _ := store.MediaRowByFile(row.File); got.BinnedBy != "staff:dev-owner" {
+		t.Fatalf("the removed picture is not in the Recycle Bin: %+v", got)
 	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("the removed picture's file remains: %v", err)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the removed picture's file is gone: %v", err)
 	}
 	rows := auditRows(t)
 	if !hasAudit(rows, "dev-owner", "remove-media", "unwanted picture") {

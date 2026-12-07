@@ -20,12 +20,14 @@ type PictureRow struct {
 }
 
 // PictureFilter narrows the photo page. Kind matches exactly; Player matches the uploader's avatar id exactly or the
-// uploader's name as a substring (any case).
+// uploader's name as a substring (any case). Binned picks the Recycle Bin's pictures instead of the others.
 type PictureFilter struct {
 	Kind, Player string
+	Binned       bool
 }
 
-// MediaSearch returns up to limit pictures the filter keeps, newest first, with ids below before (0 = from the newest).
+// MediaSearch returns up to limit pictures the filter keeps, newest first (in the Recycle Bin: the last one thrown in first), from
+// the one after the picture with id before (0 = from the newest).
 // ErrBadInput for a kind no picture has or a limit outside 1 to 200.
 func MediaSearch(f PictureFilter, before int64, limit int) ([]PictureRow, error) {
 	d := attachedDB()
@@ -37,9 +39,19 @@ func MediaSearch(f PictureFilter, before int64, limit int) ([]PictureRow, error)
 	}
 	var where []string
 	var args []any
-	if before > 0 {
-		where = append(where, "m.id < ?")
-		args = append(args, before)
+	order := "m.id DESC"
+	if f.Binned {
+		where, order = append(where, "m.binned <> ''"), "m.binned DESC, m.id DESC"
+		if before > 0 {
+			where = append(where, "(m.binned, m.id) < (SELECT binned, id FROM media_files WHERE id = ?)")
+			args = append(args, before)
+		}
+	} else {
+		where = append(where, "m.binned = ''")
+		if before > 0 {
+			where = append(where, "m.id < ?")
+			args = append(args, before)
+		}
 	}
 	if f.Kind != "" {
 		if !slices.Contains([]string{MediaDiary, MediaRoom, MediaProfile}, f.Kind) {
@@ -55,13 +67,9 @@ func MediaSearch(f PictureFilter, before int64, limit int) ([]PictureRow, error)
 	args = append(args, limit)
 	// a.aid <> '0' matches the partial unique index accounts_aid(aid) WHERE aid <> '0' so SQLite uses an index lookup
 	// instead of scanning the accounts table.
-	whereSQL := ""
-	if len(where) > 0 {
-		whereSQL = " WHERE " + strings.Join(where, " AND ")
-	}
-	query := `SELECT m.id, m.kind, m.owner, m.file, m.size, m.created, COALESCE(a.id, 0), COALESCE(a.name, '')
-		FROM media_files m LEFT JOIN accounts a ON a.aid = m.owner AND a.aid <> '0'` +
-		whereSQL + ` ORDER BY m.id DESC LIMIT ?`
+	query := `SELECT m.id, m.kind, m.owner, m.file, m.size, m.created, m.binned, m.binned_by, COALESCE(a.id, 0), COALESCE(a.name, '')
+		FROM media_files m LEFT JOIN accounts a ON a.aid = m.owner AND a.aid <> '0'
+		WHERE ` + strings.Join(where, " AND ") + ` ORDER BY ` + order + ` LIMIT ?`
 	out := []PictureRow{}
 	err := d.View(func(q Querier) error {
 		rows, err := q.Query(query, args...)
@@ -71,7 +79,7 @@ func MediaSearch(f PictureFilter, before int64, limit int) ([]PictureRow, error)
 		defer rows.Close()
 		for rows.Next() {
 			var r PictureRow
-			if err := rows.Scan(&r.ID, &r.Kind, &r.Owner, &r.File, &r.Size, &r.Created, &r.PlayerID, &r.OwnerName); err != nil {
+			if err := rows.Scan(&r.ID, &r.Kind, &r.Owner, &r.File, &r.Size, &r.Created, &r.Binned, &r.BinnedBy, &r.PlayerID, &r.OwnerName); err != nil {
 				return err
 			}
 			out = append(out, r)

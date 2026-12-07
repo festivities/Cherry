@@ -63,6 +63,7 @@ func TestGeographySummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(restore)
+	lookedUp(t, seed)
 
 	online := map[string]bool{
 		"1001": true, // ID
@@ -153,6 +154,7 @@ func TestGeographyNewCountriesTop15Limit(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(restore)
+	lookedUp(t, seed)
 
 	rep := GeographySummary(nil, now)
 	if len(rep.NewCountries) != 15 {
@@ -162,4 +164,15 @@ func TestGeographyNewCountriesTop15Limit(t *testing.T) {
 	if rep.NewCountries[0].Code != "AU" {
 		t.Errorf("NewCountries[0].Code = %q, want AU", rep.NewCountries[0].Code)
 	}
+}
+
+// lookedUp makes the country of each seeded account its looked-up country, the one the pages count.
+func lookedUp(t *testing.T, seed map[string]*Account) {
+	t.Helper()
+	found := map[string]string{}
+	for _, acc := range seed {
+		found[acc.Aid] = acc.Country
+	}
+	SetGeoCountriesForTest(found)
+	t.Cleanup(func() { SetGeoCountriesForTest(nil) })
 }

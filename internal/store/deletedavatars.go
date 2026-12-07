@@ -401,9 +401,9 @@ func LedgerOfAid(aid string, limit int) ([]LedgerLine, error) {
 	return lines, err
 }
 
-// RemoveDeletedAvatarMedia removes one stored picture (media row id mediaID) whose uploader is a deleted avatar: the row, its file
-// and every reference to the file, with its audit row, as RemovePlayerMedia does for a live player. ErrNoItem when the row is not
-// a deleted avatar's.
+// RemoveDeletedAvatarMedia moves one stored picture (media row id mediaID) whose uploader is a deleted avatar to the Recycle Bin,
+// with its audit row, as RemovePlayerMedia does for a live player. ErrNoItem when the row is not a deleted avatar's or already in
+// the bin.
 func RemoveDeletedAvatarMedia(mediaID int64, reason, actor string) error {
 	reason, err := cleanReason(reason)
 	if err != nil {
@@ -434,26 +434,26 @@ func RemoveDeletedAvatarMedia(mediaID int64, reason, actor string) error {
 	if err != nil {
 		return err
 	}
-	if !deleted || !mediaFileOK(row.File) {
+	if !deleted || row.Binned != "" || !mediaFileOK(row.File) {
 		return ErrNoItem
 	}
 	return removeMediaLocked(d, row, reason, actor, "avatar:"+row.Owner)
 }
 
-// PictureOfDeletedAvatar reports whether file is a picture whose uploader is a deleted avatar that is not restored, or whose
-// uploader cannot be read (the game serves none of them; the staff panel keeps them). A file with no row is not one. An
+// PictureHidden reports whether file is a picture only staff may see: one in the Recycle Bin, one whose uploader is a deleted
+// avatar that is not restored, or one whose row cannot be read. The game serves none of them. A file with no row is not one. An
 // unrestored record with no live account holding its aid is the test: a restored avatar's pictures are served again.
 // ponytail: one indexed read per picture download; an in-memory set of deleted aids is the upgrade if downloads show in profiles.
-func PictureOfDeletedAvatar(file string) bool {
+func PictureHidden(file string) bool {
 	d := attachedDB()
 	if d == nil {
 		return false
 	}
 	var n int
 	err := d.View(func(q Querier) error {
-		return q.QueryRow(`SELECT COUNT(*) FROM deleted_avatars d WHERE d.restored_at = ''
-			AND d.aid = (SELECT owner FROM media_files WHERE file = ?)
-			AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.aid = d.aid)`, file).Scan(&n)
+		return q.QueryRow(`SELECT COUNT(*) FROM media_files m WHERE m.file = ? AND (m.binned <> ''
+			OR EXISTS (SELECT 1 FROM deleted_avatars d WHERE d.aid = m.owner AND d.restored_at = '')
+			AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.aid = m.owner))`, file).Scan(&n)
 	})
 	return err != nil || n > 0
 }

@@ -10,14 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"cherry/internal/lpn"
 	"cherry/internal/store"
 	"cherry/internal/testutil"
 )
 
-// TestCountryLookupPostsOnlyUnknownPublicNetworks: a round asks the batch API only for the public networks of online players
-// whose client sent no country (never a private network, never an avatar that has a country, each network once), keeps the
-// answers so the staff pages see them, and does not ask about the same network again.
+// TestCountryLookupPostsOnlyUnknownPublicNetworks: a round asks the batch API only for public networks (never a private one, each
+// once), whatever country the client sent, keeps the answers so the staff pages see them, and does not ask about the same network
+// again.
 func TestCountryLookupPostsOnlyUnknownPublicNetworks(t *testing.T) {
 	testutil.InstallAccounts(t, map[string]*store.Account{
 		"tok-a": {AccessToken: "tok-a", Aid: "701", Name: "NoCountry"},
@@ -38,32 +37,26 @@ func TestCountryLookupPostsOnlyUnknownPublicNetworks(t *testing.T) {
 		mu.Lock()
 		asked = append(asked, addrs)
 		mu.Unlock()
-		w.Write([]byte(`[{"ip":"203.0.113.0","country":"ID"}]`)) // 198.51.100.0 has no answer: left out
+		w.Write([]byte(`[{"ip":"203.0.113.0","country":"ID"},{"ip":"192.0.2.0","country":"JP"}]`)) // 198.51.100.0 has no answer: left out
 	}))
 	defer srv.Close()
 
 	g := newGeoLookup(srv.URL)
-	conns := []lpn.Connection{
-		{Aid: 701, Listener: "session", Remote: "203.0.113.0/24"},
-		{Aid: 701, Listener: "gateway", Remote: "203.0.113.0/24"},
-		{Aid: 702, Listener: "session", Remote: "10.0.2.0/24"},
-		{Aid: 703, Listener: "session", Remote: "192.0.2.0/24"},
-		{Aid: 704, Listener: "session", Remote: "198.51.100.0/24"},
+	nets := map[string]string{"701": "203.0.113.0/24", "702": "10.0.2.0/24", "703": "192.0.2.0/24", "704": "198.51.100.0/24"}
+	n, err := g.round(context.Background(), nets, time.Now())
+	if err != nil || n != 2 {
+		t.Fatalf("placed %d (%v), want 2", n, err)
 	}
-	n, err := g.round(context.Background(), conns, time.Now())
-	if err != nil || n != 1 {
-		t.Fatalf("placed %d (%v), want 1", n, err)
+	if len(asked) != 1 || !slices.Equal(slices.Sorted(slices.Values(asked[0])), []string{"192.0.2.0", "198.51.100.0", "203.0.113.0"}) {
+		t.Fatalf("asked %v, want one request for the three public networks", asked)
 	}
-	if len(asked) != 1 || !slices.Equal(slices.Sorted(slices.Values(asked[0])), []string{"198.51.100.0", "203.0.113.0"}) {
-		t.Fatalf("asked %v, want one request for the two unknown public networks", asked)
+	players := store.PlayersOfAids([]string{"701", "702", "703", "704"})
+	for aid, want := range map[string]string{"701": "ID", "702": "", "703": "JP", "704": ""} { // 703's client sent "th"
+		if got := players[aid].Country; got != want {
+			t.Errorf("country of %s = %q, want %q", aid, got, want)
+		}
 	}
-	if left := store.CountryUnknownAids([]string{"701", "702", "703", "704"}); !slices.Equal(left, []string{"702", "704"}) {
-		t.Fatalf("still unknown %v, want the LAN player and the unanswered one", left)
-	}
-	if p := store.PlayersOfAids([]string{"701"})["701"]; p.Country != "ID" || !p.CountryByIP {
-		t.Fatalf("player 701 = %+v, want country ID by IP", p)
-	}
-	if _, err := g.round(context.Background(), conns, time.Now()); err != nil || len(asked) != 1 {
+	if _, err := g.round(context.Background(), nets, time.Now()); err != nil || len(asked) != 1 {
 		t.Fatalf("second round asked again (%d requests, %v)", len(asked), err)
 	}
 }
@@ -99,21 +92,21 @@ func TestCountryLookupRefreshesOnNetworkChange(t *testing.T) {
 	defer srv.Close()
 
 	g := newGeoLookup(srv.URL)
-	if n, err := g.round(context.Background(), []lpn.Connection{{Aid: 711, Listener: "session", Remote: "203.0.113.0/24"}}, time.Now()); err != nil || n != 1 {
+	if n, err := g.round(context.Background(), map[string]string{"711": "203.0.113.0/24"}, time.Now()); err != nil || n != 1 {
 		t.Fatalf("round 1 = %d (%v), want 1", n, err)
 	}
-	if p := store.PlayersOfAids([]string{"711"})["711"]; p.Country != "ID" || !p.CountryByIP {
-		t.Fatalf("after round 1 = %+v, want ID by IP", p)
+	if p := store.PlayersOfAids([]string{"711"})["711"]; p.Country != "ID" {
+		t.Fatalf("after round 1 = %+v, want ID", p)
 	}
 
 	// Moving to a new /24 refreshes geo_countries to JP; staying on it does not re-ask.
-	if n, err := g.round(context.Background(), []lpn.Connection{{Aid: 711, Listener: "session", Remote: "198.51.100.0/24"}}, time.Now()); err != nil || n != 1 {
+	if n, err := g.round(context.Background(), map[string]string{"711": "198.51.100.0/24"}, time.Now()); err != nil || n != 1 {
 		t.Fatalf("round 2 = %d (%v), want 1", n, err)
 	}
-	if p := store.PlayersOfAids([]string{"711"})["711"]; p.Country != "JP" || !p.CountryByIP {
-		t.Fatalf("after round 2 = %+v, want JP by IP", p)
+	if p := store.PlayersOfAids([]string{"711"})["711"]; p.Country != "JP" {
+		t.Fatalf("after round 2 = %+v, want JP", p)
 	}
-	if n, err := g.round(context.Background(), []lpn.Connection{{Aid: 711, Listener: "session", Remote: "198.51.100.0/24"}}, time.Now()); err != nil || n != 0 || len(asked) != 2 {
+	if n, err := g.round(context.Background(), map[string]string{"711": "198.51.100.0/24"}, time.Now()); err != nil || n != 0 || len(asked) != 2 {
 		t.Fatalf("round 3 = %d (%v), asked=%d, want 0 and 2 total requests", n, err, len(asked))
 	}
 }

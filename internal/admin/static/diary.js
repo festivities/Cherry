@@ -169,6 +169,11 @@
         statePill.textContent = row.open_state;
         meta.appendChild(statePill);
       }
+      if (row.edit_count > 0) {
+        meta.appendChild(document.createTextNode(' '));
+        appendEntryLink(meta, row.no, 'Edited ' + String(row.edit_count) + '\u00d7');
+        meta.lastChild.className = 'pill warn';
+      }
       if (row.shared_no) {
         var shared = document.createElement('span');
         shared.appendChild(document.createTextNode('shares '));
@@ -261,8 +266,8 @@
       form.action = kind === 'post' ? '/diary/remove-post' : '/diary/remove-comment';
       form.className = 'row-form';
       form.setAttribute('data-confirm', kind === 'post'
-        ? 'Remove this diary entry? Its comments, likes and photos leave the game with it and are kept under Deleted. The audit trail keeps the number and your reason.'
-        : 'Remove this diary comment? It is kept under Deleted. The audit trail keeps the number and your reason.');
+        ? 'Remove this diary entry? Its comments, likes and photos go with it to the Recycle Bin. The audit trail keeps the number and your reason.'
+        : 'Remove this diary comment? It goes to the Recycle Bin. The audit trail keeps the number and your reason.');
       form.appendChild(buildHiddenInput('csrf', csrf));
       form.appendChild(buildHiddenInput('player_id', String(row.author_player_id)));
       form.appendChild(buildHiddenInput('no', String(row.no || '')));

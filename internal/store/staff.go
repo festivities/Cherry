@@ -55,12 +55,10 @@ type Player struct {
 	Name       string
 	Identity   string
 	LastIP     string // last connected IP address (player_ips; "" when none recorded yet)
-	Country    string // the client's country, else the one looked up from the network (CountryByIP)
+	Country    string // looked up from the network of the last connection (geocountry.go); "" = not yet
 	Gems       int64
 	Cash       int64
 	Ban        *Ban
-	// CountryByIP is true when Country was looked up from the network because the client sent none.
-	CountryByIP bool
 }
 
 // staffAudit is the audit row of one staff change, written with its save.
@@ -92,19 +90,17 @@ func playerLocked(id int64) *Account {
 // playerOf is the staff view of acc. Caller holds AccountsMu.
 func playerOf(acc *Account) Player {
 	id := accountRows[acc].id
-	country, byIP := countryOfLocked(acc)
 	return Player{
-		ID:          id,
-		Aid:         acc.Aid,
-		AvatarCode:  AvatarCodeForID(acc.Aid),
-		Name:        acc.Name,
-		Identity:    acc.Identity,
-		LastIP:      lastIPOf(id),
-		Country:     country,
-		Gems:        acc.Gems,
-		Cash:        acc.Cash,
-		Ban:         acc.Ban,
-		CountryByIP: byIP,
+		ID:         id,
+		Aid:        acc.Aid,
+		AvatarCode: AvatarCodeForID(acc.Aid),
+		Name:       acc.Name,
+		Identity:   acc.Identity,
+		LastIP:     lastIPOf(id),
+		Country:    geoCountryOf(acc.Aid),
+		Gems:       acc.Gems,
+		Cash:       acc.Cash,
+		Ban:        acc.Ban,
 	}
 }
 
@@ -425,7 +421,7 @@ func renameCopiesLocked(aid, name string) error {
 }
 
 // RemovePlayerPost removes diary post number of the player with row id, with the comments and likes on it: the owner's in-game
-// delete (erasePostLocked, the one cascade), which keeps all of it in deleted_diary. The post, its cascade and the audit row
+// delete (erasePostLocked, the one cascade), which moves all of it to the Recycle Bin. The post, its cascade and the audit row
 // (number, reason) are one save. ErrNoItem when the post is not the player's.
 func RemovePlayerPost(id int64, no, reason, actor string) error {
 	reason, err := cleanReason(reason)
@@ -482,7 +478,7 @@ func RemovePlayerGuestbookEntry(id int64, no, reason, actor string) error {
 	return nil
 }
 
-// RemovePlayerComment removes diary comment number that the player with row id wrote; deleted_diary keeps it. One save with the
+// RemovePlayerComment removes diary comment number that the player with row id wrote; it goes to the Recycle Bin. One save with the
 // audit row (number, host = the post's owner, reason). ErrNoItem when the comment is not the player's.
 func RemovePlayerComment(id int64, no, reason, actor string) error {
 	reason, err := cleanReason(reason)

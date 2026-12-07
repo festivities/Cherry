@@ -149,7 +149,7 @@ var settings = []setting{
 	{"retention.idle-token-days", "30", "days an alias token may go unused before it is pruned; the device then signs in again"},
 	{"retention.chat-days", "30", "days the chat log keeps a player's message, then the sweep deletes it; 0 keeps every message"},
 	{"retention.ledger-days", "30", "days raw ledger lines are kept once their day is rolled up into the daily totals (30 at least); 0 keeps every line"},
-	{"geo.country-url", "https://api.country.is/", "country.is batch endpoint for the staff pages' country of avatars whose client sent none (their /24 or /48 network is sent, never the address); empty = off"},
+	{"geo.country-url", "https://api.country.is/", "country.is batch endpoint for the staff pages' country of every avatar (the /24 or /48 network of its last connection is sent, never the address); empty = off, the pages then show no new country"},
 	{"log.dir", "", "absolute directory for the log: hourly files cherry-YYYYMMDD-HH.log, gzipped when the hour ends (start-up and shutdown lines also go to stdout); empty = stdout only"},
 	{"log.keep-days", "14", "days the log files in log.dir are kept; 0 = no age limit"},
 	{"log.max-bytes", "26843545600", "bytes the log files in log.dir may take in all, oldest deleted first (default 25 GiB); 0 = no size limit"},

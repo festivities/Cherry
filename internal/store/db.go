@@ -566,22 +566,26 @@ CREATE TABLE player_ips (
 ALTER TABLE geo_countries ADD COLUMN network TEXT NOT NULL DEFAULT '';
 `
 
-// schemaV15 keeps deleted diary entries and comments (deleteddiary.go; owner decision 2026-12-07): one row each, with its
-// number, the entry it belongs to (its own number for an entry), the author's avatar id, when and by whom it was deleted, and
-// the item as JSON. The game only inserts rows. Only new objects: every v14 row carries over.
+// schemaV15 is the Recycle Bin (recyclebin.go; owner decision 2026-12-07). deleted_diary has one row for each deleted diary entry
+// or comment and each earlier version of an edited entry: its number, the entry it belongs to (its own number for an entry), the
+// author's avatar id, when and by whom, and the item as JSON; the game only inserts rows. media_files.binned is the time a picture
+// left the game and stayed for staff (empty = not in the bin), binned_by who did it. Additive only: every v14 row carries over.
 const schemaV15 = `
 CREATE TABLE deleted_diary (
 	id         INTEGER PRIMARY KEY,
-	kind       TEXT NOT NULL CHECK (kind IN ('post', 'comment')),
+	kind       TEXT NOT NULL CHECK (kind IN ('post', 'comment', 'version')),
 	no         TEXT NOT NULL,
 	diary_no   TEXT NOT NULL,
 	aid        TEXT NOT NULL,
 	deleted_at TEXT NOT NULL,
 	deleted_by TEXT NOT NULL,
-	data       TEXT NOT NULL,
-	UNIQUE (kind, no)
+	data       TEXT NOT NULL
 ) STRICT;
 CREATE INDEX deleted_diary_entry ON deleted_diary(diary_no, kind);
+
+ALTER TABLE media_files ADD COLUMN binned TEXT NOT NULL DEFAULT '';
+ALTER TABLE media_files ADD COLUMN binned_by TEXT NOT NULL DEFAULT '';
+CREATE INDEX media_files_binned ON media_files(binned, id) WHERE binned <> '';
 `
 
 // Path is the file the database was opened from.

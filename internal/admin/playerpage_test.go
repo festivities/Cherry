@@ -218,7 +218,7 @@ func TestExtendedGrantEachCurrencyAndMaterial(t *testing.T) {
 }
 
 // TestPlayerPageAvatarCodeIPCountryAndSearch verifies that /players/{id} displays the player's Avatar Code,
-// last connected IP, and last signed-in country (both client-sent and IP-looked-up), and that both /players?q=
+// last connected IP, and last signed-in country (the looked-up one, never the client's), and that both /players?q=
 // and global /search?q= find players by their Avatar Code (with or without hyphens, any case).
 func TestPlayerPageAvatarCodeIPCountryAndSearch(t *testing.T) {
 	fx := newFixture(t, devConfig())
@@ -237,32 +237,31 @@ func TestPlayerPageAvatarCodeIPCountryAndSearch(t *testing.T) {
 	store.AccountsMu.Unlock()
 	store.SetPlayerIPForTest(idClient, "203.0.113.42:5000")
 	store.SetPlayerIPForTest(idGeo, "198.51.100.88:5000")
-	store.SetGeoCountriesForTest(map[string]string{"6802": "ID"})
+	store.SetGeoCountriesForTest(map[string]string{"6801": "TH", "6802": "ID"})
 
 	codeAoi := store.AvatarCodeForID("6801")
 	codeRen := store.AvatarCodeForID("6802")
 
-	// Player page with client-sent country shows Avatar Code, full IP, and Japan (JP).
+	// The player page shows the Avatar Code, the full IP and the looked-up country, not the JP the client sent.
 	r1 := c.get(playerURL(idClient))
 	expect(t, r1, http.StatusOK)
 	checkPage(t, "player page Aoi", r1)
 	for _, want := range []string{
 		"<dt>Avatar code</dt><dd><span class=\"mono\">" + codeAoi + "</span></dd>",
 		"<dt>Last connected IP</dt><dd><span class=\"mono\">203.0.113.42</span></dd>",
-		"<dt>Last signed-in country</dt><dd>Japan <span class=\"muted small mono\">JP</span></dd>",
+		"<dt>Last signed-in country</dt><dd>Thailand <span class=\"muted small mono\">TH</span></dd>",
 	} {
 		if !strings.Contains(r1.body, want) {
 			t.Errorf("Aoi player page missing %q", want)
 		}
 	}
 
-	// Player page with IP-looked-up country shows Indonesia (ID) with "by IP".
 	r2 := c.get(playerURL(idGeo))
 	expect(t, r2, http.StatusOK)
 	for _, want := range []string{
 		"<dt>Avatar code</dt><dd><span class=\"mono\">" + codeRen + "</span></dd>",
 		"<dt>Last connected IP</dt><dd><span class=\"mono\">198.51.100.88</span></dd>",
-		"Indonesia", ">ID<", "by IP",
+		"Indonesia", ">ID<",
 	} {
 		if !strings.Contains(r2.body, want) {
 			t.Errorf("Ren player page missing %q", want)

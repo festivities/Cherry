@@ -69,7 +69,6 @@ var playerSections = []link{
 type playerPage struct {
 	Created, Seen            string
 	CountryName, CountryCode string
-	CountryByIP              bool       // true when Country was looked up from the player's network
 	Online                   *onlineRow // the live connection of the account, nil when it is not online now
 	Friends                  []link     // the accepted friends: a link to the player page when the friend has an account row
 	FriendTotal              int
@@ -165,7 +164,6 @@ func (s *Server) handlePlayer(w http.ResponseWriter, r *http.Request, sess sessi
 		Seen:        rfcDate(seen),
 		CountryName: countryName,
 		CountryCode: countryCode,
-		CountryByIP: p.CountryByIP,
 		Book:        book,
 		Sections:    playerSections,
 		FriendTotal: total,

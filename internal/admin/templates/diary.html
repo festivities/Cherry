@@ -1,29 +1,30 @@
 {{define "page"}}{{if .Diary.EntryNo}}<h1>Diary entry #{{.Diary.EntryNo}}</h1>
 <p class="actions-row"><a href="/diary">All diary entries</a></p>
 <section class="diary-feed">
-<p class="muted small">{{if .Diary.Start}}Comments {{.Diary.Start}}–{{.Diary.End}} of {{.Diary.Total}}, newest first, below the entry.{{else if .Diary.Total}}No comments on this page.{{else}}No comments on this entry.{{end}}</p>
-{{else}}{{if .Diary.Static}}<h1>Deleted diary entries</h1>
-<p class="muted">Diary entries and comments that a player or staff deleted, the latest delete first. They are gone from the game, photos included, and kept here under the author's avatar id. Kept since 2026-12-07.</p>
+<p class="muted small">{{if .Diary.Edits}}Edited {{.Diary.Edits}} {{if eq .Diary.Edits 1}}time{{else}}times{{end}}: the earlier versions follow the entry, the latest first. {{end}}{{if .Diary.Start}}Comments {{.Diary.Start}}–{{.Diary.End}} of {{.Diary.Total}}, newest first, below the entry.{{else if .Diary.Total}}No comments on this page.{{else}}No comments on this entry.{{end}}</p>
+{{else}}{{if .Diary.Bin}}<h1>Recycle Bin</h1>
+<p class="muted">Diary entries and comments that a player or staff deleted, and what entries looked like before each edit, the latest first. They are gone from the game, photos included, and stay here under the author's avatar id.</p>
+<p class="actions-row"><strong>Diary entries, comments and earlier versions</strong> · <a href="{{.Diary.PhotosHref}}">Photos</a></p>
+<form method="get" action="/bin" class="filters" role="search">
 {{else}}<h1>Diary entries</h1>
-<p class="muted">Diary entries and comments players posted, newest first, with attached diary photos shown inline. A removal takes the item out of the game (an entry goes with its comments, likes and photos) and keeps it under <a href="/diary?deleted=1">Deleted</a>. It needs a Discord sign-in in the last five minutes.</p>
-{{end}}<form method="get" action="/diary" class="filters" role="search">
-<input type="hidden" name="filter" value="1">
+<p class="muted">Diary entries and comments players posted, newest first, with attached diary photos shown inline. A removal moves the item to the <a href="/bin">Recycle Bin</a> (an entry goes with its comments, likes and photos). It needs a Discord sign-in in the last five minutes.</p>
+<form method="get" action="/diary" class="filters" role="search">
+{{end}}<input type="hidden" name="filter" value="1">
 <div class="filter-checks">
 <label class="check"><input type="checkbox" name="posts" value="1"{{if .Diary.Filter.Posts}} checked{{end}}> Diary entries</label>
 <label class="check"><input type="checkbox" name="comments" value="1"{{if .Diary.Filter.Comments}} checked{{end}}> Diary comments</label>
-<span class="filter-sep muted small">Entry media:</span>
+{{if .Diary.Bin}}<label class="check"><input type="checkbox" name="versions" value="1"{{if .Diary.Filter.Versions}} checked{{end}}> Earlier versions</label>
+{{end}}<span class="filter-sep muted small">Entry media:</span>
 <label class="check"><input type="checkbox" name="photos" value="1"{{if .Diary.Filter.WithPhotos}} checked{{end}}> With photos</label>
 <label class="check"><input type="checkbox" name="textonly" value="1"{{if .Diary.Filter.TextOnly}} checked{{end}}> Text only</label>
-<span class="filter-sep muted small">State:</span>
-<label class="check"><input type="checkbox" name="deleted" value="1"{{if .Diary.Filter.Deleted}} checked{{end}}> Deleted only</label>
 </div>
 <label><span class="label">Player</span>
 <input type="text" name="player" value="{{.Diary.Filter.Player}}" maxlength="100" placeholder="avatar id or part of the name"></label>
 <label><span class="label">Text</span>
 <input type="search" name="text" value="{{.Diary.Filter.Text}}" maxlength="100" placeholder="title or content"></label>
-<div class="actions"><button type="submit">Filter</button> <a href="/diary" class="button ghost">Clear</a></div>
+<div class="actions"><button type="submit">Filter</button> <a href="{{if .Diary.Bin}}/bin{{else}}/diary{{end}}" class="button ghost">Clear</a></div>
 </form>
-{{if .Diary.Static}}<section class="diary-feed">
+{{if .Diary.Bin}}<section class="diary-feed">
 {{else}}<section class="diary-feed" data-diary-feed data-live="{{if .Diary.Live}}1{{else}}0{{end}}" data-newest-post="{{.Diary.NewestPostID}}" data-newest-comment="{{.Diary.NewestCommentID}}" data-oldest-time="{{.Diary.OldestTime}}" data-oldest-no="{{.Diary.OldestNo}}" data-oldest-kind="{{.Diary.OldestKind}}" data-has-more="{{if .Diary.HasMore}}1{{else}}0{{end}}" data-query="{{.Diary.Query}}" data-live-href="{{.Diary.LiveHref}}" data-csrf="{{.CSRF}}">
 <div class="chat-bar">
 <span class="chat-status" data-diary-status></span>
@@ -35,12 +36,12 @@
 {{end}}<div class="diary-list" data-diary-list>
 {{range .Diary.Rows}}<article class="diary-card diary-kind-{{.Kind}}" data-kind="{{.Kind}}" data-no="{{.No}}" data-time-ms="{{.TimeMs}}" data-no-num="{{.NoNum}}">
 <div class="diary-meta">
-<span class="chat-kind diary-pill-{{.Kind}}">{{if eq .Kind "post"}}Entry{{else}}Comment{{end}}</span>
-{{if eq .Kind "post"}}<a href="/diary/{{.No}}">#{{.No}}</a>{{with .OpenState}}<span class="pill">{{.}}</span>{{end}}{{with .SharedNo}}<span>shares <a href="/diary/{{.}}">entry #{{.}}</a></span>{{end}}{{else}}<span>#{{.No}} on <a href="/diary/{{.PostNo}}">entry #{{.PostNo}}</a></span>{{end}}
+<span class="chat-kind diary-pill-{{.Kind}}">{{if eq .Kind "post"}}Entry{{else if eq .Kind "version"}}Earlier version{{else}}Comment{{end}}</span>
+{{if ne .Kind "comment"}}<a href="/diary/{{.No}}">#{{.No}}</a>{{with .OpenState}}<span class="pill">{{.}}</span>{{end}}{{if and .EditCount (not $.Diary.EntryNo)}}<a href="/diary/{{.No}}" class="pill warn">Edited {{.EditCount}}×</a>{{end}}{{with .SharedNo}}<span>shares <a href="/diary/{{.}}">entry #{{.}}</a></span>{{end}}{{else}}<span>#{{.No}} on <a href="/diary/{{.PostNo}}">entry #{{.PostNo}}</a></span>{{end}}
 <span>{{if .AuthorHref}}<a href="{{.AuthorHref}}">{{.AuthorName}}</a>{{else}}{{.AuthorName}}{{end}} <span class="muted small">{{.AuthorAid}}</span></span>
 {{if eq .Kind "comment"}}<span>on {{if .OwnerName}}{{if .OwnerHref}}<a href="{{.OwnerHref}}">{{.OwnerName}}</a>{{else}}{{.OwnerName}}{{end}} {{end}}<span class="muted small">{{.OwnerAid}}</span>'s diary</span>{{end}}
 {{with .Time}}<span class="muted small">{{.}} UTC</span>{{end}}
-{{if .DeletedAt}}<span class="pill error">Deleted {{.DeletedAt}} UTC by {{.DeletedBy}}</span>{{end}}
+{{if .DeletedAt}}<span class="pill {{if eq .Kind "version"}}warn{{else}}error{{end}}">{{if eq .Kind "version"}}Replaced{{else}}Deleted{{end}} {{.DeletedAt}} UTC by {{.DeletedBy}}</span>{{end}}
 </div>
 {{with .Title}}<p class="strong">{{.}}</p>{{end}}
 {{with .Content}}<p class="diary-text">{{.}}</p>{{end}}
@@ -50,7 +51,7 @@
 {{end}}<p class="small"><a href="/diary/{{.No}}">All comments ({{.CommentCount}})</a></p>
 </div>{{end}}
 {{if not .DeletedAt}}<div class="diary-actions">
-{{if .AuthorPlayerID}}<form method="post" action="{{if eq .Kind "post"}}/diary/remove-post{{else}}/diary/remove-comment{{end}}" class="row-form" data-confirm="{{if eq .Kind "post"}}Remove this diary entry? Its comments, likes and photos leave the game with it and are kept under Deleted. The audit trail keeps the number and your reason.{{else}}Remove this diary comment? It is kept under Deleted. The audit trail keeps the number and your reason.{{end}}">
+{{if .AuthorPlayerID}}<form method="post" action="{{if eq .Kind "post"}}/diary/remove-post{{else}}/diary/remove-comment{{end}}" class="row-form" data-confirm="{{if eq .Kind "post"}}Remove this diary entry? Its comments, likes and photos go with it to the Recycle Bin. The audit trail keeps the number and your reason.{{else}}Remove this diary comment? It goes to the Recycle Bin. The audit trail keeps the number and your reason.{{end}}">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="player_id" value="{{.AuthorPlayerID}}">
 <input type="hidden" name="no" value="{{.No}}">
@@ -60,7 +61,7 @@
 </div>{{end}}
 </article>{{else}}<p class="empty-state" data-diary-empty>No diary entries or comments match.</p>{{end}}
 </div>
-{{if .Diary.Static}}<p class="pager">{{with .Diary.NewerHref}}<a href="{{.}}">Newer</a>{{end}}{{if and .Diary.NewerHref .Diary.OlderHref}} · {{end}}{{with .Diary.OlderHref}}<a href="{{.}}">Older</a>{{end}}</p>
+{{if or .Diary.Bin .Diary.EntryNo}}<p class="pager">{{with .Diary.NewerHref}}<a href="{{.}}">Newer</a>{{end}}{{if and .Diary.NewerHref .Diary.OlderHref}} · {{end}}{{with .Diary.OlderHref}}<a href="{{.}}">Older</a>{{end}}</p>
 {{else}}<p class="pager chat-pager-fallback">{{with .Diary.NewerHref}}<a href="{{.}}">Newer</a> · {{end}}{{with .Diary.OlderHref}}<a href="{{.}}">Older</a> · {{end}}<a href="{{.Diary.NewestHref}}">Newest</a></p>
 <div class="chat-more" data-diary-more><button type="button" class="ghost" data-diary-load-older hidden>Load older</button><span class="muted small" data-diary-more-status></span></div>
 {{end}}</section>

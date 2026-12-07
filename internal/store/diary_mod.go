@@ -16,12 +16,12 @@ type DiaryModFilter struct {
 	TextOnly   bool   // when Posts is true: include posts with len(Images) == 0
 	Player     string // author avatar id (exact) or author name (case-insensitive substring); for comments also matches owner avatar id (exact) or owner name (case-insensitive substring)
 	Text       string // case-insensitive substring of title or content
-	Deleted    bool   // the kept deleted items instead of the live ones (DeletedDiarySearch; the live searches ignore it)
+	Versions   bool   // include the earlier versions of edited posts (BinSearch only)
 }
 
 // DiaryModRow is one diary entry or comment returned by the moderation search.
 type DiaryModRow struct {
-	Kind           string // "post" or "comment"
+	Kind           string // "post", "comment", or "version" (an earlier version of a post, recyclebin.go)
 	No             string // DiaryNo for post, CommentNo for comment
 	PostNo         string // DiaryNo of parent post for comment (empty for post)
 	Time           int64  // Unix milliseconds UTC (parsed from RegDate / Date; 0 if unparseable)
@@ -40,8 +40,9 @@ type DiaryModRow struct {
 	SharedNo       string        // for posts: DiaryNo of the original when the post shares another entry
 	CommentCount   int           // for posts: its comments
 	Comments       []DiaryModRow // for posts: its newest diaryModPreview comments, newest first
-	DeletedAt      string        // for a kept deleted item: RFC 3339 UTC ("" = live)
-	DeletedBy      string        // and who deleted it: DeletedByAvatar + avatar id, or DeletedByStaff + staff identity
+	EditCount      int           // for posts: its earlier versions in the Recycle Bin
+	DeletedAt      string        // for an item of the Recycle Bin: when it was deleted or replaced, RFC 3339 UTC ("" = live)
+	DeletedBy      string        // and who did it: DeletedByAvatar + avatar id, or DeletedByStaff + staff identity
 }
 
 const diaryModPreview = 3 // comments an entry carries in the list; DiaryModEntry has them all
@@ -294,16 +295,22 @@ func resolveDiaryPagePhotos(items []diaryModItem) ([]DiaryModRow, error) {
 	return rows, nil
 }
 
-// addComments sets the comment count and the newest comments of the posts in rows, whatever m's filter keeps.
-func (m diaryModMatcher) addComments(rows []DiaryModRow) {
+// addComments sets the comment count, the newest comments and the edit count of the posts in rows, whatever m's filter keeps.
+func (m diaryModMatcher) addComments(rows []DiaryModRow) error {
 	byPost := map[string][]diaryModItem{}
+	var posts []string
 	for _, r := range rows {
 		if r.Kind == "post" {
 			byPost[r.No] = nil
+			posts = append(posts, r.No)
 		}
 	}
-	if len(byPost) == 0 {
-		return
+	if len(posts) == 0 {
+		return nil
+	}
+	edits, err := binCounts(binVersion, posts)
+	if err != nil {
+		return err
 	}
 	m.filter = DiaryModFilter{Comments: true}
 	SocialMu.Lock()
@@ -320,18 +327,26 @@ func (m diaryModMatcher) addComments(rows []DiaryModRow) {
 		}
 		items := byPost[rows[i].No]
 		slices.SortFunc(items, compareDiaryModNewestFirst)
-		rows[i].CommentCount = len(items)
+		rows[i].CommentCount, rows[i].EditCount = len(items), edits[rows[i].No]
 		for _, it := range items[:min(len(items), diaryModPreview)] {
 			rows[i].Comments = append(rows[i].Comments, it.row)
 		}
 	}
+	return nil
 }
 
-// DiaryModEntry returns the diary entry with number no, live or deleted, and its comments [offset : offset+limit], deleted ones
-// included, newest first. The entry's CommentCount counts all of them. found is false when there is no such entry.
-func DiaryModEntry(no string, offset, limit int) (entry DiaryModRow, comments []DiaryModRow, found bool, err error) {
+// DiaryEntry is one diary entry with its history: the entry as it is, or as it was when it was deleted; its earlier versions,
+// the latest first; and a page of its comments, deleted ones included, newest first. Entry.CommentCount counts all of them.
+type DiaryEntry struct {
+	Entry              DiaryModRow
+	Versions, Comments []DiaryModRow
+}
+
+// DiaryModEntry returns the diary entry with number no, live or deleted, and its comments [offset : offset+limit]. found is false
+// when there is no such entry.
+func DiaryModEntry(no string, offset, limit int) (e DiaryEntry, found bool, err error) {
 	if limit < 1 || limit > 200 || offset < 0 {
-		return DiaryModRow{}, nil, false, fmt.Errorf("%w: invalid diary entry offset or limit", ErrBadInput)
+		return e, false, fmt.Errorf("%w: invalid diary entry offset or limit", ErrBadInput)
 	}
 	AccountsMu.Lock()
 	SocialMu.Lock()
@@ -349,31 +364,35 @@ func DiaryModEntry(no string, offset, limit int) (entry DiaryModRow, comments []
 	}
 	SocialMu.Unlock()
 	AccountsMu.Unlock()
-	deleted, err := m.deletedDiaryItems(`WHERE d.diary_no = ?`, no)
+	binned, err := m.binItems(`WHERE d.diary_no = ? ORDER BY d.id DESC`, no)
 	if err != nil {
-		return DiaryModRow{}, nil, false, err
+		return e, false, err
 	}
-	for _, it := range deleted {
-		if it.row.Kind == "comment" {
+	var versions []diaryModItem
+	for _, it := range binned {
+		switch {
+		case it.row.Kind == binComment:
 			items = append(items, it)
-		} else if post == nil {
+		case it.row.Kind == binVersion:
+			versions = append(versions, it)
+		case post == nil:
 			post = append(post, it)
 		}
 	}
 	if post == nil {
-		return DiaryModRow{}, nil, false, nil
+		return e, false, nil
 	}
-	rows, err := resolveDiaryPagePhotos(post)
+	rows, err := resolveDiaryPagePhotos(append(post, versions...))
 	if err != nil {
-		return DiaryModRow{}, nil, false, err
+		return e, false, err
 	}
-	entry = rows[0]
-	entry.CommentCount = len(items)
+	e.Entry, e.Versions = rows[0], rows[1:]
+	e.Entry.CommentCount, e.Entry.EditCount = len(items), len(versions)
 	slices.SortFunc(items, compareDiaryModNewestFirst)
 	for _, it := range items[min(offset, len(items)):min(offset+limit, len(items))] {
-		comments = append(comments, it.row)
+		e.Comments = append(e.Comments, it.row)
 	}
-	return entry, comments, true, nil
+	return e, true, nil
 }
 
 // DiaryModMaxIDs returns the highest numeric DiaryNo and CommentNo currently in memory.
@@ -433,8 +452,7 @@ func DiaryModSearch(f DiaryModFilter, offset, limit int) (rows []DiaryModRow, to
 	if err != nil {
 		return nil, 0, false, err
 	}
-	m.addComments(rows)
-	return rows, total, hasMore, nil
+	return rows, total, hasMore, m.addComments(rows)
 }
 
 // DiaryModBefore returns up to limit items matching f that fall strictly after (beforeTime, beforeNo, beforeKind)
@@ -478,8 +496,7 @@ func DiaryModBefore(f DiaryModFilter, beforeTime, beforeNo int64, beforeKind str
 	if err != nil {
 		return nil, false, err
 	}
-	m.addComments(rows)
-	return rows, hasMore, nil
+	return rows, hasMore, m.addComments(rows)
 }
 
 // DiaryModAfter returns newly created matching posts (with numeric DiaryNo > afterPost) and comments (with numeric CommentNo > afterComment),
@@ -555,6 +572,5 @@ func DiaryModAfter(f DiaryModFilter, afterPost, afterComment int64, limit int) (
 	if err != nil {
 		return nil, 0, 0, false, err
 	}
-	m.addComments(rows)
-	return rows, latestPost, latestComment, hasMore, nil
+	return rows, latestPost, latestComment, hasMore, m.addComments(rows)
 }

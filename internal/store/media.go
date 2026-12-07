@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -22,8 +23,9 @@ import (
 
 // Player pictures (slice 8.6b part 3, PLAN P11). Every stored picture has a row in media_files: its kind, the avatar id of the
 // account that uploaded it, the name of its file in the kind's folder and its size. Quotas count one owner's rows; a removal
-// (the player's own post delete, or a staff action) clears the references to a file and deletes the file with its row. The
-// rows are the record: they are read and written in the database, not kept in memory.
+// (the player's own delete or edit, or a staff action) clears the references to a file and moves it to the Recycle Bin
+// (recyclebin.go). Only superseded avatar and room renders and uploads nothing ever used are deleted with their row. The rows
+// are the record: they are read and written in the database, not kept in memory.
 
 // Picture kinds: the folder is the kind plus "-media" under the data directory.
 const (
@@ -46,6 +48,10 @@ type MediaFile struct {
 	File    string // the name in the kind's folder: hex SHA-256 of the key tuple, then ".img"
 	Size    int64
 	Created string // RFC 3339, UTC
+	// Binned is when the picture went to the Recycle Bin (RFC 3339, UTC; "" = it did not), BinnedBy who did it (DeletedByAvatar or
+	// DeletedByStaff and the id). Only mediaRow and MediaSearch read them.
+	Binned   string `json:",omitempty"`
+	BinnedBy string `json:",omitempty"`
 }
 
 // MediaFileName is the stored name of the key tuple a client names a picture by: its userid, its ctime and its oid.
@@ -145,8 +151,8 @@ type MediaKindTotal struct {
 
 // mediaRow reads the row where column = arg; found is false when there is none.
 func mediaRow(q Querier, column string, arg any) (f MediaFile, found bool, err error) {
-	err = q.QueryRow(`SELECT id, kind, owner, file, size, created FROM media_files WHERE `+column+` = ?`, arg).
-		Scan(&f.ID, &f.Kind, &f.Owner, &f.File, &f.Size, &f.Created)
+	err = q.QueryRow(`SELECT id, kind, owner, file, size, created, binned, binned_by FROM media_files WHERE `+column+` = ?`, arg).
+		Scan(&f.ID, &f.Kind, &f.Owner, &f.File, &f.Size, &f.Created, &f.Binned, &f.BinnedBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MediaFile{}, false, nil
 	}
@@ -203,18 +209,19 @@ func MediaRowByFile(file string) (MediaFile, bool, error) {
 	return f, found, err
 }
 
-// MediaOwnedBy reports whether the picture URL raw names a stored picture that the account aid uploaded. A URL with no row (a
-// file from before slice 8.6b part 3, or none) is not owned, and neither is one without a database.
+// MediaOwnedBy reports whether the picture URL raw names a stored picture that the account aid uploaded and may use. A URL with
+// no row (a file from before slice 8.6b part 3, or none) is not owned, and neither is one without a database or one in the
+// Recycle Bin: a picture staff removed cannot be posted again.
 func MediaOwnedBy(raw, aid string) bool {
 	file, ok := MediaRefFile(raw)
 	if !ok || aid == "" {
 		return false
 	}
 	f, found, err := MediaRowByFile(file)
-	return err == nil && found && f.Owner == aid
+	return err == nil && found && f.Owner == aid && f.Binned == ""
 }
 
-// PlayerMedia returns the newest limit pictures the player with row id uploaded, newest first.
+// PlayerMedia returns the newest limit pictures the player with row id uploaded, newest first, without the Recycle Bin's.
 func PlayerMedia(id int64, limit int) ([]MediaFile, error) {
 	AccountsMu.Lock()
 	acc := playerLocked(id)
@@ -232,7 +239,7 @@ func PlayerMedia(id int64, limit int) ([]MediaFile, error) {
 		return rows, nil
 	}
 	err := d.View(func(q Querier) error {
-		r, err := q.Query(`SELECT id, kind, owner, file, size, created FROM media_files WHERE owner = ? ORDER BY id DESC LIMIT ?`, aid, limit)
+		r, err := q.Query(`SELECT id, kind, owner, file, size, created FROM media_files WHERE owner = ? AND binned = '' ORDER BY id DESC LIMIT ?`, aid, limit)
 		if err != nil {
 			return err
 		}
@@ -255,19 +262,9 @@ func refersTo(raw, file string) bool {
 	return ok && f == file
 }
 
-// referencedFilesLocked is the set of stored files that must stay: the ones the live data names, and the pictures of kept deleted
-// diary entries. Caller holds AccountsMu and SocialMu.
+// referencedFilesLocked is the set of stored files the live data names: diary post images, profile photos and pictures, and
+// room thumbnails. Caller holds AccountsMu and SocialMu.
 func referencedFilesLocked() map[string]bool {
-	refs := liveFilesLocked()
-	for f := range deletedDiaryFiles {
-		refs[f] = true
-	}
-	return refs
-}
-
-// liveFilesLocked is the set of stored files the live data names: diary post images, profile photos and pictures, and room
-// thumbnails. Caller holds AccountsMu and SocialMu.
-func liveFilesLocked() map[string]bool {
 	refs := map[string]bool{}
 	add := func(raw string) {
 		if f, ok := MediaRefFile(raw); ok {
@@ -294,8 +291,8 @@ func liveFilesLocked() map[string]bool {
 	return refs
 }
 
-// unusedMediaLocked returns the rows of the pictures that the removed posts named, that owner uploaded and that nothing names
-// any more (referencedFilesLocked). Call it after DiaryPosts holds the new list. Caller holds AccountsMu and SocialMu.
+// unusedMediaLocked returns the rows of the pictures that the removed posts named, that owner uploaded and that the live data
+// no longer names. Call it after DiaryPosts holds the new list. Caller holds AccountsMu and SocialMu.
 func unusedMediaLocked(owner string, removed []DiaryPost) ([]MediaFile, error) {
 	d := attachedDB()
 	if d == nil {
@@ -332,7 +329,8 @@ func unusedMediaLocked(owner string, removed []DiaryPost) ([]MediaFile, error) {
 	return out, err
 }
 
-// saveSocialExtraLocked is SaveSocialLocked with extra run in the same transaction and, when audit is set, its audit row. Without a database it saves nothing (memory only) unless an audit row is due, which fails with ErrNoDatabase.
+// saveSocialExtraLocked is SaveSocialLocked with extra run in the same transaction and, when audit is set, its audit row. Without
+// a database it saves nothing (memory only) unless an audit row is due, which fails with ErrNoDatabase.
 // Caller holds SocialMu.
 func saveSocialExtraLocked(c SocialChange, extra func(*sql.Tx) error, audit *staffAudit) error {
 	d := attachedDB()
@@ -405,7 +403,8 @@ func RemoveMediaFiles(files []MediaFile) {
 }
 
 // EraseDiaryPost is the owner's in-game delete of diary post no (web handler /v4/diary2/erase): the post leaves the game with its
-// comments and likes, and all of it is kept (deleteddiary.go). A post that is not aid's is left alone, as the in-game delete always answers OK.
+// comments and likes, and all of it goes to the Recycle Bin. A post that is not aid's is left alone, as the in-game delete always
+// answers OK.
 func EraseDiaryPost(aid, no string) error {
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
@@ -415,8 +414,8 @@ func EraseDiaryPost(aid, no string) error {
 	return err
 }
 
-// erasePostLocked moves diary post no of aid with its comments and likes to deleted_diary, in one save (with audit when set). Its
-// pictures keep their rows and files; the game stops serving those that nothing live names. found is false when the post is not aid's (nothing is saved). Caller holds AccountsMu and SocialMu.
+// erasePostLocked moves diary post no of aid with its comments, its likes and the pictures only it named to the Recycle Bin, in one
+// save (with audit when set). found is false when the post is not aid's (nothing is saved). Caller holds AccountsMu and SocialMu.
 func erasePostLocked(aid, no string, audit *staffAudit) (found bool, err error) {
 	i := slices.IndexFunc(DiaryPosts, func(p DiaryPost) bool { return p.DiaryNo == no && p.AvatarID == aid })
 	if i < 0 {
@@ -444,22 +443,23 @@ func erasePostLocked(aid, no string, audit *staffAudit) (found bool, err error) 
 	}
 	gone := prevPosts[i]
 	DiaryPosts, DiaryComments, DiaryLikes = slices.Delete(slices.Clone(prevPosts), i, i+1), keptComments, keptLikes
-	err = saveSocialExtraLocked(SocialChange{Posts: []string{no}, Comments: comments, Likes: likes}, func(tx *sql.Tx) error {
-		return keepDeletedDiaryTx(tx, deletedBy(aid, audit), &gone, goneLikes, goneComments)
-	}, audit)
+	media, err := unusedMediaLocked(aid, []DiaryPost{gone})
+	if err == nil {
+		err = saveSocialExtraLocked(SocialChange{Posts: []string{no}, Comments: comments, Likes: likes}, func(tx *sql.Tx) error {
+			by := deletedBy(aid, audit)
+			return errors.Join(binCommentsTx(tx, by, goneComments...), binPostTx(tx, binPost, by, gone, goneLikes), binMediaTx(tx, by, media...))
+		}, audit)
+	}
 	if err != nil {
 		DiaryPosts, DiaryComments, DiaryLikes = prevPosts, prevComments, prevLikes
-		return true, err
 	}
-	keepDiaryFilesLocked(gone)
-	return true, nil
+	return true, err
 }
 
-// RemovePlayerMedia removes one stored picture (media row id mediaID) of the player with row id: the row, its file and every
-// reference to the file. A diary post loses that image and stays; a profile loses that photo or picture; a room preset loses its
-// thumbnail (the stock default is none). The changed posts and accounts, the row removal and the audit row (the row id, the
-// kind and the reason, never the picture) are one transaction; the file goes after the commit. ErrNoItem when the row is not
-// the player's.
+// RemovePlayerMedia moves one stored picture (media row id mediaID) of the player with row id to the Recycle Bin and clears every
+// reference to its file. A diary post loses that image and stays (the bin keeps the version that showed it); a profile loses that
+// photo or picture; a room preset loses its thumbnail (the stock default is none). All of it and the audit row (the row id, the
+// kind and the reason, never the picture) are one transaction. ErrNoItem when the row is not the player's or already in the bin.
 func RemovePlayerMedia(id, mediaID int64, reason, actor string) error {
 	reason, err := cleanReason(reason)
 	if err != nil {
@@ -485,15 +485,15 @@ func RemovePlayerMedia(id, mediaID int64, reason, actor string) error {
 	}); err != nil {
 		return err
 	}
-	if !found || row.Owner != acc.Aid || !mediaFileOK(row.File) {
+	if !found || row.Owner != acc.Aid || row.Binned != "" || !mediaFileOK(row.File) {
 		return ErrNoItem
 	}
 	return removeMediaLocked(d, row, reason, actor, playerTarget(id))
 }
 
 // removeMediaLocked is the body of a picture removal: the references to row's file go (posts, profiles, room thumbnails), the
-// row goes, and the audit row (target, the owner's aid, the row id and kind, the reason) is written in the same transaction; the
-// file goes after the commit. Caller holds AccountsMu and SocialMu, and d is the attached database.
+// picture and the posts as they were go to the Recycle Bin, and the audit row (target, the owner's aid, the row id and kind, the
+// reason) is written in the same transaction. Caller holds AccountsMu and SocialMu, and d is the attached database.
 func removeMediaLocked(d *DB, row MediaFile, reason, actor, target string) error {
 	var err error
 	site := callerSite()
@@ -586,7 +586,15 @@ func removeMediaLocked(d *DB, row MediaFile, reason, actor, target string) error
 		if err := saveSocialRowsTx(tx, SocialChange{Posts: changedPosts}); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`DELETE FROM media_files WHERE id = ?`, row.ID); err != nil {
+		by := DeletedByStaff + actor
+		for _, p := range prevPosts {
+			if slices.Contains(changedPosts, p.DiaryNo) {
+				if err := binPostTx(tx, binVersion, by, p, nil); err != nil {
+					return err
+				}
+			}
+		}
+		if err := binMediaTx(tx, by, row); err != nil {
 			return err
 		}
 		return auditTx(tx, actor, "remove-media", target, map[string]any{
@@ -605,7 +613,6 @@ func removeMediaLocked(d *DB, row MediaFile, reason, actor, target string) error
 		checkNotMissed(changedAccs, site)
 		netCheckSocial(d, site)
 	}
-	RemoveMediaFiles([]MediaFile{row})
 	return nil
 }
 
@@ -631,7 +638,7 @@ func SaveProfileImageLocked(acc *Account, next ProfileImage) error {
 	if d := attachedDB(); d != nil {
 		refs := referencedFilesLocked()
 		err := d.View(func(q Querier) error {
-			r, err := q.Query(`SELECT id, kind, owner, file, size, created FROM media_files WHERE owner = ? AND kind = ?`, acc.Aid, MediaProfile)
+			r, err := q.Query(`SELECT id, kind, owner, file, size, created FROM media_files WHERE owner = ? AND kind = ? AND binned = ''`, acc.Aid, MediaProfile)
 			if err != nil {
 				return err
 			}
@@ -665,7 +672,7 @@ func SaveProfileImageLocked(acc *Account, next ProfileImage) error {
 }
 
 // unusedOwnerMediaByURLsLocked finds the media_files rows owned by owner (optionally filtered to kind when non-empty)
-// named by urls that are no longer in refs. Caller holds AccountsMu and SocialMu.
+// named by urls that are no longer in refs, without the Recycle Bin's. Caller holds AccountsMu and SocialMu.
 func unusedOwnerMediaByURLsLocked(owner, kind string, urls []string, refs map[string]bool) ([]MediaFile, error) {
 	d := attachedDB()
 	if d == nil || len(urls) == 0 {
@@ -687,7 +694,7 @@ func unusedOwnerMediaByURLsLocked(owner, kind string, urls []string, refs map[st
 			if err != nil {
 				return err
 			}
-			if found && row.Owner == owner && (kind == "" || row.Kind == kind) {
+			if found && row.Owner == owner && row.Binned == "" && (kind == "" || row.Kind == kind) {
 				out = append(out, row)
 			}
 		}
@@ -724,8 +731,8 @@ func SaveRoomPresetsLocked(acc *Account, next map[string]RoomPreset, supersededU
 	return nil
 }
 
-// SaveProfilePhotosLocked updates acc.DiaryProfile and deletes any superseded profile-photo rows/files owned by acc.Aid
-// that are no longer referenced anywhere, in one transaction. Caller holds AccountsMu and does not hold SocialMu.
+// SaveProfilePhotosLocked updates acc.DiaryProfile and moves the superseded profile photos of acc.Aid that are no longer
+// referenced anywhere to the Recycle Bin, in one transaction. Caller holds AccountsMu and does not hold SocialMu.
 func SaveProfilePhotosLocked(acc *Account, next *DiaryProfile, supersededURLs ...string) error {
 	SocialMu.Lock()
 	defer SocialMu.Unlock()
@@ -742,18 +749,17 @@ func SaveProfilePhotosLocked(acc *Account, next *DiaryProfile, supersededURLs ..
 	}
 	var extra func(*sql.Tx) error
 	if len(stale) > 0 {
-		extra = func(tx *sql.Tx) error { return deleteMediaRowsTx(tx, stale) }
+		extra = func(tx *sql.Tx) error { return binMediaTx(tx, deletedBy(acc.Aid, nil), stale...) }
 	}
 	if err := commitLocked(nil, []*Account{acc}, 0, callerSite(), nil, extra); err != nil {
 		acc.DiaryProfile = prev
 		return err
 	}
-	RemoveMediaFiles(stale)
 	return nil
 }
 
-// ModifyDiaryPost applies edit to aid's diary post diaryNo and deletes any diary media rows/files that the old post
-// referenced and nothing references anymore, in one transaction. Returns the updated post and whether it was found.
+// ModifyDiaryPost applies edit to aid's diary post diaryNo. The post as it was, and the pictures it named that nothing references
+// any more, go to the Recycle Bin in the same transaction. Returns the updated post and whether it was found.
 // Caller holds neither AccountsMu nor SocialMu.
 func ModifyDiaryPost(aid, diaryNo string, edit func(*DiaryPost)) (DiaryPost, bool, error) {
 	AccountsMu.Lock()
@@ -766,16 +772,21 @@ func ModifyDiaryPost(aid, diaryNo string, edit func(*DiaryPost)) (DiaryPost, boo
 	}
 	old := DiaryPosts[idx]
 	edit(&DiaryPosts[idx])
+	if reflect.DeepEqual(old, DiaryPosts[idx]) {
+		return old, true, nil
+	}
 	stale, err := unusedMediaLocked(aid, []DiaryPost{old})
 	if err != nil {
 		DiaryPosts[idx] = old
 		return DiaryPost{}, true, err
 	}
-	if err := saveSocialExtraLocked(SocialChange{Posts: []string{diaryNo}}, func(tx *sql.Tx) error { return deleteMediaRowsTx(tx, stale) }, nil); err != nil {
+	if err := saveSocialExtraLocked(SocialChange{Posts: []string{diaryNo}}, func(tx *sql.Tx) error {
+		by := deletedBy(aid, nil)
+		return errors.Join(binPostTx(tx, binVersion, by, old, nil), binMediaTx(tx, by, stale...))
+	}, nil); err != nil {
 		DiaryPosts[idx] = old
 		return DiaryPost{}, true, err
 	}
-	RemoveMediaFiles(stale)
 	return DiaryPosts[idx], true, nil
 }
 
@@ -831,8 +842,8 @@ func deletedAvatarMediaLocked(q Querier) (aids map[string]bool, files map[string
 	return aids, files, rows.Err()
 }
 
-// PruneStaleMedia deletes media_files rows (and their .img files) that are neither referenced by live accounts/posts nor
-// preserved for an unrestored deleted avatar, provided they are at least minAge old (protecting in-flight uploads). It
+// PruneStaleMedia deletes media_files rows (and their .img files) that are neither referenced by live accounts/posts nor in the
+// Recycle Bin nor preserved for an unrestored deleted avatar, provided they are at least minAge old (protecting in-flight uploads). It
 // also removes unreferenced orphan .img files on disk under {profile,room,diary}-media older than minAge.
 func PruneStaleMedia(now time.Time, minAge time.Duration) (rowsDeleted int, bytesFreed int64, orphanFiles int, err error) {
 	AccountsMu.Lock()
@@ -853,17 +864,17 @@ func PruneStaleMedia(now time.Time, minAge time.Duration) (rowsDeleted int, byte
 			return err
 		}
 		deletedFiles = df
-		r, err := q.Query(`SELECT id, kind, owner, file, size, created FROM media_files`)
+		r, err := q.Query(`SELECT id, kind, owner, file, size, created, binned FROM media_files`)
 		if err != nil {
 			return err
 		}
 		defer r.Close()
 		for r.Next() {
 			var f MediaFile
-			if err := r.Scan(&f.ID, &f.Kind, &f.Owner, &f.File, &f.Size, &f.Created); err != nil {
+			if err := r.Scan(&f.ID, &f.Kind, &f.Owner, &f.File, &f.Size, &f.Created, &f.Binned); err != nil {
 				return err
 			}
-			protected := refs[f.File] || deletedFiles[f.File] || deletedAids[f.Owner]
+			protected := f.Binned != "" || refs[f.File] || deletedFiles[f.File] || deletedAids[f.Owner]
 			if protected {
 				keptFiles[f.File] = true
 				continue
