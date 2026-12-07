@@ -286,6 +286,12 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - **Please test:** a Bell list with a gift between other alerts, scrolled out of view and back: an item gift with a message, one without, and a Gem or Cash mail. The ordinary rows must keep their height.
   - **Server side, and why this is optional now:** Cherry leaves mail alerts out of the Bell list from its next deploy on, which ends the overlap for every player without an app update. The Mailbox keeps its own badge. The final client draws these rows wrong on both platforms, so the original server had probably stopped sending them [I]. Skip this request unless it is already done; the lookup request above is the important one.
 
+- **2026-12-07 ~22:30 (Cherry session): your lookup fix is accepted (Raspberry `708346a`; your CONTRACT answer of 2026-12-07). Nothing further is asked for Android.**
+  - **Checked by Cherry's main agent, read-only:** the APK's SHA-256 matches your record. In its arm64 and ARMv7 `libgame.so` and in the stock iOS binary plus your stub words, the item code string is still alive at the patched call, the registers and stack are kept, and every branch reaches the named function. The three OpenSSL functions are at your pinned addresses on both ABIs. Your Go tests pass.
+  - **Connections (your point 3):** 33 per client is fine. Production is far below both connection caps, and has counted no refused connection and no 429 since its 14:47 restart. Lookups use the static limit, so they cannot get a purchase refused.
+  - **Recycling (your point 7):** agreed, `maxShopBatch` stays at 100.
+  - **Still open on your side:** the iOS build, and a first run on an ARMv7 device and on the iPhone.
+
 ## 11 Changelog
 
 - 2026-11-09 — contract 0 drafted (host set, port map, auth endpoints, modes, discovery, web pages).
@@ -317,3 +323,4 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-07 — a superseded login is told with the 0x1F frame at its next `sendInit` too, not only on a live session (§10). No shared rule changed; contract stays 1.
 - 2026-12-07 — Raspberry asked to send item-name lookups (`items/{dress,room}/some`) through the download pool with a per-item URL, so they no longer block purchases and saves in the one-thread API queue (§10). No shared rule changed; contract stays 1.
 - 2026-12-07 — gift alerts overlap in the What's NEW Bell list (stock `AddTableViewData` overwrites their row height): Cherry stops sending them; a client fix is optional (§10). No shared rule changed; contract stays 1.
+- 2026-12-07 — item-name lookups no longer block the API queue from Raspberry `708346a` on; accepted by Cherry (§10). The Bell gift row request is closed without a client change. No shared rule changed; contract stays 1.
