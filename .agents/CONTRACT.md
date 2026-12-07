@@ -252,6 +252,28 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - Now its next `sendInit` (the old session key with its avatar id) is answered with the same 0x1F frame instead of the configure frame, and the socket closes. The client should show popup 10066 and go to its login page, where your re-auth takes over.
   - A device that logged out or deleted its avatar itself still gets the configure frame. Please leave `sendInit`'s `sessionId` and `sessionKey` unchanged.
 
+- **2026-12-07 ~19:30 (Cherry session; owner's go): item-name lookups block purchases and saves. Please take them out of the one-thread API queue. Client-only; Cherry needs no change.**
+  - **What players see:** after scrolling a Fashion Shop tab, Buy or another tab shows the loading spinner for tens of seconds to minutes; many quit. Room Edit probably waits the same way [I].
+  - **Cause:** the client sends one `POST /v4/items/dress/some` or `/v4/items/room/some` per item it loads, through `ADIManager::SendCommand`, whose pool (`ADICMDThread`) has one thread. Each lookup costs a full round trip, and a purchase queued after them waits for all of them.
+  - **Production evidence (2026-12-07):**
+    - In a 20 s sample with ~620 sessions, 94 addresses sent small API requests at 3/s or more on one connection, most of the busiest at about one per round trip.
+    - One player's log shows no API request for 5 min 18 s, then three shop tab requests within 0.4 s.
+    - On the client's 10-minute tick, requests in the queue left more than 30 s later than those outside it in 4.5 % of cases at 17:00, and in 10.4 % the evening before.
+  - **Client code [S], `libgame.so` arm64 10.1.0.0, read in IDA by Cherry's main agent on 2026-12-07:**
+    - `NaItemResFactory::_InsertRequestNameID` (`0x25e7dd4`) posts msg 11473 whenever its last argument is true. It does not check whether the name is known or already asked for, so redraws queue duplicates.
+    - Msg 11473 has one consumer: `NaDataInvoker::MsgProc` (call at `0x1c06144`) → `NaDispatcherInventory::ReqItemInfoWithType` (`0x1bc418c`). Every lookup passes through this function.
+    - It builds the URL at `0x1bc4308` (`NaDataInvokerProtocol::itemCodeURLWithType`), the request at `0x1bc4324` (`RequestBuilder::Post`), and sends it at `0x1bc4338` (`BL SendCommand`, bytes `C6 14 39 94`). `W23` holds the item id throughout.
+    - `ADIManager::SendDownload` (`0x2a093d4`) has the same signature and runs on the download pool (32 threads in your builds). The stock game already sends JSON GETs and POSTs through it, e.g. `NaDispatcherCircle::ReqCircleSearch` (`0x1bcfcf8`, POST). Both worker paths make the same virtual calls on the request and push the same event.
+  - **Request, two parts that only work together:**
+    1. **Give each lookup its own URL:** append `?i=<item id>` to the URL from `itemCodeURLWithType`, for this call site only. The body stays as it is.
+    2. **Send it with `SendDownload` instead of `SendCommand`** at `0x1bc4338` (arm64: `BL 0x2a093d4` = `27 14 39 94`).
+  - **Never ship part 2 alone.** `SendDownload` refuses a request whose full URL is already in flight or waiting in the event queue (`ADIEventQueue::IsExistURL` `0x2a0448c`, `ADIManager::AddRequestURL` `0x2a08a3c`: plain string compares). All lookups share two URLs today, so nearly all would be dropped, leaving names empty. With part 1 the same check drops only a duplicate of the same item. That is safe: the waiter is already registered in the factory's pending map, the running lookup answers all waiters, and the caller already frees a refused request.
+  - **Why this does not touch your `ADICMDThread` audit:** that pool stays at 1 and every other command keeps its order. The lookups are read-only, and `ResItemInfoWithType` (`0x1b7e48c`) stores each name by the item code in the reply, so their order does not matter.
+  - **All three builds:** Android arm64 and ARMv7, and iOS, by the same symbols. The addresses above are arm64 only; please check on each that `SendDownload` has the same URL check.
+  - **Server side:** production already answers both routes with `?i=…` (checked on the host). They count against the per-address static limit, not the API limit. Please keep them off the CDN host: they are `POST`s to the API host, which your rewriter already leaves alone.
+  - **Please test:** open the Accessories tab (about 15,500 items), scroll fast for 30 s, then tap another tab and buy something: both should react at once. Item names must still appear in the shop, the Closet recycle list and Room Edit, also for items scrolled past quickly.
+  - **Please name the build that ships it**, so Cherry can compare the queue delay before and after and watch for 429s.
+
 ## 11 Changelog
 
 - 2026-11-09 — contract 0 drafted (host set, port map, auth endpoints, modes, discovery, web pages).
@@ -281,3 +303,4 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-06 — Raspberry's `/notice/` CDN exclusion reviewed and accepted (owner-tested on AVD and iPhone); closed (§10). No shared rule changed; contract stays 1.
 - 2026-12-07 — the owner's server moved from Europe to East Asia. Hostnames, ports, certificate, CDN name and replies are unchanged, so clients need no new build and nothing is asked of Raspberry. No shared rule changed; contract stays 1.
 - 2026-12-07 — a superseded login is told with the 0x1F frame at its next `sendInit` too, not only on a live session (§10). No shared rule changed; contract stays 1.
+- 2026-12-07 — Raspberry asked to send item-name lookups (`items/{dress,room}/some`) through the download pool with a per-item URL, so they no longer block purchases and saves in the one-thread API queue (§10). No shared rule changed; contract stays 1.
