@@ -116,21 +116,21 @@ func AddMediaFile(f MediaFile) error {
 	})
 }
 
-// MediaUsage is the bytes of every picture (all kinds together) that owner holds: the player's quota counts these. A picture in
-// the Recycle Bin does not count (owner, 2026-12-08), so deleting one makes room for another.
+// MediaUsage is the bytes of every picture (all kinds together) that owner holds, the Recycle Bin's included: the player's quota
+// counts these.
 func MediaUsage(owner string) (bytes int64, err error) {
 	d := attachedDB()
 	if d == nil {
 		return 0, ErrNoDatabase
 	}
 	err = d.View(func(q Querier) error {
-		return q.QueryRow(`SELECT COALESCE(SUM(size), 0) FROM media_files WHERE owner = ? AND binned = ''`, owner).Scan(&bytes)
+		return q.QueryRow(`SELECT COALESCE(SUM(size), 0) FROM media_files WHERE owner = ?`, owner).Scan(&bytes)
 	})
 	return bytes, err
 }
 
-// MediaTotals is the pictures the database holds per kind (one query over media_files; a kind with none is absent), the Recycle
-// Bin's included: they take up the disk too. The server-wide cap sums their bytes and the dashboard shows them.
+// MediaTotals is the pictures the database holds per kind (one query over media_files; a kind with none is absent). The
+// server-wide cap sums their bytes and the dashboard shows them.
 func MediaTotals() (map[string]MediaKindTotal, error) {
 	d := attachedDB()
 	if d == nil {
