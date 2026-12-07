@@ -1,4 +1,8 @@
-{{define "page"}}<h1>Diary entries</h1>
+{{define "page"}}{{if .Diary.EntryNo}}<h1>Diary entry #{{.Diary.EntryNo}}</h1>
+<p class="actions-row"><a href="/diary">All diary entries</a></p>
+<section class="diary-feed">
+<p class="muted small">{{if .Diary.Start}}Comments {{.Diary.Start}}–{{.Diary.End}} of {{.Diary.Total}}, newest first, below the entry.{{else if .Diary.Total}}No comments on this page.{{else}}No comments on this entry.{{end}}</p>
+{{else}}<h1>Diary entries</h1>
 <p class="muted">Diary entries and comments players posted, newest first, with attached diary photos shown inline. Removals delete the item (and for an entry, its comments, likes, and unreferenced photos) and need a Discord sign-in in the last five minutes.</p>
 <form method="get" action="/diary" class="filters" role="search">
 <input type="hidden" name="filter" value="1">
@@ -23,11 +27,11 @@
 <a href="{{.Diary.LiveHref}}" class="button ghost" data-diary-jump{{if .Diary.Live}} hidden{{end}}>Jump to live</a>
 </div>
 {{if gt .Diary.Total 0}}<p class="muted small" data-diary-summary>Showing {{.Diary.Start}}–{{.Diary.End}} of {{.Diary.Total}} matching items.</p>{{end}}
-<div class="diary-list" data-diary-list>
+{{end}}<div class="diary-list" data-diary-list>
 {{range .Diary.Rows}}<article class="diary-card diary-kind-{{.Kind}}" data-kind="{{.Kind}}" data-no="{{.No}}" data-time-ms="{{.TimeMs}}" data-no-num="{{.NoNum}}">
 <div class="diary-meta">
 <span class="chat-kind diary-pill-{{.Kind}}">{{if eq .Kind "post"}}Entry{{else}}Comment{{end}}</span>
-{{if eq .Kind "post"}}<span>#{{.No}}</span>{{with .OpenState}}<span class="pill">{{.}}</span>{{end}}{{else}}<span>#{{.No}} on entry #{{.PostNo}}</span>{{end}}
+{{if eq .Kind "post"}}<a href="/diary/{{.No}}">#{{.No}}</a>{{with .OpenState}}<span class="pill">{{.}}</span>{{end}}{{with .SharedNo}}<span>shares <a href="/diary/{{.}}">entry #{{.}}</a></span>{{end}}{{else}}<span>#{{.No}} on <a href="/diary/{{.PostNo}}">entry #{{.PostNo}}</a></span>{{end}}
 <span>{{if .AuthorHref}}<a href="{{.AuthorHref}}">{{.AuthorName}}</a>{{else}}{{.AuthorName}}{{end}} <span class="muted small">{{.AuthorAid}}</span></span>
 {{if eq .Kind "comment"}}<span>on {{if .OwnerName}}{{if .OwnerHref}}<a href="{{.OwnerHref}}">{{.OwnerName}}</a>{{else}}{{.OwnerName}}{{end}} {{end}}<span class="muted small">{{.OwnerAid}}</span>'s diary</span>{{end}}
 {{with .Time}}<span class="muted small">{{.}} UTC</span>{{end}}
@@ -35,6 +39,10 @@
 {{with .Title}}<p class="strong">{{.}}</p>{{end}}
 {{with .Content}}<p class="diary-text">{{.}}</p>{{end}}
 {{if .PhotoIDs}}<div class="diary-thumbs">{{range .PhotoIDs}}<a href="/photos/{{.}}/file"><img src="/photos/{{.}}/file" alt="Diary photo #{{.}}" loading="lazy" class="diary-thumb"></a>{{end}}</div>{{else if .HasPhotos}}<p class="muted small">Photo attached (no stored media row).</p>{{end}}
+{{if and .CommentCount (not $.Diary.EntryNo)}}<div class="diary-comments">
+{{range .Comments}}<p class="diary-text small">{{if .AuthorHref}}<a href="{{.AuthorHref}}">{{.AuthorName}}</a>{{else}}{{.AuthorName}}{{end}} <span class="muted">{{.AuthorAid}}{{with .Time}} · {{.}} UTC{{end}}</span> {{.Content}}</p>
+{{end}}<p class="small"><a href="/diary/{{.No}}">All comments ({{.CommentCount}})</a></p>
+</div>{{end}}
 <div class="diary-actions">
 {{if .AuthorPlayerID}}<form method="post" action="{{if eq .Kind "post"}}/diary/remove-post{{else}}/diary/remove-comment{{end}}" class="row-form" data-confirm="{{if eq .Kind "post"}}Remove this diary entry? Its comments, likes and unreferenced photos go with it. The audit trail keeps the number and your reason.{{else}}Remove this diary comment? The audit trail keeps the number and your reason.{{end}}">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -46,7 +54,8 @@
 </div>
 </article>{{else}}<p class="empty-state" data-diary-empty>No diary entries or comments match.</p>{{end}}
 </div>
-<p class="pager chat-pager-fallback">{{with .Diary.NewerHref}}<a href="{{.}}">Newer</a> · {{end}}{{with .Diary.OlderHref}}<a href="{{.}}">Older</a> · {{end}}<a href="{{.Diary.NewestHref}}">Newest</a></p>
+{{if .Diary.EntryNo}}<p class="pager">{{with .Diary.NewerHref}}<a href="{{.}}">Newer comments</a>{{end}}{{if and .Diary.NewerHref .Diary.OlderHref}} · {{end}}{{with .Diary.OlderHref}}<a href="{{.}}">Older comments</a>{{end}}</p>
+{{else}}<p class="pager chat-pager-fallback">{{with .Diary.NewerHref}}<a href="{{.}}">Newer</a> · {{end}}{{with .Diary.OlderHref}}<a href="{{.}}">Older</a> · {{end}}<a href="{{.Diary.NewestHref}}">Newest</a></p>
 <div class="chat-more" data-diary-more><button type="button" class="ghost" data-diary-load-older hidden>Load older</button><span class="muted small" data-diary-more-status></span></div>
-</section>
+{{end}}</section>
 {{end}}

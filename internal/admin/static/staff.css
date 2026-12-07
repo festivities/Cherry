@@ -427,6 +427,8 @@ tr.chat-new td { animation: chatNewRow 1.8s ease-out; }
   display: block; max-width: 11rem; max-height: 11rem; border-radius: 8px;
   border: 1px solid var(--line); object-fit: cover; background: var(--surface-2);
 }
+.diary-comments { margin-top: .6rem; padding-left: .75rem; border-left: 3px solid var(--line); }
+.diary-comments p { margin: .3rem 0; }
 .diary-actions { margin-top: .6rem; padding-top: .55rem; border-top: 1px solid var(--line); }
 
 /* item naming catalog (/items) */

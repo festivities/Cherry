@@ -33,10 +33,15 @@ type DiaryModRow struct {
 	OwnerPlayerID  int64  // for comments: diary owner's accounts row id (0 if none)
 	Title          string // for posts
 	Content        string
-	OpenState      string  // for posts ("public", "friend", "private", etc.)
-	HasPhotos      bool    // for posts: len(Images) > 0
-	PhotoIDs       []int64 // resolved media_files.id values for inline /photos/{id}/file thumbnails
+	OpenState      string        // for posts ("public", "friend", "private", etc.)
+	HasPhotos      bool          // for posts: len(Images) > 0
+	PhotoIDs       []int64       // resolved media_files.id values for inline /photos/{id}/file thumbnails
+	SharedNo       string        // for posts: DiaryNo of the original when the post shares another entry
+	CommentCount   int           // for posts: its comments
+	Comments       []DiaryModRow // for posts: its newest diaryModPreview comments, newest first
 }
+
+const diaryModPreview = 3 // comments an entry carries in the list; DiaryModEntry has them all
 
 type diaryAccInfo struct {
 	id   int64
@@ -127,15 +132,6 @@ func (m diaryModMatcher) matchPost(p DiaryPost) (diaryModItem, bool) {
 	if t == 0 {
 		rawDate = p.RegDate
 	}
-	var photoFiles []string
-	if hasPhotos {
-		photoFiles = make([]string, 0, len(p.Images))
-		for _, img := range p.Images {
-			if file, ok := MediaRefFile(img.ImageURL); ok {
-				photoFiles = append(photoFiles, file)
-			}
-		}
-	}
 	noNum, noValid := parseDiaryNo(p.DiaryNo)
 	return diaryModItem{
 		row: DiaryModRow{
@@ -150,11 +146,23 @@ func (m diaryModMatcher) matchPost(p DiaryPost) (diaryModItem, bool) {
 			Content:        p.Content,
 			OpenState:      p.OpenState,
 			HasPhotos:      hasPhotos,
+			SharedNo:       p.ScrapDiaryNo,
 		},
 		noNum:      noNum,
 		noValid:    noValid,
-		photoFiles: photoFiles,
+		photoFiles: diaryImageFiles(p.Images),
 	}, true
+}
+
+// diaryImageFiles is the stored files (media_files.file) that a post's pictures name.
+func diaryImageFiles(images []DiaryImage) []string {
+	var files []string
+	for _, img := range images {
+		if file, ok := MediaRefFile(img.ImageURL); ok {
+			files = append(files, file)
+		}
+	}
+	return files
 }
 
 func (m diaryModMatcher) matchComment(c DiaryComment) (diaryModItem, bool) {
@@ -283,6 +291,77 @@ func resolveDiaryPagePhotos(items []diaryModItem) ([]DiaryModRow, error) {
 	return rows, nil
 }
 
+// addComments sets the comment count and the newest comments of the posts in rows, whatever m's filter keeps.
+func (m diaryModMatcher) addComments(rows []DiaryModRow) {
+	byPost := map[string][]diaryModItem{}
+	for _, r := range rows {
+		if r.Kind == "post" {
+			byPost[r.No] = nil
+		}
+	}
+	if len(byPost) == 0 {
+		return
+	}
+	m.filter = DiaryModFilter{Comments: true}
+	SocialMu.Lock()
+	for _, c := range DiaryComments {
+		if list, ok := byPost[c.DiaryNo]; ok {
+			it, _ := m.matchComment(c)
+			byPost[c.DiaryNo] = append(list, it)
+		}
+	}
+	SocialMu.Unlock()
+	for i := range rows {
+		if rows[i].Kind != "post" {
+			continue
+		}
+		items := byPost[rows[i].No]
+		slices.SortFunc(items, compareDiaryModNewestFirst)
+		rows[i].CommentCount = len(items)
+		for _, it := range items[:min(len(items), diaryModPreview)] {
+			rows[i].Comments = append(rows[i].Comments, it.row)
+		}
+	}
+}
+
+// DiaryModEntry returns the diary entry with number no and its comments [offset : offset+limit], newest first. The entry's
+// CommentCount counts all of them. found is false when there is no such entry.
+func DiaryModEntry(no string, offset, limit int) (entry DiaryModRow, comments []DiaryModRow, found bool, err error) {
+	if limit < 1 || limit > 200 || offset < 0 {
+		return DiaryModRow{}, nil, false, fmt.Errorf("%w: invalid diary entry offset or limit", ErrBadInput)
+	}
+	AccountsMu.Lock()
+	SocialMu.Lock()
+	m := newDiaryModMatcher(DiaryModFilter{Posts: true, Comments: true, WithPhotos: true, TextOnly: true})
+	var post, items []diaryModItem
+	if i := slices.IndexFunc(DiaryPosts, func(p DiaryPost) bool { return p.DiaryNo == no }); i >= 0 {
+		it, _ := m.matchPost(DiaryPosts[i])
+		post = append(post, it)
+		for _, c := range DiaryComments {
+			if c.DiaryNo == no {
+				it, _ := m.matchComment(c)
+				items = append(items, it)
+			}
+		}
+	}
+	SocialMu.Unlock()
+	AccountsMu.Unlock()
+	if post == nil {
+		return DiaryModRow{}, nil, false, nil
+	}
+	rows, err := resolveDiaryPagePhotos(post)
+	if err != nil {
+		return DiaryModRow{}, nil, false, err
+	}
+	entry = rows[0]
+	entry.CommentCount = len(items)
+	slices.SortFunc(items, compareDiaryModNewestFirst)
+	for _, it := range items[min(offset, len(items)):min(offset+limit, len(items))] {
+		comments = append(comments, it.row)
+	}
+	return entry, comments, true, nil
+}
+
 // DiaryModMaxIDs returns the highest numeric DiaryNo and CommentNo currently in memory.
 func DiaryModMaxIDs() (maxPost, maxComment int64) {
 	SocialMu.Lock()
@@ -340,6 +419,7 @@ func DiaryModSearch(f DiaryModFilter, offset, limit int) (rows []DiaryModRow, to
 	if err != nil {
 		return nil, 0, false, err
 	}
+	m.addComments(rows)
 	return rows, total, hasMore, nil
 }
 
@@ -384,6 +464,7 @@ func DiaryModBefore(f DiaryModFilter, beforeTime, beforeNo int64, beforeKind str
 	if err != nil {
 		return nil, false, err
 	}
+	m.addComments(rows)
 	return rows, hasMore, nil
 }
 
@@ -460,5 +541,6 @@ func DiaryModAfter(f DiaryModFilter, afterPost, afterComment int64, limit int) (
 	if err != nil {
 		return nil, 0, 0, false, err
 	}
+	m.addComments(rows)
 	return rows, latestPost, latestComment, hasMore, nil
 }

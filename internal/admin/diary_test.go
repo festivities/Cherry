@@ -360,3 +360,90 @@ func TestBackTo(t *testing.T) {
 		}
 	}
 }
+
+// TestDiaryEntryPageAndComments: an entry in the list shows its newest three comments and links to its page, a comment links
+// to its entry, the page has every comment in pages, and a comment removed there returns there.
+func TestDiaryEntryPageAndComments(t *testing.T) {
+	store.ResetSocial()
+	t.Cleanup(store.ResetSocial)
+	fx := newFixture(t, devConfig())
+	c := fx.client()
+	expect(t, c.get("/diary/61"), http.StatusUnauthorized)
+	c.signInDev("owner")
+	author := seedPlayer(t, "dev-de1", "9741", "Author", 0)
+	commenter := seedPlayer(t, "dev-de2", "9742", "Commenter", 0)
+
+	store.SocialMu.Lock()
+	store.DiaryPosts = []store.DiaryPost{
+		{DiaryNo: "62", AvatarID: "9742", RegDate: "1700000002000", Content: "look at this", ScrapAvatarID: "9741", ScrapDiaryNo: "61"},
+		{DiaryNo: "61", AvatarID: "9741", RegDate: "1700000001000", Content: "the original"},
+	}
+	err := store.SaveSocialLocked(store.SocialChange{Posts: []string{"61", "62"}, Scalars: true})
+	for i := 1; i <= 102 && err == nil; i++ {
+		no := strconv.Itoa(i)
+		store.DiaryComments = append(store.DiaryComments, store.DiaryComment{CommentNo: no, DiaryNo: "61", OwnerAvatarID: "9741",
+			CommentAvatarID: "9742", Content: "<i>remark " + no + ".", Date: strconv.Itoa(1700000100000 + i)})
+		err = store.SaveSocialLocked(store.SocialChange{Comments: []string{no}})
+	}
+	store.SocialMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	has := func(path string, want, not []string) {
+		t.Helper()
+		r := c.get(path)
+		expect(t, r, http.StatusOK)
+		checkPage(t, path, r)
+		for _, s := range want {
+			if !strings.Contains(r.body, s) {
+				t.Errorf("%s does not show %q", path, s)
+			}
+		}
+		for _, s := range not {
+			if strings.Contains(r.body, s) {
+				t.Errorf("%s shows %q", path, s)
+			}
+		}
+	}
+	has("/diary?filter=1&posts=1&textonly=1",
+		[]string{`<a href="/diary/61">All comments (102)</a>`, "&lt;i&gt;remark 102.", "remark 100.", `shares <a href="/diary/61">entry #61</a>`},
+		[]string{"remark 99.", "All comments (0)"})
+	has("/diary?filter=1&comments=1", []string{`#102 on <a href="/diary/61">entry #61</a>`}, nil)
+	has("/diary/61", []string{"the original", "Comments 1–100 of 102", "remark 102.", "remark 3.", `href="/diary/61?page=2"`, `href="/diary" aria-current="page"`},
+		[]string{"remark 2.", "All comments (", "data-diary-feed", "diary.js"})
+	has("/diary/61?page=2", []string{"the original", "Comments 101–102 of 102", "remark 1.", "remark 2.", `href="/diary/61?page=1"`}, []string{"remark 3.", "?page=3"})
+	has("/diary/62", []string{"look at this", "No comments on this entry."}, nil)
+	has(fmt.Sprintf("/players/%d", author), []string{`<a href="/diary/61">61</a>`, `player=9741&amp;posts=1&amp;textonly=1">Diary entries by this player</a>`}, nil)
+	expect(t, c.get("/diary/99"), http.StatusNotFound)
+	expect(t, c.get("/diary/6x"), http.StatusBadRequest)
+	expect(t, c.get("/diary/61?page=0"), http.StatusBadRequest)
+
+	j := c.get("/diary.json?before_time=1700000001500&before_no=1&before_kind=post")
+	expect(t, j, http.StatusOK)
+	var out struct{ Rows []diaryRow }
+	if err := json.Unmarshal([]byte(j.body), &out); err != nil || len(out.Rows) != 1 {
+		t.Fatalf("older rows = %+v (err %v)", out.Rows, err)
+	}
+	if e := out.Rows[0]; e.CommentCount != 102 || len(e.Comments) != 3 || e.Comments[0].No != "102" {
+		t.Errorf("entry 61 in the JSON = %+v", e)
+	}
+
+	for _, tc := range []struct {
+		action, no, referer, want string
+		pid                       int64
+	}{
+		{"remove-comment", "1", "/diary/61?page=2", "/diary/61?notice=comment-removed&page=2", commenter},
+		{"remove-comment", "2", "/diary/61/x", "/diary?notice=comment-removed", commenter},
+		{"remove-post", "61", "/diary/61", "/diary?notice=post-removed", author},
+	} {
+		form := url.Values{"csrf": {c.csrf()}, "player_id": {strconv.FormatInt(tc.pid, 10)}, "no": {tc.no}}
+		req := c.req(http.MethodPost, "/diary/"+tc.action, form)
+		req.Header.Set("Referer", tc.referer)
+		r := c.send(req)
+		expect(t, r, http.StatusSeeOther)
+		if loc := r.Header.Get("Location"); loc != tc.want {
+			t.Errorf("%s %s from %s goes to %q, want %q", tc.action, tc.no, tc.referer, loc, tc.want)
+		}
+	}
+}

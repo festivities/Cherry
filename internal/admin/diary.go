@@ -2,6 +2,7 @@ package admin
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -12,11 +13,15 @@ import (
 )
 
 const (
-	diaryPageSize = 50
-	diaryMaxPage  = 1_000_000
+	diaryPageSize    = 50
+	diaryCommentPage = 100 // comments on an entry's own page
+	diaryMaxPage     = 1_000_000
 )
 
+// diaryPage is the list of /diary, or with EntryNo one entry's page: the entry, then its comments.
+
 type diaryPage struct {
+	EntryNo         string
 	Filter          store.DiaryModFilter
 	Rows            []diaryRow
 	Total           int
@@ -37,24 +42,27 @@ type diaryPage struct {
 }
 
 type diaryRow struct {
-	Kind           string  `json:"kind"`
-	No             string  `json:"no"`
-	NoNum          int64   `json:"no_num"`
-	PostNo         string  `json:"post_no"`
-	Time           string  `json:"time"`
-	TimeMs         int64   `json:"time_ms"`
-	AuthorAid      string  `json:"author_aid"`
-	AuthorName     string  `json:"author_name"`
-	AuthorHref     string  `json:"author_href"`
-	AuthorPlayerID int64   `json:"author_player_id"`
-	OwnerAid       string  `json:"owner_aid"`
-	OwnerName      string  `json:"owner_name"`
-	OwnerHref      string  `json:"owner_href"`
-	Title          string  `json:"title"`
-	Content        string  `json:"content"`
-	OpenState      string  `json:"open_state"`
-	HasPhotos      bool    `json:"has_photos"`
-	PhotoIDs       []int64 `json:"photo_ids"`
+	Kind           string     `json:"kind"`
+	No             string     `json:"no"`
+	NoNum          int64      `json:"no_num"`
+	PostNo         string     `json:"post_no"`
+	Time           string     `json:"time"`
+	TimeMs         int64      `json:"time_ms"`
+	AuthorAid      string     `json:"author_aid"`
+	AuthorName     string     `json:"author_name"`
+	AuthorHref     string     `json:"author_href"`
+	AuthorPlayerID int64      `json:"author_player_id"`
+	OwnerAid       string     `json:"owner_aid"`
+	OwnerName      string     `json:"owner_name"`
+	OwnerHref      string     `json:"owner_href"`
+	Title          string     `json:"title"`
+	Content        string     `json:"content"`
+	OpenState      string     `json:"open_state"`
+	HasPhotos      bool       `json:"has_photos"`
+	PhotoIDs       []int64    `json:"photo_ids"`
+	SharedNo       string     `json:"shared_no"`
+	CommentCount   int        `json:"comment_count"`
+	Comments       []diaryRow `json:"comments"`
 }
 
 func diaryFilterOf(q url.Values) (store.DiaryModFilter, bool, string) {
@@ -166,24 +174,72 @@ func diaryRows(in []store.DiaryModRow) []diaryRow {
 			OpenState:      r.OpenState,
 			HasPhotos:      r.HasPhotos,
 			PhotoIDs:       photoIDs,
+			SharedNo:       r.SharedNo,
+			CommentCount:   r.CommentCount,
+			Comments:       diaryRows(r.Comments),
 		})
 	}
 	return rows
 }
 
+// diaryPageNumber reads ?page= (1 without one); ok is false (and the reply written) for a malformed one.
+func (s *Server) diaryPageNumber(w http.ResponseWriter, r *http.Request) (page int, ok bool) {
+	raw := r.URL.Query()["page"]
+	if len(raw) == 0 {
+		return 1, true
+	}
+	n, err := strconv.Atoi(raw[0])
+	if len(raw) != 1 || err != nil || n < 1 || n > diaryMaxPage {
+		s.fail(w, http.StatusBadRequest, "The page number is not valid.")
+		return 0, false
+	}
+	return n, true
+}
+
+// handleDiaryEntry: GET /diary/{no}. One diary entry and its comments, newest first, diaryCommentPage to a page.
+func (s *Server) handleDiaryEntry(w http.ResponseWriter, r *http.Request, sess session) {
+	no := r.PathValue("no")
+	if len(no) > 40 || !allDigits(no) {
+		s.fail(w, http.StatusBadRequest, "The entry number is not valid.")
+		return
+	}
+	page, ok := s.diaryPageNumber(w, r)
+	if !ok {
+		return
+	}
+	offset := (page - 1) * diaryCommentPage
+	entry, comments, found, err := store.DiaryModEntry(no, offset, diaryCommentPage)
+	if err != nil {
+		s.storeError(w, err)
+		return
+	}
+	if !found {
+		s.fail(w, http.StatusNotFound, "No such diary entry. It may have been removed.")
+		return
+	}
+	dp := diaryPage{EntryNo: no, Rows: diaryRows(append([]store.DiaryModRow{entry}, comments...)), Total: entry.CommentCount}
+	if len(comments) > 0 {
+		dp.Start, dp.End = offset+1, offset+len(comments)
+	}
+	if page > 1 {
+		dp.NewerHref = fmt.Sprintf("/diary/%s?page=%d", no, page-1)
+	}
+	if offset+len(comments) < entry.CommentCount && len(comments) > 0 {
+		dp.OlderHref = fmt.Sprintf("/diary/%s?page=%d", no, page+1)
+	}
+	v := s.base(r, sess, "Diary entry #"+no)
+	v.Crumbs = []link{{Href: "/diary", Label: "Diary entries"}, {Label: "#" + no}}
+	v.Diary = dp
+	s.render(w, http.StatusOK, "diary", v)
+}
+
 // handleDiary: GET /diary. Moderation view over diary entries and diary comments, newest first, with inline photos.
 func (s *Server) handleDiary(w http.ResponseWriter, r *http.Request, sess session) {
-	q := r.URL.Query()
-	page := 1
-	if raw := q["page"]; len(raw) > 0 {
-		n, err := strconv.Atoi(raw[0])
-		if len(raw) != 1 || err != nil || n < 1 || n > diaryMaxPage {
-			s.fail(w, http.StatusBadRequest, "The page number is not valid.")
-			return
-		}
-		page = n
+	page, ok := s.diaryPageNumber(w, r)
+	if !ok {
+		return
 	}
-	f, explicit, problem := diaryFilterOf(q)
+	f, explicit, problem := diaryFilterOf(r.URL.Query())
 	if problem != "" {
 		s.fail(w, http.StatusBadRequest, problem)
 		return
@@ -336,7 +392,14 @@ func (s *Server) diaryRemoval(remove func(id int64, no, reason, actor string) er
 			s.storeError(w, err)
 			return
 		}
-		redirect(w, http.StatusSeeOther, backTo(r, "/diary", notice))
+		path := "/diary"
+		// A comment removed on its entry's page returns there; a removed entry has no page any more.
+		if u, err := url.Parse(r.Referer()); err == nil && notice == "comment-removed" {
+			if entry, ok := strings.CutPrefix(u.Path, "/diary/"); ok && allDigits(entry) {
+				path = u.Path
+			}
+		}
+		redirect(w, http.StatusSeeOther, backTo(r, path, notice))
 	}
 }
 

@@ -296,6 +296,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /chat.json", s.jsonPage(s.handleChatJSON))
 	mux.HandleFunc("GET /diary", s.page(s.handleDiary))
 	mux.HandleFunc("GET /diary.json", s.jsonPage(s.handleDiaryJSON))
+	mux.HandleFunc("GET /diary/{no}", s.page(s.handleDiaryEntry))
 	mux.HandleFunc("POST /diary/remove-post", s.action(maxBodySmall, s.handleDiaryRemovePost))
 	mux.HandleFunc("POST /diary/remove-comment", s.action(maxBodySmall, s.handleDiaryRemoveComment))
 	mux.HandleFunc("GET /circles", s.page(s.handleCircles))

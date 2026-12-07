@@ -1,6 +1,6 @@
 {{define "page"}}<h1>Player #{{.Player.ID}}{{with .Player.Name}} <span class="muted">{{.}}</span>{{end}}</h1>
 <nav class="jump" aria-label="Sections">{{range .Page.Sections}}<a href="{{.Href}}">{{.Label}}</a>{{end}}</nav>
-<p class="actions-row"><a href="/mail?player={{.Player.ID}}">Send mail to this player</a> · <a href="/audit?target=player:{{.Player.ID}}">Audit rows for this player</a>{{if ne .Player.Aid "0"}} · <a href="/chat?player={{.Player.Aid}}">Chat by this player</a> · <a href="/photos?player={{.Player.Aid}}">Photos by this player</a>{{end}}</p>
+<p class="actions-row"><a href="/mail?player={{.Player.ID}}">Send mail to this player</a> · <a href="/audit?target=player:{{.Player.ID}}">Audit rows for this player</a>{{if ne .Player.Aid "0"}} · <a href="/chat?player={{.Player.Aid}}">Chat by this player</a> · <a href="/photos?player={{.Player.Aid}}">Photos by this player</a> · <a href="/diary?filter=1&amp;photos=1&amp;player={{.Player.Aid}}&amp;posts=1&amp;textonly=1">Diary entries by this player</a>{{end}}</p>
 {{if .Page.CanMove}}<p class="actions-row"><a href="/players/{{.Player.ID}}/avatar/move">Move this avatar to another Discord account</a></p>{{end}}
 
 <section id="overview" class="page-section">
@@ -181,7 +181,7 @@
 <div class="scroll"><table>
 <thead><tr><th>Post</th><th>Date (UTC)</th><th>Text (first 80 characters)</th><th>Photo</th><th>Remove</th></tr></thead>
 <tbody>
-{{range .Posts}}<tr><td>{{.No}}</td><td>{{.Date}}</td><td>{{.Text}}</td><td>{{if .Photo}}yes{{else}}no{{end}}</td><td>
+{{range .Posts}}<tr><td><a href="/diary/{{.No}}">{{.No}}</a></td><td>{{.Date}}</td><td>{{.Text}}</td><td>{{if .Photo}}yes{{else}}no{{end}}</td><td>
 <form method="post" action="/players/{{$.Player.ID}}/posts/{{.No}}/remove" class="row-form" data-confirm="Remove this diary post? Its comments and likes go with it. The audit trail keeps the number and your reason."><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="text" name="reason" maxlength="200" placeholder="Reason (optional)" aria-label="Reason"> <button type="submit" class="danger">Remove</button></form></td></tr>
 {{else}}<tr class="empty"><td colspan="5">No diary posts.</td></tr>{{end}}
@@ -203,7 +203,7 @@
 <div class="scroll"><table>
 <thead><tr><th>Comment</th><th>Post</th><th>Owner of the post</th><th>Date (UTC)</th><th>Text (first 80 characters)</th><th>Remove</th></tr></thead>
 <tbody>
-{{range .Comments}}<tr><td>{{.No}}</td><td>{{.Post}}</td><td>{{.Host}}</td><td>{{.Date}}</td><td>{{.Text}}</td><td>
+{{range .Comments}}<tr><td>{{.No}}</td><td><a href="/diary/{{.Post}}">{{.Post}}</a></td><td>{{.Host}}</td><td>{{.Date}}</td><td>{{.Text}}</td><td>
 <form method="post" action="/players/{{$.Player.ID}}/comments/{{.No}}/remove" class="row-form" data-confirm="Remove this diary comment? The audit trail keeps the number and your reason."><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="text" name="reason" maxlength="200" placeholder="Reason (optional)" aria-label="Reason"> <button type="submit" class="danger">Remove</button></form></td></tr>
 {{else}}<tr class="empty"><td colspan="6">No diary comments.</td></tr>{{end}}

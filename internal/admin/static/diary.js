@@ -108,6 +108,30 @@
     parent.appendChild(aidSpan);
   }
 
+  function appendEntryLink(parent, no, text) {
+    var a = document.createElement('a');
+    a.setAttribute('href', '/diary/' + encodeURIComponent(String(no || '')));
+    a.textContent = text;
+    parent.appendChild(a);
+  }
+
+  function buildComments(row) {
+    var box = document.createElement('div');
+    box.className = 'diary-comments';
+    (Array.isArray(row.comments) ? row.comments : []).forEach(function (c) {
+      var p = document.createElement('p');
+      p.className = 'diary-text small';
+      appendLinkedName(p, c.author_name, c.author_aid + (c.time ? ' \u00b7 ' + c.time + ' UTC' : ''), c.author_href);
+      p.appendChild(document.createTextNode(' ' + (c.content || '')));
+      box.appendChild(p);
+    });
+    var all = document.createElement('p');
+    all.className = 'small';
+    appendEntryLink(all, row.no, 'All comments (' + String(row.comment_count) + ')');
+    box.appendChild(all);
+    return box;
+  }
+
   function buildHiddenInput(name, value) {
     var input = document.createElement('input');
     input.type = 'hidden';
@@ -136,7 +160,7 @@
 
     var numSpan = document.createElement('span');
     if (kind === 'post') {
-      numSpan.textContent = '#' + (row.no || '');
+      appendEntryLink(numSpan, row.no, '#' + (row.no || ''));
       meta.appendChild(numSpan);
       if (row.open_state) {
         meta.appendChild(document.createTextNode(' '));
@@ -145,8 +169,16 @@
         statePill.textContent = row.open_state;
         meta.appendChild(statePill);
       }
+      if (row.shared_no) {
+        var shared = document.createElement('span');
+        shared.appendChild(document.createTextNode('shares '));
+        appendEntryLink(shared, row.shared_no, 'entry #' + row.shared_no);
+        meta.appendChild(document.createTextNode(' '));
+        meta.appendChild(shared);
+      }
     } else {
-      numSpan.textContent = '#' + (row.no || '') + ' on entry #' + (row.post_no || '');
+      numSpan.appendChild(document.createTextNode('#' + (row.no || '') + ' on '));
+      appendEntryLink(numSpan, row.post_no, 'entry #' + (row.post_no || ''));
       meta.appendChild(numSpan);
     }
     meta.appendChild(document.createTextNode(' '));
@@ -217,6 +249,10 @@
       article.appendChild(noMedia);
     }
 
+    if (kind === 'post' && row.comment_count > 0) {
+      article.appendChild(buildComments(row));
+    }
+
     var actions = document.createElement('div');
     actions.className = 'diary-actions';
     if (row.author_player_id > 0) {
@@ -235,9 +271,8 @@
       reason.type = 'text';
       reason.name = 'reason';
       reason.maxLength = 200;
-      reason.placeholder = 'Reason';
+      reason.placeholder = 'Reason (optional)';
       reason.setAttribute('aria-label', 'Reason for removing ' + kind + ' #' + String(row.no || ''));
-      reason.required = true;
       form.appendChild(reason);
       form.appendChild(document.createTextNode(' '));
 

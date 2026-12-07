@@ -30,6 +30,9 @@
 <dt>Date (UTC)</dt><dd>{{.Date}}</dd>
 {{with .Title}}<dt>Title</dt><dd>{{.}}</dd>{{end}}
 <dt>Text as stored</dt><dd>{{if .Text}}{{.Text}}{{else}}<span class="muted">(empty)</span>{{end}}</dd>
+{{if or .Photos .Missing}}<dt>Photos</dt><dd>{{if .Photos}}<div class="diary-thumbs">{{range .Photos}}<a href="/photos/{{.}}/file"><img src="/photos/{{.}}/file" alt="Reported photo #{{.}}" loading="lazy" class="diary-thumb"></a>{{end}}</div>{{end}}{{if .Missing}}<span class="muted">{{.Missing}} no longer stored</span>{{end}}</dd>{{end}}
+{{with .Shared}}<dt>Shares</dt><dd><a href="/diary/{{.}}">Entry #{{.}}</a> <span class="muted small">(any photo belongs to that entry)</span></dd>{{end}}
+{{with .Entry}}<dt>Diary entry</dt><dd>{{if $.Report.Item.EntryLive}}<a href="/diary/{{.}}">Open entry #{{.}} and its comments</a>{{else}}<span class="muted">Entry #{{.}} has been removed since.</span>{{end}}</dd>{{end}}
 </dl>
 {{else}}<p class="flash warn">The item is gone: it was removed or swept after the report came in. Number {{.No}}.</p>{{end}}
 {{end}}

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -235,4 +236,75 @@ func TestChatReportDetailShowsTheLines(t *testing.T) {
 		t.Error("the page shows a line of another player")
 	}
 	checkPage(t, "chat report detail", c.get(fmt.Sprintf("/reports/%d", r.ID)))
+}
+
+// TestReportShowsTheReportedPhotos: a diary report shows the post's picture and links to the entry; a shared post shows the
+// original's. A report from before the snapshot kept pictures shows the present ones. After the post is gone the page says so.
+func TestReportShowsTheReportedPhotos(t *testing.T) {
+	store.ResetSocial()
+	t.Cleanup(store.ResetSocial)
+	fx := newFixture(t, devConfig())
+	c := fx.client()
+	c.signInDev("owner")
+	seedPlayer(t, "dev-rp1", "4201", "Reporter", 0)
+	seedPlayer(t, "dev-rp2", "4202", "Target", 0)
+	pic := seedPicture(t, store.MediaDiary, "4202", "1760000301", pngBytes(t))
+	image := func(ctime string) store.DiaryImage {
+		return store.DiaryImage{ImageURL: store.DiaryDownloadPath + "?userid=4202&ctime=" + ctime + "&oid=4202_" + ctime}
+	}
+	store.SocialMu.Lock()
+	store.DiaryPosts = []store.DiaryPost{
+		{DiaryNo: "71", AvatarID: "4202", RegDate: "1700000000000", Content: "words", Images: []store.DiaryImage{image("1760000301"), image("1760000999")}},
+		{DiaryNo: "72", AvatarID: "4202", RegDate: "1700000000000", ScrapAvatarID: "4202", ScrapDiaryNo: "71"},
+	}
+	store.DiaryComments = []store.DiaryComment{{CommentNo: "5", DiaryNo: "71", OwnerAvatarID: "4202", CommentAvatarID: "4202", Content: "rude", Date: "1700000001000"}}
+	store.SocialMu.Unlock()
+	in := store.ReportIn{Source: store.ReportDiary, Reporter: "4201", Target: "4202", Reason: "R5", RefID: "71"}
+	post := seedReport(t, in)
+	in.RefID = "72"
+	shared := seedReport(t, in)
+	in.Source, in.RefID = store.ReportDiaryComment, "5"
+	comment := seedReport(t, in)
+	if n := len(post.Snapshot().Item.Photos); n != 2 {
+		t.Fatalf("the snapshot keeps %d pictures, want 2", n)
+	}
+	old, err := fxReportDetail(t, fx, post, func(it *store.ReportItem) { it.Photos = nil })
+	if err != nil || len(old.Item.Photos) != 1 || old.Item.Photos[0] != pic.ID || old.Item.Missing != 1 {
+		t.Errorf("a report without kept pictures = %+v (err %v)", old.Item, err)
+	}
+
+	img := fmt.Sprintf(`<img src="/photos/%d/file" alt="Reported photo #%d"`, pic.ID, pic.ID)
+	link := `<a href="/diary/71">Open entry #71 and its comments</a>`
+	check := func(id int64, want ...string) {
+		t.Helper()
+		r := c.get(fmt.Sprintf("/reports/%d", id))
+		checkPage(t, "report", r)
+		for _, s := range want {
+			if !strings.Contains(r.body, s) {
+				t.Errorf("report %d does not show %q", id, s)
+			}
+		}
+	}
+	check(post.ID, img, "1 no longer stored", link)
+	check(shared.ID, img, `<a href="/diary/71">Entry #71</a>`, `<a href="/diary/72">Open entry #72`)
+	check(comment.ID, "rude", link)
+
+	store.SocialMu.Lock()
+	store.DiaryPosts = nil
+	store.SocialMu.Unlock()
+	check(post.ID, img, "Entry #71 has been removed since.")
+	check(comment.ID, "Entry #71 has been removed since.")
+}
+
+// fxReportDetail is the page data of a report whose snapshot item change has altered.
+func fxReportDetail(t *testing.T, fx *fixture, row store.ReportRow, change func(*store.ReportItem)) (reportDetail, error) {
+	t.Helper()
+	snap := row.Snapshot()
+	change(snap.Item)
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row.Context = string(raw)
+	return fx.s.reportDetailOf(row)
 }

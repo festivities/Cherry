@@ -72,6 +72,11 @@ type reportItemView struct {
 	AuthorHref            string
 	Nickname, Date, Title string
 	Text                  string
+	Photos                []int64 // a diary post's pictures that are still stored
+	Missing               int     // and how many are not
+	Shared                string  // the entry a shared post shows, whose pictures they are
+	Entry                 string  // the diary entry of a post or comment
+	EntryLive             bool    // it still has its page
 }
 
 // reportDetail is one report on its page: the facts, the snapshot and the handling.
@@ -244,6 +249,21 @@ func (s *Server) reportDetailOf(row store.ReportRow) (reportDetail, error) {
 	if it := snap.Item; it != nil {
 		det.Item = &reportItemView{Found: it.Found, No: it.No, Post: it.Post, Author: it.Author, AuthorHref: s.aidHref(it.Author),
 			Nickname: it.Nickname, Date: msDate(it.Date), Title: it.Title, Text: it.Text}
+		switch row.Source {
+		case store.ReportDiary:
+			e, err := store.ReportedEntryOf(*it)
+			if err != nil {
+				return reportDetail{}, err
+			}
+			det.Item.Photos, det.Item.Missing, det.Item.Shared = e.PhotoIDs, e.Missing, e.Shared
+			det.Item.Entry, det.Item.EntryLive = it.No, e.Live
+		case store.ReportDiaryComment:
+			e, err := store.ReportedEntryOf(store.ReportItem{No: it.Post})
+			if err != nil {
+				return reportDetail{}, err
+			}
+			det.Item.Entry, det.Item.EntryLive = it.Post, e.Live
+		}
 	}
 	if snap.Line != nil {
 		l := s.reportLine(*snap.Line)

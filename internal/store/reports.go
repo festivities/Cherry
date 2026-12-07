@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -96,16 +97,41 @@ type ReportSnapshot struct {
 }
 
 // ReportItem is the reported diary post, comment, guestbook entry or reply as it is stored now: Found is false when it no
-// longer exists (its No is the reference id the report named).
+// longer exists (its No is the reference id the report named). Shared and Photos are a diary post's: the number of the entry
+// it shares, and the stored files (media_files.file) of the pictures it showed, which for a shared post are the original's.
 type ReportItem struct {
-	Found    bool   `json:"found"`
-	No       string `json:"no"`
-	Post     string `json:"post,omitempty"`
-	Author   string `json:"author,omitempty"`
-	Nickname string `json:"nickname,omitempty"`
-	Date     string `json:"date,omitempty"`
-	Title    string `json:"title,omitempty"`
-	Text     string `json:"text,omitempty"`
+	Found    bool     `json:"found"`
+	No       string   `json:"no"`
+	Post     string   `json:"post,omitempty"`
+	Author   string   `json:"author,omitempty"`
+	Nickname string   `json:"nickname,omitempty"`
+	Date     string   `json:"date,omitempty"`
+	Title    string   `json:"title,omitempty"`
+	Text     string   `json:"text,omitempty"`
+	Shared   string   `json:"shared,omitempty"`
+	Photos   []string `json:"photos,omitempty"`
+}
+
+// ReportedEntry is the diary entry a report is about, as it is now, and its pictures.
+type ReportedEntry struct {
+	Live     bool    // the entry still exists
+	Shared   string  // the number of the entry it shares ("" = none)
+	PhotoIDs []int64 // its pictures that are still stored (media_files.id)
+	Missing  int     // its pictures that are not
+}
+
+// ReportedEntryOf looks up the diary post it names. The pictures are the ones the report kept; a report from before they were
+// kept (2026-12-07) shows the post's present ones.
+func ReportedEntryOf(it ReportItem) (ReportedEntry, error) {
+	now := reportItemOf(ReportIn{Source: ReportDiary, RefID: it.No})
+	if it.Photos == nil {
+		it.Photos, it.Shared = now.Photos, cmp.Or(it.Shared, now.Shared)
+	}
+	rows, err := resolveDiaryPagePhotos([]diaryModItem{{photoFiles: it.Photos}})
+	if err != nil {
+		return ReportedEntry{}, err
+	}
+	return ReportedEntry{Live: now.Found, Shared: it.Shared, PhotoIDs: rows[0].PhotoIDs, Missing: len(it.Photos) - len(rows[0].PhotoIDs)}, nil
 }
 
 // ReportLine is one chat line in a snapshot: the time (RFC 3339, UTC), the sender's avatar id and name, and the text.
@@ -285,8 +311,15 @@ func reportItemOf(in ReportIn) *ReportItem {
 	case ReportDiary:
 		for _, p := range DiaryPosts {
 			if p.DiaryNo == in.RefID {
+				shown := p
+				for _, o := range DiaryPosts {
+					if p.ScrapDiaryNo != "" && o.DiaryNo == p.ScrapDiaryNo && o.AvatarID == p.ScrapAvatarID {
+						shown = o
+					}
+				}
 				return &ReportItem{Found: true, No: p.DiaryNo, Author: p.AvatarID, Nickname: p.Nickname, Date: p.RegDate,
-					Title: cutRunes(p.Title, reportTextMax), Text: cutRunes(p.Content, reportTextMax)}
+					Title: cutRunes(p.Title, reportTextMax), Text: cutRunes(p.Content, reportTextMax),
+					Shared: p.ScrapDiaryNo, Photos: diaryImageFiles(shown.Images)}
 			}
 		}
 	case ReportDiaryComment:
