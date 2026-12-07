@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-07 ~12:50 (Claude Code, main agent; handoff accepted: the Germany VPS wiped, production in East Asia still `7739142`)
+Last revision: 2026-12-07 ~13:00 (Claude Code, main agent; handoff accepted: the Germany VPS wiped, a shop/recycle report investigated, production in East Asia still `7739142`)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -71,10 +71,21 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
   - **Checked first:** secrets, certificate tree, config and scripts had the same SHA-256 on the new host; the bucket and the rollback folders had the same file counts; the last B2 backup (06:39, from the new host) ended ok; all three names answered from the new host.
   - **Removed:** units, scripts, user, data, cache, logs, certbot with its local files (nothing revoked), rclone, the firewall rule, the network tuning file, and Cherry's lines in the syslog and the journal (they held player addresses). Keys and secrets were overwritten before deletion, and the freed blocks trimmed.
   - **Left:** the plain Ubuntu system with SSH. Only login records in `auth.log` and the system's own backup copies of the user list still name the old users. The owner can cancel the plan.
-- **Open item 3 is half done:** the owner set the TTLs back to Auto (300 s seen). Purge Everything has not been run: the CDN still serves the old `dp.png` of dress 225409162 (cache HIT, 2.4 days old).
+- **Open item 3 is done:** the owner set the TTLs back to Auto (300 s seen) and purged the CDN hostname only (~12:46); the CDN now serves the current `dp.png` of dress 225409162.
 - **Production at 12:42 (6 h after the cutover, ~540 session connections):** `7739142`, healthz ok, `NRestarts 0`; 0 5xx, panics, frame limits, refused connections and gameplay 429s (17 sign-in 429s).
   - **CPU steal is rising with the day:** ~5 % at 08:00, ~10 % at 10:00, 10–13.5 % at noon, on top of ~22 % of Cherry's own use. The 40 % evening estimate did not include steal, so watch `sar -u` from 20:00 to 23:00 (open item 1).
   - **Saves:** 308 of 272,586 took over 100 ms (0.11 %), the slowest 394 ms (158 ms at 07:10).
+
+- **Player report, 2026-12-07 ("recycling or buying in the shop doesn't load, endless loop, neither works"): reporter not found, two server gaps found (logs read-only, 2026-12-05 00:00 to 12-07 12:55; nothing built or deployed).**
+  - **The reporter:** their Discord identity signed in once on 2026-11-29 and has no avatar, so they play under another Discord login. Needs their Avatar Code or in-game name.
+  - **Gap 1, a dead login leaves the game hanging (fits the report; not proven to be this player):**
+    - A sign-in on a second device ends the first device's login. `KickAid` can tell the first device only while its session socket is open. If the game is in the background then, it comes back with a dead login and is never told.
+    - `handleSessionFrame` (`lpn/transport.go`) answers its `sendInit` as usual although no account holds the key. Then `garden-login` is refused without a reply (`lpn/observer.go`), the client retries every ~6 s, and `purchase/dress/buy` answers 404.
+    - Seen: 98 episodes on 86 addresses, 14 of them longer than 2 minutes. The longest case traced (aid 15410, iPhone, after a sign-in on an Android phone): 23:41 to 01:54 with 477 refusals and 11 failed purchases, until an app restart and a new Discord sign-in at ~06:00.
+    - Proposed fix: answer a `sendInit` whose key no account holds with the 0x1F frame `KickAid` already sends (popup 10066, then the login page). An account without an avatar (aid "0") holds its key and must keep the normal reply. Needs a two-device check, also of Logout and Delete Avatar (no false popup).
+  - **Gap 2, Garden recycling is not built:** `POST /v4/inven/recycle/garden` answers 404 (27 tries in the same period). What the client shows after the 404 is unchecked.
+  - **Checked and ruled out as a loop:** the many dress purchases refused with 61009 "already owned" (10,562 on 12-07 until 12:50) are different items at tapping speed.
+  - **Large recycles:** one player's 100-item groups followed each other after ~85 ms from the new host (~300 ms per group from Germany on 2026-12-05). One sample.
 
 ## Status (revised 2026-11-30)
 
