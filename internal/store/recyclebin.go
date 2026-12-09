@@ -215,7 +215,8 @@ func binCounts(kind string, nos []string) (map[string]int, error) {
 
 // BinSearch returns the deleted entries and comments and the earlier versions that f keeps, the latest first: the
 // [offset : offset+limit] slice and the number of all matches. f means what it means for the live list, except that a comment's
-// entry owner matches by avatar id only; its picture choices apply to entries and versions.
+// entry owner matches by avatar id only; a digits-only Player matches avatar ids only (PlayerQueryIsAid); its picture choices apply
+// to entries and versions. Guestbook is ignored: the Recycle Bin has no guestbook items.
 func BinSearch(f DiaryModFilter, offset, limit int) (rows []DiaryModRow, total int, err error) {
 	if limit < 1 || limit > 200 || offset < 0 {
 		return nil, 0, fmt.Errorf("%w: invalid diary search offset or limit", ErrBadInput)
@@ -246,9 +247,13 @@ func BinSearch(f DiaryModFilter, offset, limit int) (rows []DiaryModRow, total i
 	where := `WHERE (` + strings.Join(kinds, ` OR `) + `)`
 	var args []any
 	if f.Player != "" {
-		where += ` AND (d.aid = ? OR json_extract(d.data, '$.comment.ownerAvatarId') = ?
-			OR instr(lower(COALESCE(NULLIF(a.name, ''), json_extract(d.data, '$.post.nickname'), json_extract(d.data, '$.comment.nickname'), '')), lower(?)) > 0)`
-		args = append(args, f.Player, f.Player, f.Player)
+		where += ` AND (d.aid = ? OR json_extract(d.data, '$.comment.ownerAvatarId') = ?`
+		args = append(args, f.Player, f.Player)
+		if !PlayerQueryIsAid(f.Player) {
+			where += ` OR instr(lower(COALESCE(NULLIF(a.name, ''), json_extract(d.data, '$.post.nickname'), json_extract(d.data, '$.comment.nickname'), '')), lower(?)) > 0`
+			args = append(args, f.Player)
+		}
+		where += `)`
 	}
 	if f.Text != "" {
 		where += ` AND instr(lower(COALESCE(json_extract(d.data, '$.post.title'), '') || char(10)

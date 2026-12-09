@@ -2,6 +2,7 @@ package admin
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -219,6 +220,11 @@ func (s *Server) removal(remove func(id int64, no, reason, actor string) error, 
 		}
 		if err := remove(id, r.PathValue("no"), r.PostFormValue("reason"), sess.identity); err != nil {
 			s.storeError(w, err)
+			return
+		}
+		// A removal sent from the Diary feed (a guestbook entry) returns to the feed, with its filters.
+		if u, err := url.Parse(r.Referer()); err == nil && u.Path == "/diary" {
+			redirect(w, http.StatusSeeOther, backTo(r, "/diary", notice))
 			return
 		}
 		redirect(w, http.StatusSeeOther, playerNotice(id, notice))

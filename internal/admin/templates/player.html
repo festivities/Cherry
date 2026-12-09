@@ -187,6 +187,7 @@
 {{else}}<tr class="empty"><td colspan="5">No diary posts.</td></tr>{{end}}
 </tbody>
 </table></div>
+{{if ne .Player.Aid "0"}}<p class="small"><a href="/diary?filter=1&amp;posts=1&amp;photos=1&amp;textonly=1&amp;player={{.Player.Aid}}">All diary entries by this player</a></p>{{end}}
 
 <h3>Guestbook entries the player wrote (newest 20)</h3>
 <div class="scroll"><table>
@@ -198,6 +199,7 @@
 {{else}}<tr class="empty"><td colspan="5">No guestbook entries.</td></tr>{{end}}
 </tbody>
 </table></div>
+{{if ne .Player.Aid "0"}}<p class="small"><a href="/diary?filter=1&amp;guestbook=1&amp;player={{.Player.Aid}}">All guestbook entries and replies by or on this player</a></p>{{end}}
 
 <h3>Diary comments the player wrote (newest 20)</h3>
 <div class="scroll"><table>
@@ -209,6 +211,7 @@
 {{else}}<tr class="empty"><td colspan="6">No diary comments.</td></tr>{{end}}
 </tbody>
 </table></div>
+{{if ne .Player.Aid "0"}}<p class="small"><a href="/diary?filter=1&amp;comments=1&amp;player={{.Player.Aid}}">All diary comments by or on this player</a></p>{{end}}
 
 <h3>Pictures the player uploaded (newest 20)</h3>
 <div class="scroll"><table>

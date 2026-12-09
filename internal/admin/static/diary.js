@@ -1,5 +1,5 @@
 // Cherry staff UI: perpetual infinite scroll (before_time/before_no/before_kind) and real-time keyset polling
-// (after_post/after_comment) for Moderation -> Diary entries. Uses DOM creation and textContent only (strict CSP, zero innerHTML).
+// (after_post/after_comment/after_entry/after_reply) for Moderation -> Diary entries. Uses DOM creation and textContent only (strict CSP, zero innerHTML).
 (function () {
   'use strict';
 
@@ -24,6 +24,8 @@
   var live = feed.getAttribute('data-live') === '1';
   var newestPost = parseInt(feed.getAttribute('data-newest-post') || '0', 10) || 0;
   var newestComment = parseInt(feed.getAttribute('data-newest-comment') || '0', 10) || 0;
+  var newestEntry = parseInt(feed.getAttribute('data-newest-entry') || '0', 10) || 0;
+  var newestReply = parseInt(feed.getAttribute('data-newest-reply') || '0', 10) || 0;
   var oldestTime = parseInt(feed.getAttribute('data-oldest-time') || '0', 10) || 0;
   var oldestNo = parseInt(feed.getAttribute('data-oldest-no') || '0', 10) || 0;
   var oldestKind = feed.getAttribute('data-oldest-kind') || '';
@@ -55,7 +57,7 @@
   });
 
   function safeKind(kind) {
-    return kind === 'post' || kind === 'comment' ? kind : '';
+    return kind === 'post' || kind === 'comment' || kind === 'guestbook' || kind === 'reply' ? kind : '';
   }
 
   function cardKey(row) {
@@ -72,7 +74,9 @@
 
   function afterURL() {
     var url = '/diary.json?after_post=' + encodeURIComponent(String(newestPost)) +
-      '&after_comment=' + encodeURIComponent(String(newestComment));
+      '&after_comment=' + encodeURIComponent(String(newestComment)) +
+      '&after_entry=' + encodeURIComponent(String(newestEntry)) +
+      '&after_reply=' + encodeURIComponent(String(newestReply));
     if (query) {
       url += '&' + query;
     }
@@ -125,10 +129,12 @@
       p.appendChild(document.createTextNode(' ' + (c.content || '')));
       box.appendChild(p);
     });
-    var all = document.createElement('p');
-    all.className = 'small';
-    appendEntryLink(all, row.no, 'All comments (' + String(row.comment_count) + ')');
-    box.appendChild(all);
+    if (row.kind !== 'guestbook') {
+      var all = document.createElement('p');
+      all.className = 'small';
+      appendEntryLink(all, row.no, 'All comments (' + String(row.comment_count) + ')');
+      box.appendChild(all);
+    }
     return box;
   }
 
@@ -154,7 +160,7 @@
 
     var badge = document.createElement('span');
     badge.className = 'chat-kind diary-pill-' + kind;
-    badge.textContent = kind === 'post' ? 'Entry' : 'Comment';
+    badge.textContent = kind === 'post' ? 'Entry' : kind === 'guestbook' ? 'Guestbook' : kind === 'reply' ? 'Guestbook reply' : 'Comment';
     meta.appendChild(badge);
     meta.appendChild(document.createTextNode(' '));
 
@@ -180,6 +186,20 @@
         appendEntryLink(shared, row.shared_no, 'entry #' + row.shared_no);
         meta.appendChild(document.createTextNode(' '));
         meta.appendChild(shared);
+      }
+    } else if (kind === 'guestbook' || kind === 'reply') {
+      numSpan.appendChild(document.createTextNode(kind === 'reply'
+        ? '#' + (row.no || '') + ' on guestbook entry #' + (row.post_no || '') + ' in '
+        : '#' + (row.no || '') + ' in '));
+      appendLinkedName(numSpan, row.owner_name, row.owner_aid, row.owner_href);
+      numSpan.appendChild(document.createTextNode("'s guestbook"));
+      meta.appendChild(numSpan);
+      if (kind === 'guestbook' && row.open_state) {
+        meta.appendChild(document.createTextNode(' '));
+        var secretPill = document.createElement('span');
+        secretPill.className = 'pill';
+        secretPill.textContent = row.open_state;
+        meta.appendChild(secretPill);
       }
     } else {
       numSpan.appendChild(document.createTextNode('#' + (row.no || '') + ' on '));
@@ -254,20 +274,29 @@
       article.appendChild(noMedia);
     }
 
-    if (kind === 'post' && row.comment_count > 0) {
+    if ((kind === 'post' || kind === 'guestbook') && row.comment_count > 0) {
       article.appendChild(buildComments(row));
     }
 
     var actions = document.createElement('div');
     actions.className = 'diary-actions';
-    if (row.author_player_id > 0) {
+    if (kind === 'reply') {
+      var noRemoval = document.createElement('span');
+      noRemoval.className = 'muted small';
+      noRemoval.textContent = 'no staff removal';
+      actions.appendChild(noRemoval);
+    } else if (row.author_player_id > 0) {
       var form = document.createElement('form');
       form.method = 'post';
-      form.action = kind === 'post' ? '/diary/remove-post' : '/diary/remove-comment';
+      form.action = kind === 'post' ? '/diary/remove-post'
+        : kind === 'comment' ? '/diary/remove-comment'
+        : '/players/' + String(row.author_player_id) + '/guestbook/' + String(row.no || '') + '/remove';
       form.className = 'row-form';
       form.setAttribute('data-confirm', kind === 'post'
         ? 'Remove this diary entry? Its comments, likes and photos go with it to the Recycle Bin. The audit trail keeps the number and your reason.'
-        : 'Remove this diary comment? It goes to the Recycle Bin. The audit trail keeps the number and your reason.');
+        : kind === 'comment'
+        ? 'Remove this diary comment? It goes to the Recycle Bin. The audit trail keeps the number and your reason.'
+        : 'Remove this guestbook entry and its replies? The audit trail keeps the number and your reason.');
       form.appendChild(buildHiddenInput('csrf', csrf));
       form.appendChild(buildHiddenInput('player_id', String(row.author_player_id)));
       form.appendChild(buildHiddenInput('no', String(row.no || '')));
@@ -284,7 +313,7 @@
       var btn = document.createElement('button');
       btn.type = 'submit';
       btn.className = 'danger';
-      btn.textContent = kind === 'post' ? 'Remove post' : 'Remove comment';
+      btn.textContent = kind === 'post' ? 'Remove post' : kind === 'comment' ? 'Remove comment' : 'Remove entry';
       form.appendChild(btn);
 
       actions.appendChild(form);
@@ -527,6 +556,12 @@
         }
         if (typeof data.latest_comment === 'number' && data.latest_comment > newestComment) {
           newestComment = data.latest_comment;
+        }
+        if (typeof data.latest_entry === 'number' && data.latest_entry > newestEntry) {
+          newestEntry = data.latest_entry;
+        }
+        if (typeof data.latest_reply === 'number' && data.latest_reply > newestReply) {
+          newestReply = data.latest_reply;
         }
         var incoming = [];
         (data.rows || []).forEach(function (row) {

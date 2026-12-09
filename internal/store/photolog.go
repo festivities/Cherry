@@ -19,8 +19,9 @@ type PictureRow struct {
 	OwnerName string
 }
 
-// PictureFilter narrows the photo page. Kind matches exactly; Player matches the uploader's avatar id exactly or the
-// uploader's name as a substring (any case). Binned picks the Recycle Bin's pictures instead of the others.
+// PictureFilter narrows the photo page. Kind matches exactly; Player matches the uploader's avatar id exactly (a digits-only
+// Player matches avatar ids only, PlayerQueryIsAid) or else the uploader's name as a substring (any case). Binned picks the
+// Recycle Bin's pictures instead of the others.
 // Scan picks by the image filter's result: PicturesFlagged or PicturesUnchecked ("" = any).
 type PictureFilter struct {
 	Kind, Player, Scan string
@@ -76,7 +77,10 @@ func MediaSearch(f PictureFilter, before int64, limit int) ([]PictureRow, error)
 	default:
 		return nil, fmt.Errorf("%w: unknown filter result", ErrBadInput)
 	}
-	if f.Player != "" {
+	if PlayerQueryIsAid(f.Player) {
+		where = append(where, "m.owner = ?")
+		args = append(args, f.Player)
+	} else if f.Player != "" {
 		where = append(where, "(m.owner = ? OR instr(lower(a.name), lower(?)) > 0)")
 		args = append(args, f.Player, f.Player)
 	}

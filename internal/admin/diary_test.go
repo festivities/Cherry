@@ -345,6 +345,106 @@ func TestDiaryJSONEndpoint(t *testing.T) {
 }
 
 // TestBackTo: a removal returns to the filtered list it was sent from, and to the plain list without a usable Referer.
+// TestDiaryGuestbookFeed: the feed lists a guestbook entry with its reply inline (no "All comments" link, a removal form for its
+// writer) and the reply on its own with no removal; the live poll and the scroll take the new kinds; an older poll without the new
+// cursors gets no guestbook rows; a removal sent from the feed returns to it; the player page links to the feed.
+func TestDiaryGuestbookFeed(t *testing.T) {
+	store.ResetSocial()
+	t.Cleanup(store.ResetSocial)
+	fx := newFixture(t, devConfig())
+	c := fx.client()
+	c.signInDev("owner")
+	host := seedPlayer(t, "dev-gf1", "9761", "Hostess", 0)
+	writer := seedPlayer(t, "dev-gf2", "9762", "Writer", 0)
+	seedPlayer(t, "dev-gf3", "9763", "Replier", 0)
+	nobody := seedPlayer(t, "dev-gf4", "0", "Nobody", 0)
+
+	store.SocialMu.Lock()
+	store.GuestbookEntries = []store.SavedGuestbookEntry{{
+		GuestHistNo: "21", HostAvtNo: "9761", GuestAvtNo: "9762", GuestNickname: "Writer", Content: "guest note text", RegYmdt: "1700000021000",
+		Reply: []store.GuestbookReply{{ReplyHistNo: "31", ParentHistNo: "21", ReplyAvtNo: "9763", ReplyNickname: "Replier", Content: "reply text here", RegYmdt: "1700000022000"}},
+	}}
+	store.SocialMu.Unlock()
+
+	page := c.get("/diary")
+	expect(t, page, http.StatusOK)
+	checkPage(t, "/diary", page)
+	for _, want := range []string{
+		`class="chat-kind diary-pill-guestbook">Guestbook</span>`,
+		`class="chat-kind diary-pill-reply">Guestbook reply</span>`,
+		fmt.Sprintf(`#21 in <a href="/players/%d">Hostess</a>`, host),
+		fmt.Sprintf(`#31 on guestbook entry #21 in <a href="/players/%d">Hostess</a>`, host),
+		"guest note text", "reply text here", "no staff removal",
+		fmt.Sprintf(`action="/players/%d/guestbook/21/remove"`, writer),
+		`data-newest-entry="21" data-newest-reply="31"`,
+		`name="guestbook" value="1" checked>`,
+	} {
+		if !strings.Contains(page.body, want) {
+			t.Errorf("/diary missing %q", want)
+		}
+	}
+	if n := diaryCardCount(page.body); n != 2 || strings.Contains(page.body, `href="/diary/21"`) {
+		t.Errorf("/diary has %d cards, or links the guestbook entry as a diary entry", n)
+	}
+	if strings.Contains(c.get("/bin").body, `name="guestbook"`) {
+		t.Error("the Recycle Bin offers the guestbook filter")
+	}
+
+	// The live poll takes the guestbook cursors; an older poll (without them) gets no guestbook rows.
+	var fresh struct {
+		Rows        []diaryRow `json:"rows"`
+		LatestEntry int64      `json:"latest_entry"`
+		LatestReply int64      `json:"latest_reply"`
+	}
+	poll := c.get("/diary.json?after_post=0&after_comment=0&after_entry=0&after_reply=0")
+	expect(t, poll, http.StatusOK)
+	if err := json.Unmarshal([]byte(poll.body), &fresh); err != nil || len(fresh.Rows) != 2 || fresh.LatestEntry != 21 || fresh.LatestReply != 31 {
+		t.Fatalf("poll = %+v (err %v), want the entry and its reply, latest 21 and 31", fresh, err)
+	}
+	var older struct {
+		Rows []diaryRow `json:"rows"`
+	}
+	oldPoll := c.get("/diary.json?after_post=0&after_comment=0")
+	expect(t, oldPoll, http.StatusOK)
+	if err := json.Unmarshal([]byte(oldPoll.body), &older); err != nil || len(older.Rows) != 0 {
+		t.Fatalf("an older poll got %d rows (err %v), want none", len(older.Rows), err)
+	}
+
+	// The infinite scroll takes the new kinds as its cursor: both items come after a cursor in the future.
+	var back struct {
+		Rows []diaryRow `json:"rows"`
+	}
+	scroll := c.get("/diary.json?before_time=1700000030000&before_no=99&before_kind=guestbook")
+	expect(t, scroll, http.StatusOK)
+	if err := json.Unmarshal([]byte(scroll.body), &back); err != nil || len(back.Rows) != 2 || back.Rows[0].Kind != "reply" {
+		t.Fatalf("scroll = %+v (err %v), want the reply then the entry", back.Rows, err)
+	}
+
+	// The player page links to the feed filtered to the avatar id, and not for aid 0.
+	pp := c.get(playerURL(host)).body
+	for _, want := range []string{
+		"/diary?filter=1&amp;posts=1&amp;photos=1&amp;textonly=1&amp;player=9761",
+		"/diary?filter=1&amp;guestbook=1&amp;player=9761",
+		"/diary?filter=1&amp;comments=1&amp;player=9761",
+	} {
+		if !strings.Contains(pp, want) {
+			t.Errorf("the player page has no link %q", want)
+		}
+	}
+	if strings.Contains(c.get(playerURL(nobody)).body, "&amp;player=0") {
+		t.Error("the player page of aid 0 links to the feed")
+	}
+
+	// A removal sent from the feed returns to the feed, with its filters.
+	removal := c.req(http.MethodPost, playerURL(writer)+"/guestbook/21/remove", url.Values{"csrf": {c.csrf()}, "reason": {"tidy"}})
+	removal.Header.Set("Referer", testOrigin+"/diary?filter=1&guestbook=1")
+	done := c.send(removal)
+	expect(t, done, http.StatusSeeOther)
+	if loc := done.Header.Get("Location"); loc != "/diary?filter=1&guestbook=1&notice=entry-removed" {
+		t.Fatalf("removal redirect = %q", loc)
+	}
+}
+
 func TestBackTo(t *testing.T) {
 	for _, tc := range []struct{ referer, want string }{
 		{"https://staff.test:1/photos?player=2580", "/photos?notice=picture-removed&player=2580"},

@@ -554,6 +554,23 @@ func TestChatLogQueryPlans(t *testing.T) {
 }
 
 // equalIDs reports whether two id lists are the same.
+// TestChatPlayerDigitsAreAvatarIDs: a digits-only Player matches the sender's or recipient's avatar id only, so the name "Mia10"
+// does not match "10"; a name query still matches names.
+func TestChatPlayerDigitsAreAvatarIDs(t *testing.T) {
+	docStore(t)
+	StartChatLog()
+	t.Cleanup(StopChatLog)
+	RecordChat(ChatEntry{Kind: ChatSquare, Channel: "7", Sender: "9991", SenderName: "Mia10", Text: "by mia"})
+	RecordChat(ChatEntry{Kind: ChatSquare, Channel: "7", Sender: "10", SenderName: "Pat", Text: "by pat"})
+	FlushChatLog()
+	for _, tc := range []struct{ player, text string }{{"10", "by pat"}, {"mia10", "by mia"}} {
+		rows, err := ChatLogSearch(ChatFilter{Player: tc.player}, 0, 10)
+		if err != nil || len(rows) != 1 || rows[0].Text != tc.text {
+			t.Errorf("Player=%q rows = %+v (err %v), want the one message %q", tc.player, rows, err, tc.text)
+		}
+	}
+}
+
 func equalIDs(a, b []int64) bool {
 	if len(a) != len(b) {
 		return false

@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -260,6 +261,33 @@ func TestFindPlayersAndCap(t *testing.T) {
 	}
 	if rows, more := FindPlayers("  "); rows != nil || more {
 		t.Fatalf("an empty search: %+v", rows)
+	}
+	// Digits are an avatar id (or a Discord id), never a part of a name: "10" finds aid 10, not "Mia10".
+	staffAccount(t, "dev-f3", "10", "owner", 0)
+	staffAccount(t, "dev-f4", "2004", "Mia10", 0)
+	staffAccount(t, "1575429295311159440", "2005", "discord player", 0)
+	if rows, _ := FindPlayers("10"); len(rows) != 1 || rows[0].Aid != "10" {
+		t.Fatalf("digits matched a name: %+v", rows)
+	}
+	if rows, _ := FindPlayers("mia"); len(rows) != 1 || rows[0].Aid != "2004" {
+		t.Fatalf("by name with digits in it: %+v", rows)
+	}
+	if rows, _ := FindPlayers("1575429295311159440"); len(rows) != 1 || rows[0].Aid != "2005" {
+		t.Fatalf("by a digits-only identity: %+v", rows)
+	}
+	// The header search (SearchPlayers) follows the same rule; it also takes the row id and a part of an identity with letters.
+	rows, _ := SearchPlayers("10", 50)
+	if !slices.ContainsFunc(rows, func(p Player) bool { return p.Aid == "10" }) || slices.ContainsFunc(rows, func(p Player) bool { return p.Name == "Mia10" }) {
+		t.Fatalf("header search, digits: %+v", rows)
+	}
+	if rows, _ := SearchPlayers("157542", 50); len(rows) != 0 {
+		t.Fatalf("header search, a part of a digits identity matched: %+v", rows)
+	}
+	if rows, _ := SearchPlayers("1575429295311159440", 50); len(rows) != 1 || rows[0].Aid != "2005" {
+		t.Fatalf("header search, a whole digits identity: %+v", rows)
+	}
+	if rows, _ := SearchPlayers("dev-f", 50); len(rows) != 4 {
+		t.Fatalf("header search, a part of an identity with letters: %d rows, want 4", len(rows))
 	}
 	for i := 0; i < 60; i++ {
 		staffAccount(t, fmt.Sprintf("dev-c%d", i), fmt.Sprintf("%d", 3000+i), "Crowd", 0)

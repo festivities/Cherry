@@ -10,7 +10,7 @@
 <label><span class="label">Image filter</span>
 <select name="filter"><option value="">Any result</option><option value="flagged"{{if eq .PicFilter.Scan "flagged"}} selected{{end}}>flagged</option><option value="unchecked"{{if eq .PicFilter.Scan "unchecked"}} selected{{end}}>not checked</option></select></label>
 <label><span class="label">Player</span>
-<input type="text" name="player" value="{{.PicFilter.Player}}" maxlength="100" placeholder="avatar id or part of the name"></label>
+<input type="text" name="player" value="{{.PicFilter.Player}}" maxlength="100" placeholder="avatar id (digits only) or part of the name"></label>
 <div class="actions"><button type="submit">Filter</button> <a href="{{if .PicFilter.Binned}}/bin/photos{{else}}/photos{{end}}" class="button ghost">Clear</a></div>
 </form>
 <section data-photo-feed data-live-url="{{.PicLiveURL}}" data-page-size="{{.PicPage}}">

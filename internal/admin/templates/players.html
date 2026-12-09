@@ -4,7 +4,7 @@
 <input type="search" name="q" value="{{.Query}}" maxlength="100"></label>
 <div class="actions"><button type="submit">Search</button></div>
 </form>
-<p class="muted">Find a player by avatar id (exact), avatar code (exact), Discord identity (exact) or part of the name (any case). At most 50 rows.</p>
+<p class="muted">Find a player by avatar id (exact), avatar code (exact), Discord identity (exact) or part of the name (any case). Digits alone are an id, never part of a name. At most 50 rows.</p>
 {{if .Query}}<div class="scroll"><table>
 <thead><tr><th>Player</th><th>Avatar id</th><th>Avatar code</th><th>Name</th><th>Identity</th><th class="num">Gems</th><th class="num">Cash</th><th>Banned</th></tr></thead>
 <tbody>

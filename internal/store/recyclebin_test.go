@@ -148,6 +148,44 @@ func inBin(t *testing.T, f MediaFile) int64 {
 
 // TestBinnedPictures: a picture of the bin survives the clean-up, cannot be posted again, has left the live lists and is listed in
 // the bin, the last one first. Only PurgeBinnedMedia deletes it, and it takes nothing that is not in the bin.
+// TestBinSearchPlayerDigitsAreAvatarIDs: a digits-only Player finds the deleted posts of that avatar id only, not those of an
+// author whose name contains the digits.
+func TestBinSearchPlayerDigitsAreAvatarIDs(t *testing.T) {
+	socialDB(t)
+	staffAccount(t, "dev-bd1", "9810", "Mia10", 0)
+	staffAccount(t, "dev-bd2", "10", "Pat", 0)
+	SocialMu.Lock()
+	for _, p := range []DiaryPost{
+		{DiaryNo: "1", AvatarID: "9810", Nickname: "Mia10", RegDate: "1700000001000", Content: "by mia"},
+		{DiaryNo: "2", AvatarID: "10", Nickname: "Pat", RegDate: "1700000002000", Content: "by pat"},
+	} {
+		DiaryPosts = append([]DiaryPost{p}, DiaryPosts...)
+		if err := SaveSocialLocked(SocialChange{Posts: []string{p.DiaryNo}, Scalars: true}); err != nil {
+			SocialMu.Unlock()
+			t.Fatal(err)
+		}
+	}
+	SocialMu.Unlock()
+	if err := EraseDiaryPost("9810", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := EraseDiaryPost("10", "2"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		player string
+		want   []string
+	}{
+		{"10", []string{"post:2"}},
+		{"mia", []string{"post:1"}},
+	} {
+		rows, _, err := BinSearch(DiaryModFilter{Posts: true, TextOnly: true, Player: tc.player}, 0, 10)
+		if err != nil || !slices.Equal(diaryRowKeys(rows), tc.want) {
+			t.Errorf("bin player %q = %v (err %v), want %v", tc.player, diaryRowKeys(rows), err, tc.want)
+		}
+	}
+}
+
 func TestBinnedPictures(t *testing.T) {
 	attachTestDB(t)
 	ResetSocial()

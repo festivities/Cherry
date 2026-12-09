@@ -423,6 +423,8 @@ tr.chat-new td { animation: chatNewRow 1.8s ease-out; }
 .diary-meta { display: flex; flex-wrap: wrap; gap: .35rem .65rem; align-items: center; margin-bottom: .45rem; }
 .diary-pill-post { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .diary-pill-comment { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.diary-pill-guestbook { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.diary-pill-reply { background: var(--surface-2); border-color: var(--muted); color: var(--muted); }
 .diary-kind-version { border-style: dashed; }
 .diary-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .diary-thumbs { display: flex; flex-wrap: wrap; gap: .55rem; margin: .55rem 0; }

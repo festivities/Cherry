@@ -7,25 +7,26 @@
 <p class="actions-row"><strong>Diary entries, comments and earlier versions</strong> · <a href="{{.Diary.PhotosHref}}">Photos</a></p>
 <form method="get" action="/bin" class="filters" role="search">
 {{else}}<h1>Diary entries</h1>
-<p class="muted">Diary entries and comments players posted, newest first, with attached diary photos shown inline. A removal moves the item to the <a href="/bin">Recycle Bin</a> (an entry goes with its comments, likes and photos).</p>
+<p class="muted">Diary entries and comments players posted, and guestbook entries and their replies written in players' guestbooks, newest first, with attached diary photos shown inline. A removal moves a diary item to the <a href="/bin">Recycle Bin</a> (an entry goes with its comments, likes and photos); a guestbook entry is removed with its replies.</p>
 <form method="get" action="/diary" class="filters" role="search">
 {{end}}<input type="hidden" name="filter" value="1">
 <div class="filter-checks">
 <label class="check"><input type="checkbox" name="posts" value="1"{{if .Diary.Filter.Posts}} checked{{end}}> Diary entries</label>
 <label class="check"><input type="checkbox" name="comments" value="1"{{if .Diary.Filter.Comments}} checked{{end}}> Diary comments</label>
 {{if .Diary.Bin}}<label class="check"><input type="checkbox" name="versions" value="1"{{if .Diary.Filter.Versions}} checked{{end}}> Earlier versions</label>
+{{else}}<label class="check"><input type="checkbox" name="guestbook" value="1"{{if .Diary.Filter.Guestbook}} checked{{end}}> Guestbook</label>
 {{end}}<span class="filter-sep muted small">Entry media:</span>
 <label class="check"><input type="checkbox" name="photos" value="1"{{if .Diary.Filter.WithPhotos}} checked{{end}}> With photos</label>
 <label class="check"><input type="checkbox" name="textonly" value="1"{{if .Diary.Filter.TextOnly}} checked{{end}}> Text only</label>
 </div>
 <label><span class="label">Player</span>
-<input type="text" name="player" value="{{.Diary.Filter.Player}}" maxlength="100" placeholder="avatar id or part of the name"></label>
+<input type="text" name="player" value="{{.Diary.Filter.Player}}" maxlength="100" placeholder="avatar id (digits only) or part of the name"></label>
 <label><span class="label">Text</span>
 <input type="search" name="text" value="{{.Diary.Filter.Text}}" maxlength="100" placeholder="title or content"></label>
 <div class="actions"><button type="submit">Filter</button> <a href="{{if .Diary.Bin}}/bin{{else}}/diary{{end}}" class="button ghost">Clear</a></div>
 </form>
 {{if .Diary.Bin}}<section class="diary-feed">
-{{else}}<section class="diary-feed" data-diary-feed data-live="{{if .Diary.Live}}1{{else}}0{{end}}" data-newest-post="{{.Diary.NewestPostID}}" data-newest-comment="{{.Diary.NewestCommentID}}" data-oldest-time="{{.Diary.OldestTime}}" data-oldest-no="{{.Diary.OldestNo}}" data-oldest-kind="{{.Diary.OldestKind}}" data-has-more="{{if .Diary.HasMore}}1{{else}}0{{end}}" data-query="{{.Diary.Query}}" data-live-href="{{.Diary.LiveHref}}" data-csrf="{{.CSRF}}">
+{{else}}<section class="diary-feed" data-diary-feed data-live="{{if .Diary.Live}}1{{else}}0{{end}}" data-newest-post="{{.Diary.NewestPostID}}" data-newest-comment="{{.Diary.NewestCommentID}}" data-newest-entry="{{.Diary.NewestEntryID}}" data-newest-reply="{{.Diary.NewestReplyID}}" data-oldest-time="{{.Diary.OldestTime}}" data-oldest-no="{{.Diary.OldestNo}}" data-oldest-kind="{{.Diary.OldestKind}}" data-has-more="{{if .Diary.HasMore}}1{{else}}0{{end}}" data-query="{{.Diary.Query}}" data-live-href="{{.Diary.LiveHref}}" data-csrf="{{.CSRF}}">
 <div class="chat-bar">
 <span class="chat-status" data-diary-status></span>
 <button type="button" class="ghost" data-diary-toggle{{if not .Diary.Live}} hidden{{end}}>Pause</button>
@@ -36,8 +37,10 @@
 {{end}}<div class="diary-list" data-diary-list>
 {{range .Diary.Rows}}<article class="diary-card diary-kind-{{.Kind}}" data-kind="{{.Kind}}" data-no="{{.No}}" data-time-ms="{{.TimeMs}}" data-no-num="{{.NoNum}}">
 <div class="diary-meta">
-<span class="chat-kind diary-pill-{{.Kind}}">{{if eq .Kind "post"}}Entry{{else if eq .Kind "version"}}Earlier version{{else}}Comment{{end}}</span>
-{{if ne .Kind "comment"}}<a href="/diary/{{.No}}">#{{.No}}</a>{{with .OpenState}}<span class="pill">{{.}}</span>{{end}}{{if and .EditCount (not $.Diary.EntryNo)}}<a href="/diary/{{.No}}" class="pill warn">Edited {{.EditCount}}×</a>{{end}}{{with .SharedNo}}<span>shares <a href="/diary/{{.}}">entry #{{.}}</a></span>{{end}}{{else}}<span>#{{.No}} on <a href="/diary/{{.PostNo}}">entry #{{.PostNo}}</a></span>{{end}}
+<span class="chat-kind diary-pill-{{.Kind}}">{{if eq .Kind "post"}}Entry{{else if eq .Kind "version"}}Earlier version{{else if eq .Kind "guestbook"}}Guestbook{{else if eq .Kind "reply"}}Guestbook reply{{else}}Comment{{end}}</span>
+{{if eq .Kind "guestbook"}}<span>#{{.No}} in {{if .OwnerHref}}<a href="{{.OwnerHref}}">{{.OwnerName}}</a>{{else}}{{.OwnerName}}{{end}} <span class="muted small">{{.OwnerAid}}</span>'s guestbook</span>{{with .OpenState}}<span class="pill">{{.}}</span>{{end}}
+{{else if eq .Kind "reply"}}<span>#{{.No}} on guestbook entry #{{.PostNo}} in {{if .OwnerHref}}<a href="{{.OwnerHref}}">{{.OwnerName}}</a>{{else}}{{.OwnerName}}{{end}} <span class="muted small">{{.OwnerAid}}</span>'s guestbook</span>
+{{else if ne .Kind "comment"}}<a href="/diary/{{.No}}">#{{.No}}</a>{{with .OpenState}}<span class="pill">{{.}}</span>{{end}}{{if and .EditCount (not $.Diary.EntryNo)}}<a href="/diary/{{.No}}" class="pill warn">Edited {{.EditCount}}×</a>{{end}}{{with .SharedNo}}<span>shares <a href="/diary/{{.}}">entry #{{.}}</a></span>{{end}}{{else}}<span>#{{.No}} on <a href="/diary/{{.PostNo}}">entry #{{.PostNo}}</a></span>{{end}}
 <span>{{if .AuthorHref}}<a href="{{.AuthorHref}}">{{.AuthorName}}</a>{{else}}{{.AuthorName}}{{end}} <span class="muted small">{{.AuthorAid}}</span></span>
 {{if eq .Kind "comment"}}<span>on {{if .OwnerName}}{{if .OwnerHref}}<a href="{{.OwnerHref}}">{{.OwnerName}}</a>{{else}}{{.OwnerName}}{{end}} {{end}}<span class="muted small">{{.OwnerAid}}</span>'s diary</span>{{end}}
 {{with .Time}}<span class="muted small">{{.}} UTC</span>{{end}}
@@ -48,15 +51,16 @@
 {{if .PhotoIDs}}<div class="diary-thumbs">{{range .PhotoIDs}}<a href="/photos/{{.}}/file"><img src="/photos/{{.}}/file" alt="Diary photo #{{.}}" loading="lazy" class="diary-thumb"></a>{{end}}</div>{{else if .HasPhotos}}<p class="muted small">Photo attached (no stored media row).</p>{{end}}
 {{if and .CommentCount (not $.Diary.EntryNo)}}<div class="diary-comments">
 {{range .Comments}}<p class="diary-text small">{{if .AuthorHref}}<a href="{{.AuthorHref}}">{{.AuthorName}}</a>{{else}}{{.AuthorName}}{{end}} <span class="muted">{{.AuthorAid}}{{with .Time}} · {{.}} UTC{{end}}</span> {{.Content}}</p>
-{{end}}<p class="small"><a href="/diary/{{.No}}">All comments ({{.CommentCount}})</a></p>
+{{end}}{{if ne .Kind "guestbook"}}<p class="small"><a href="/diary/{{.No}}">All comments ({{.CommentCount}})</a></p>{{end}}
 </div>{{end}}
 {{if not .DeletedAt}}<div class="diary-actions">
-{{if .AuthorPlayerID}}<form method="post" action="{{if eq .Kind "post"}}/diary/remove-post{{else}}/diary/remove-comment{{end}}" class="row-form" data-confirm="{{if eq .Kind "post"}}Remove this diary entry? Its comments, likes and photos go with it to the Recycle Bin. The audit trail keeps the number and your reason.{{else}}Remove this diary comment? It goes to the Recycle Bin. The audit trail keeps the number and your reason.{{end}}">
+{{if eq .Kind "reply"}}<span class="muted small">no staff removal</span>
+{{else if .AuthorPlayerID}}<form method="post" action="{{if eq .Kind "post"}}/diary/remove-post{{else if eq .Kind "comment"}}/diary/remove-comment{{else}}/players/{{.AuthorPlayerID}}/guestbook/{{.No}}/remove{{end}}" class="row-form" data-confirm="{{if eq .Kind "post"}}Remove this diary entry? Its comments, likes and photos go with it to the Recycle Bin. The audit trail keeps the number and your reason.{{else if eq .Kind "comment"}}Remove this diary comment? It goes to the Recycle Bin. The audit trail keeps the number and your reason.{{else}}Remove this guestbook entry and its replies? The audit trail keeps the number and your reason.{{end}}">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="player_id" value="{{.AuthorPlayerID}}">
 <input type="hidden" name="no" value="{{.No}}">
 <input type="text" name="reason" maxlength="200" placeholder="Reason (optional)" aria-label="Reason for removing {{.Kind}} #{{.No}}">
-<button type="submit" class="danger">Remove {{if eq .Kind "post"}}post{{else}}comment{{end}}</button>
+<button type="submit" class="danger">{{if eq .Kind "post"}}Remove post{{else if eq .Kind "comment"}}Remove comment{{else}}Remove entry{{end}}</button>
 </form>{{else}}<span class="muted small">no account</span>{{end}}
 </div>{{end}}
 </article>{{else}}<p class="empty-state" data-diary-empty>No diary entries or comments match.</p>{{end}}

@@ -262,9 +262,9 @@ type ChatLogRow struct {
 	PlayerID, TargetPlayerID                                    int64
 }
 
-// ChatFilter narrows the chat log. Kind and Channel match exactly. Player matches the sender's or recipient's avatar id
-// exactly or either name as a substring (any case). Text matches a substring (any case). From and To are UTC days
-// (YYYY-MM-DD, both inclusive). Around (Unix milliseconds, 0 = none) keeps the messages within ChatContextWindow of it.
+// ChatFilter narrows the chat log. Kind and Channel match exactly. Player is an avatar id (digits only: the sender's or
+// recipient's id, exactly) or part of the name (any case: either name as a substring). Text matches a substring (any case).
+// From and To are UTC days (YYYY-MM-DD, both inclusive). Around (Unix milliseconds, 0 = none) keeps the messages within ChatContextWindow of it.
 type ChatFilter struct {
 	Kind, Channel, Player, Text, From, To string
 	Around                                int64
@@ -308,7 +308,9 @@ func chatFilterClauses(f ChatFilter, forcePK bool) (where []string, args []any, 
 			add("c.channel = ?", f.Channel)
 		}
 	}
-	if f.Player != "" {
+	if PlayerQueryIsAid(f.Player) {
+		add("(c.sender = ? OR c.target = ?)", f.Player, f.Player)
+	} else if f.Player != "" {
 		add("(c.sender = ? OR c.target = ? OR instr(lower(c.sender_name), lower(?)) > 0 OR instr(lower(c.target_name), lower(?)) > 0)",
 			f.Player, f.Player, f.Player, f.Player)
 	}

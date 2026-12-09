@@ -39,6 +39,8 @@ type diaryPage struct {
 	Query           string
 	NewestPostID    int64
 	NewestCommentID int64
+	NewestEntryID   int64
+	NewestReplyID   int64
 	OldestTime      int64
 	OldestNo        int64
 	OldestKind      string
@@ -92,6 +94,7 @@ func diaryFilterOf(q url.Values) (store.DiaryModFilter, bool, string) {
 	f := store.DiaryModFilter{
 		Posts:      true,
 		Comments:   true,
+		Guestbook:  true,
 		WithPhotos: true,
 		TextOnly:   true,
 		Player:     strings.TrimSpace(q.Get("player")),
@@ -101,6 +104,7 @@ func diaryFilterOf(q url.Values) (store.DiaryModFilter, bool, string) {
 	if explicit {
 		f.Posts = q.Get("posts") == "1"
 		f.Comments = q.Get("comments") == "1"
+		f.Guestbook = q.Get("guestbook") == "1"
 		f.WithPhotos = q.Get("photos") == "1"
 		f.TextOnly = q.Get("textonly") == "1"
 		f.Versions = q.Get("versions") == "1"
@@ -113,13 +117,16 @@ func diaryFilterOf(q url.Values) (store.DiaryModFilter, bool, string) {
 
 func diaryFilterValues(f store.DiaryModFilter, explicit bool) url.Values {
 	q := url.Values{}
-	if explicit || !(f.Posts && f.Comments && f.WithPhotos && f.TextOnly) {
+	if explicit || !(f.Posts && f.Comments && f.Guestbook && f.WithPhotos && f.TextOnly) {
 		q.Set("filter", "1")
 		if f.Posts {
 			q.Set("posts", "1")
 		}
 		if f.Comments {
 			q.Set("comments", "1")
+		}
+		if f.Guestbook {
+			q.Set("guestbook", "1")
 		}
 		if f.WithPhotos {
 			q.Set("photos", "1")
@@ -270,7 +277,7 @@ func (s *Server) handleDiaryEntry(w http.ResponseWriter, r *http.Request, sess s
 	s.render(w, http.StatusOK, "diary", v)
 }
 
-// handleDiary: GET /diary. Moderation view over diary entries and diary comments, newest first, with inline photos.
+// handleDiary: GET /diary. Moderation view over diary entries, comments and guestbook writing, newest first, with inline photos.
 func (s *Server) handleDiary(w http.ResponseWriter, r *http.Request, sess session) {
 	page, ok := s.diaryPageNumber(w, r)
 	if !ok {
@@ -281,20 +288,24 @@ func (s *Server) handleDiary(w http.ResponseWriter, r *http.Request, sess sessio
 		s.fail(w, http.StatusBadRequest, problem)
 		return
 	}
-	// Read max IDs before DiaryModSearch so NewestPostID/NewestCommentID never exceed the search snapshot.
-	maxPost, maxComment := store.DiaryModMaxIDs()
+	// Read max IDs before DiaryModSearch so the newest IDs never exceed the search snapshot.
+	newest := store.DiaryModMaxIDs()
 	res, total, hasMore, err := store.DiaryModSearch(f, (page-1)*diaryPageSize, diaryPageSize)
 	if err != nil {
 		s.storeError(w, err)
 		return
 	}
 	rows := diaryRows(res)
-	newestPost, newestComment := maxPost, maxComment
 	for _, row := range rows {
-		if row.Kind == "post" && row.NoNum > newestPost {
-			newestPost = row.NoNum
-		} else if row.Kind == "comment" && row.NoNum > newestComment {
-			newestComment = row.NoNum
+		switch row.Kind {
+		case "post":
+			newest.Post = max(newest.Post, row.NoNum)
+		case "comment":
+			newest.Comment = max(newest.Comment, row.NoNum)
+		case "guestbook":
+			newest.Entry = max(newest.Entry, row.NoNum)
+		case "reply":
+			newest.Reply = max(newest.Reply, row.NoNum)
 		}
 	}
 	dp := diaryPage{
@@ -305,8 +316,10 @@ func (s *Server) handleDiary(w http.ResponseWriter, r *http.Request, sess sessio
 		Live:            page == 1,
 		LiveHref:        diaryHref("/diary", f, explicit, 1),
 		Query:           diaryFilterValues(f, explicit).Encode(),
-		NewestPostID:    newestPost,
-		NewestCommentID: newestComment,
+		NewestPostID:    newest.Post,
+		NewestCommentID: newest.Comment,
+		NewestEntryID:   newest.Entry,
+		NewestReplyID:   newest.Reply,
 		HasMore:         hasMore,
 	}
 	if len(rows) > 0 {
@@ -384,7 +397,8 @@ func parseNonNegInt64Param(vals []string) (int64, bool) {
 	return n, true
 }
 
-// handleDiaryJSON: GET /diary.json. Live polling (?after_post=&after_comment=) and infinite scroll (?before_time=&before_no=&before_kind=).
+// handleDiaryJSON: GET /diary.json. Live polling (?after_post=&after_comment=&after_entry=&after_reply=) and infinite scroll
+// (?before_time=&before_no=&before_kind=). A poll without after_entry and after_reply, from an older diary.js, gets no guestbook rows.
 func (s *Server) handleDiaryJSON(w http.ResponseWriter, r *http.Request, _ session) {
 	q := r.URL.Query()
 	f, _, problem := diaryFilterOf(q)
@@ -393,8 +407,9 @@ func (s *Server) handleDiaryJSON(w http.ResponseWriter, r *http.Request, _ sessi
 		return
 	}
 	afterPostRaw, afterCommentRaw := q["after_post"], q["after_comment"]
+	afterEntryRaw, afterReplyRaw := q["after_entry"], q["after_reply"]
 	beforeTimeRaw, beforeNoRaw, beforeKindRaw := q["before_time"], q["before_no"], q["before_kind"]
-	hasAfter := len(afterPostRaw) > 0 || len(afterCommentRaw) > 0
+	hasAfter := len(afterPostRaw) > 0 || len(afterCommentRaw) > 0 || len(afterEntryRaw) > 0 || len(afterReplyRaw) > 0
 	hasBefore := len(beforeTimeRaw) > 0 || len(beforeNoRaw) > 0 || len(beforeKindRaw) > 0
 
 	switch {
@@ -405,7 +420,19 @@ func (s *Server) handleDiaryJSON(w http.ResponseWriter, r *http.Request, _ sessi
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "The after_post and after_comment cursors are not valid."})
 			return
 		}
-		rows, latestPost, latestComment, hasMore, err := store.DiaryModAfter(f, afterPost, afterComment, 100)
+		after := store.DiaryCursor{Post: afterPost, Comment: afterComment}
+		if len(afterEntryRaw) == 0 || len(afterReplyRaw) == 0 {
+			f.Guestbook = false
+		} else {
+			afterEntry, okE := parseNonNegInt64Param(afterEntryRaw)
+			afterReply, okR := parseNonNegInt64Param(afterReplyRaw)
+			if !okE || !okR {
+				respondJSON(w, http.StatusBadRequest, map[string]string{"error": "The after_entry and after_reply cursors are not valid."})
+				return
+			}
+			after.Entry, after.Reply = afterEntry, afterReply
+		}
+		rows, latest, hasMore, err := store.DiaryModAfter(f, after, 100)
 		if err != nil {
 			s.diaryJSONStoreError(w, err)
 			return
@@ -414,17 +441,21 @@ func (s *Server) handleDiaryJSON(w http.ResponseWriter, r *http.Request, _ sessi
 			Rows          []diaryRow `json:"rows"`
 			LatestPost    int64      `json:"latest_post"`
 			LatestComment int64      `json:"latest_comment"`
+			LatestEntry   int64      `json:"latest_entry"`
+			LatestReply   int64      `json:"latest_reply"`
 			HasMore       bool       `json:"has_more"`
 		}{
 			Rows:          diaryRows(rows),
-			LatestPost:    latestPost,
-			LatestComment: latestComment,
+			LatestPost:    latest.Post,
+			LatestComment: latest.Comment,
+			LatestEntry:   latest.Entry,
+			LatestReply:   latest.Reply,
 			HasMore:       hasMore,
 		})
 	case hasBefore && !hasAfter:
 		beforeTime, okT := parseNonNegInt64Param(beforeTimeRaw)
 		beforeNo, okN := parseNonNegInt64Param(beforeNoRaw)
-		if !okT || !okN || len(beforeKindRaw) != 1 || (beforeKindRaw[0] != "post" && beforeKindRaw[0] != "comment") {
+		if !okT || !okN || len(beforeKindRaw) != 1 || !store.IsDiaryModKind(beforeKindRaw[0]) {
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "The before_time, before_no and before_kind cursors are not valid."})
 			return
 		}

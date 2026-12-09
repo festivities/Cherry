@@ -132,21 +132,23 @@ func cleanReason(reason string) (string, error) {
 }
 
 // FindPlayers returns the accounts whose avatar id is q exactly, whose Avatar Code matches q (hyphens and case ignored),
-// whose Discord or dev identity is q exactly, or whose name contains q (any case). At most 50 rows; more reports that the
-// search has more. An empty q finds nothing.
+// whose Discord or dev identity is q exactly, or whose name contains q (any case; not for a digits-only q, which is an avatar
+// id or a Discord id: PlayerQueryIsAid). At most 50 rows; more reports that the search has more. An empty q finds nothing.
 func FindPlayers(q string) (rows []Player, more bool) {
 	q = strings.TrimSpace(q)
 	if q == "" {
 		return nil, false
 	}
 	needle := strings.ToLower(q)
+	byName := !PlayerQueryIsAid(q)
 	codeAid, _ := IDForAvatarCode(q) // "" when q is no Avatar Code; the code <-> id mapping is a bijection
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
 	rows = []Player{}
 	for _, acc := range accountList {
 		codeMatch := codeAid != "" && acc.Aid == codeAid
-		if acc.Aid != q && !codeMatch && acc.Identity != q && !strings.Contains(strings.ToLower(acc.Name), needle) {
+		nameMatch := byName && strings.Contains(strings.ToLower(acc.Name), needle)
+		if acc.Aid != q && !codeMatch && acc.Identity != q && !nameMatch {
 			continue
 		}
 		if len(rows) == playerSearchMax {
