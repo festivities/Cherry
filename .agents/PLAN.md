@@ -2,38 +2,36 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-10 (Claude Code, main agent; handoff accepted; staff Diary feed guestbook + Player filter fix committed as `806bc68`, not deployed; production still `a675a87`)
+Last revision: 2026-12-10 ~03:40 (Claude Code, main agent; HANDOFF INITIATED; staff Diary feed guestbook + digits-only Player filter and searches live as `806bc68`)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
 When the user says they are **moving to another conversation whose agent has no context at all**, the outgoing agent MUST record it here as **HANDOFF INITIATED** with a self-sufficient state snapshot, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with any state corrections) once it has loaded context. Older INITIATED/ACCEPTED pairs move to HISTORY.md once accepted.
 
-Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12-08 ~01:10 → 2026-12-08 ~02:40 (section "From PLAN.md — handoff pair 2026-12-08 ~01:10 → 2026-12-08 ~02:40": review since `0e0d8ab`, image filter and session port fixes, the connection flood), the one before 2026-12-07 ~15:00 → 2026-12-07 ~19:00 (section "From PLAN.md — handoff pair 2026-12-07 ~15:00 → 2026-12-07 ~19:00": shop, room edit and gift reports, Raspberry's lookup fix, Recycle Bin, image filter), the one before 2026-12-07 ~07:15 → 2026-12-07 ~12:50 (section "From PLAN.md — handoff pair 2026-12-07 ~07:15 → 2026-12-07 ~12:50": production in East Asia, the Germany VPS wiped, the shop/recycle report and its two fixes), the one before 2026-12-06 ~21:50 → 2026-12-07 ~00:40 (section "From PLAN.md — handoff pair 2026-12-06 ~21:50 → 2026-12-07 ~00:40": P2–P6 live, a first-launch report, the VPS move under consideration), the one before 2026-12-06 ~17:16 → 2026-12-06 ~18:00 (section "From PLAN.md — handoff pair 2026-12-06 ~17:16 → 2026-12-06 ~18:00": P2–P6 review with the spin fix, player reports, optimizations built and undone, P2–P6 deployed as `7739142`), the one before 2026-12-06 ~14:40 → 2026-12-06 ~17:08 (section "From PLAN.md — handoff pair 2026-12-06 ~14:40 → 2026-12-06 ~17:08": Raspberry `/notice/` closed, P6, P2, P3+P4, P5 all implemented and CI green), the one before 2026-12-05 ~05:30 → 2026-12-06 (section "From PLAN.md — handoff pair 2026-12-05 ~05:30 → 2026-12-06": qbe integrated, `cherry-assets export`, qbe assets live in production), the one before 2026-12-05 ~04:20 → 2026-12-05 ~05:18 (VPS 100→140 GB resize reboot, CDN `server.hostnames` + Cloudflare Full (strict)).
+Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12-08 ~04:40 → 2026-12-10 (section "From PLAN.md — handoff pair 2026-12-08 ~04:40 → 2026-12-10": `a675a87` live, the staff Diary feed's guestbook and the digits-only Player filter), the one before 2026-12-08 ~01:10 → 2026-12-08 ~02:40 (section "From PLAN.md — handoff pair 2026-12-08 ~01:10 → 2026-12-08 ~02:40": review since `0e0d8ab`, image filter and session port fixes, the connection flood), the one before 2026-12-07 ~15:00 → 2026-12-07 ~19:00 (section "From PLAN.md — handoff pair 2026-12-07 ~15:00 → 2026-12-07 ~19:00": shop, room edit and gift reports, Raspberry's lookup fix, Recycle Bin, image filter), the one before 2026-12-07 ~07:15 → 2026-12-07 ~12:50 (section "From PLAN.md — handoff pair 2026-12-07 ~07:15 → 2026-12-07 ~12:50": production in East Asia, the Germany VPS wiped, the shop/recycle report and its two fixes), the one before 2026-12-06 ~21:50 → 2026-12-07 ~00:40 (section "From PLAN.md — handoff pair 2026-12-06 ~21:50 → 2026-12-07 ~00:40": P2–P6 live, a first-launch report, the VPS move under consideration), the one before 2026-12-06 ~17:16 → 2026-12-06 ~18:00 (section "From PLAN.md — handoff pair 2026-12-06 ~17:16 → 2026-12-06 ~18:00": P2–P6 review with the spin fix, player reports, optimizations built and undone, P2–P6 deployed as `7739142`), the one before 2026-12-06 ~14:40 → 2026-12-06 ~17:08 (section "From PLAN.md — handoff pair 2026-12-06 ~14:40 → 2026-12-06 ~17:08": Raspberry `/notice/` closed, P6, P2, P3+P4, P5 all implemented and CI green), the one before 2026-12-05 ~05:30 → 2026-12-06 (section "From PLAN.md — handoff pair 2026-12-05 ~05:30 → 2026-12-06": qbe integrated, `cherry-assets export`, qbe assets live in production), the one before 2026-12-05 ~04:20 → 2026-12-05 ~05:18 (VPS 100→140 GB resize reboot, CDN `server.hostnames` + Cloudflare Full (strict)).
 
-### HANDOFF INITIATED — 2026-12-08 ~04:40 host time (Claude Code, main agent → next session without context)
+### HANDOFF INITIATED — 2026-12-10 ~03:40 host time (Claude Code, main agent → next session without context)
 
 **Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), CONTRACT.md §10 (newest entries) and Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only). Then verify `git log -1` (this docs commit), `git status` and that `main` = `origin/main`, and append **HANDOFF ACCEPTED**.
 - No subagent, background job, IDA lease or device task is active.
-- The previous pair is in HISTORY: "handoff pair 2026-12-08 ~01:10 → 2026-12-08 ~02:40" (its "NOT deployed" remarks are outdated).
+- The previous pair is in HISTORY: "handoff pair 2026-12-08 ~04:40 → 2026-12-10" (its "not deployed" remarks are outdated).
 
-**What this session did. Everything is live: `a675a87`, deployed 2026-12-08 04:11 on the owner's go.**
-- **Reviewed everything from `0e0d8ab` to `5fdd415`** (main agent only). Found and fixed:
-  - **Image filter:** a photo flagged in Watch mode could still be posted in Block mode; a picture row without its file was checked again every 10 s for good (`27eaa6f`, `dc4b06a`; AGENTS code map "Image filter").
-  - **Staff pages** still asked for a Discord sign-in in the last five minutes, a rule removed on 2026-12-05.
-- **Connection flood, 02:35–03:28:** one address, about 112,000 junk connections on the HTTPS, gateway and session ports, 2,161 of them refused at the per-address cap. No effect on other players. Address and account are in the host notes only.
-- **Session port (`4f0097a`):** silent connections end now: 60 s without a hello, 10 min without a login, no limit once logged in. Players who are AFK are not affected: Squares, Room Parties and Gardens run on the gateway, and a logged-in session has no limit.
-
-**Owner's decisions, 2026-12-08:**
-- **The image filter does not act in retrospect:** what Watch mode flagged stays where it is after the switch to Block, and its entry or profile can still be edited.
-- **Photos in the Recycle Bin count towards the player's storage limit.** Not counting them was built, then undone before any deploy: it would let an upload-and-delete loop fill the server.
-- **Nothing is done about the flood:** no ban, no warning, no firewall rule (asked twice).
+**What this session did. Everything is live: `806bc68`, deployed 2026-12-10 03:23 on the owner's go.**
+- **Owner report on the staff Diary pages, and what caused it** (read-only counts on production):
+  - "Comments" on the owner's entry #25700 that the game shows were missing from `/diary/25700`. The entry's 26 live comments (and the 1 in the bin) were all shown; the missing ones were **guestbook entries** in aid 10's guestbook (e.g. aid 3014's). In game the guestbook is part of the Diary screen, so players call them comments. The staff Diary pages never listed the guestbook.
+  - `/diary?…&player=10` listed other players: the Player filter also matched every name containing "10" (18 accounts, 22 entries).
+  - The player page's three lists stop at the newest 20, with no way to the rest.
+- **Fixed in `806bc68`** (AGENTS code map "Staff panel overhaul"):
+  - The staff Diary feed lists guestbook entries and replies (kinds `guestbook` and `reply`, filter `guestbook=1`, on by default), with their own keyset and live-poll cursors (`after_entry`, `after_reply`). A guestbook entry is removed from the feed through the player page's removal, which returns to `/diary`; replies have no staff removal.
+  - **A Player value or search made only of digits is an id, never part of a name** (`store.PlayerQueryIsAid`): an avatar id on the Diary, Recycle Bin, Chat and Photos filters; in `/players` and the mail recipients (`FindPlayers`) also a complete Discord id; in the header search (`SearchPlayers`) also the player page id and a complete Discord id. Before, "10" in the header search matched every Discord id containing "10". Text with letters still matches part of a name or identity.
+  - The player page links its three lists to the full filtered Diary views ("See all").
+  - No schema, config or asset change. Built by `cherry-worker`, the search follow-up by the main agent; reviewed by the main agent; gate and CI green.
 
 **State.**
-- **Production:** `a675a87`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
-- **Rollback:** `cherry-deploy --rollback` returns to `e62a32a` and needs nothing else. Only `8ae1cdd` and older need the database copy `backup-pre-e62a32a-20261208/`.
-- **The deploy:** banner to 339 sessions at 04:11:43, listening again 04:12:09 (26 s). Until 04:26: healthz ok, `NRestarts 0`, 0 5xx, 429, panics or refused connections; `checkSession` 162×200 and no 404; slowest save 126 ms; 311 sessions; CPU ~82 % idle.
-- **Image filter: "Watch only"**, older photos included, for sexual content and the three self-harm categories, 25 a minute. At 04:35: 2,194 checked, 2 flagged (both still in the game), 10,478 waiting (~10 a minute). The owner changes the mode: read it from Settings or the meta key `image-filter` instead of trusting this line.
-- **Repo:** CI green for `a675a87`; after it only docs. Run 47900443789 (`6afebec`) has been stuck as "queued" since a GitHub outage and can be neither cancelled nor rerun: ignore it. 10 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference: stage named paths only.
+- **Production:** `806bc68`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
+- **Rollback:** `cherry-deploy --rollback` returns to `a675a87` and needs nothing else. Only `8ae1cdd` and older need the database copy `backup-pre-e62a32a-20261208/`.
+- **The deploy:** banner to 340 sessions (0 failed) at 03:23:26, listening again 03:23:47 (21 s). Until 03:26: healthz ok, `NRestarts 0`, 0 5xx, 429, panics or frame limits; `checkSession` 70×200, 2×404; the only "refused" lines were Square invite refusals ("not in square", "room full"), as after every restart. The staff UI serves the new `diary.js`. Not looked at in a browser: the owner checks `/diary` and the player page.
+- **Repo:** CI green for `806bc68`; after it only docs. Run 47900443789 (`6afebec`) has been stuck as "queued" since a GitHub outage and can be neither cancelled nor rerun: ignore it. 10 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference: stage named paths only.
 - **Local dataset:** the next `cherry-assets export -base` is still `%TEMP%\opencode\cherry\p2p6-export-20261206\p2p6.tar.plan.tsv` (= production).
 
 **Closed by the owner, 2026-12-08: they have both handled. Do not bring them up, do not plan work on them.** The facts are only for a player report or a question:
@@ -46,7 +44,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 **Open items (ask the owner what comes first):**
 1. **Connection limits:** one address may hold 2,048 connections; the busiest one had 86 at 03:00. Count them on a normal evening (`ss -Htn state established`, grouped by peer address, masked), then propose a lower "connections per address" to the owner: carrier networks share addresses, and new clients open up to 33 connections each.
 2. **Session port limits:** `SESSION hello … i/o timeout` and `SESSION read … i/o timeout` lines are connections they ended. **Normal: a batch 10 minutes after every restart, then one per idle app every 10 minutes.** An app that is left open reconnects after a restart without logging in. The first 7 (04:22) were such connections; none was a logged-in session, and all 7 reconnected within 2 s. Without the limits, 119 silent connections were still open at 02:00, 70 minutes after the restart of 00:50.
-3. **Not device-tested, live:** gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling) and the three changes of this session. A player report about one of them is the first device evidence.
+3. **Not device-tested, live:** gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling) and the three changes of `a675a87` (the image filter fixes, the session port limits). `806bc68` changes staff pages only. A player report about one of them is the first device evidence.
 4. **A player says uploads fail:** look at their picture storage first. Deleting photos frees nothing; the owner can raise "Picture storage per player" or delete photos from the Recycle Bin for good. How close the largest accounts are was not measured.
 5. **CPU steal on the host:** 14–18 % in the evening of 2026-12-07, ~4–6 % at 03:00. No lag reports tied to it. Only the provider can change it: give the owner the `sar -u` numbers if evenings run short.
 6. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/` and `backup-pre-qbe1-20261206/` around 2026-12-13; `backup-pre-e62a32a-20261208/` (3.2 GB) after a few good days.
@@ -61,18 +59,12 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
   - a deploy with a schema change: `cherry-build <commit>` first, then stop, copy `cherry.db`, `cherry-deploy <commit>` in one script, so that only the copy adds to the downtime. Without one, `cherry-deploy` alone: it builds before it stops.
 - **Measure before choosing a limit:** "a few seconds" for the session login would have cut off 18 % of real logins. The logs have the times (connect, hello, first `lo`, bind).
 - **404s are normal in bulk** (client-only routes such as `notice.json2`, `item/composite/multi/list`, `seasonpass/info/icon`): compare with the minutes before instead of counting.
-- **Never run a bare `python -` or feed Python a heredoc in Git Bash** (it hangs; it happened again this session): write the script with the file tool and run it by path.
+- **Never run a bare `python -` or feed Python a heredoc in Git Bash** (it hangs; it did twice in the 2026-12-08 session): write the script with the file tool and run it by path.
 - **CI stuck or GitHub down:** githubstatus.com tells; a new push starts a fresh run. The owner wants CI green before a deploy.
 - **Staff page checks without a server:** a temporary test that writes `c.get(path).body` and `staticFiles` to a folder, then headless Edge `--screenshot`; for a script, a small fake server and `--dump-dom`.
 - **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` would write CRLF here (core.autocrlf).
-
-### HANDOFF ACCEPTED — 2026-12-10 (Claude Code, main agent)
-
-Loaded AGENTS, this block, TESTING, DATASET, REFERENCE "Friends, Diary and photos" and the host notes; `main` = `origin/main` = `16cd974` at the start, the 10 line-ending-only files as described. No state corrections.
-- **Owner report, staff Diary pages:** (1) "comments" on entry #25700 seen in game were missing from `/diary/25700`. Read-only counts on production: #25700 has 26 live comments + 1 in the bin, all shown; the missing ones (e.g. aid 3014's) are **guestbook** entries in aid 10's guestbook, which the staff Diary pages never listed (in game the guestbook is part of the Diary screen). (2) `/diary?…&player=10` listed other players: the Player filter also matched any name containing "10" (18 accounts, 22 entries).
-- **Built on the owner's go (not deployed):** guestbook entries and replies in the Diary feed, the digits-only = avatar id rule on the Diary, Recycle Bin, Chat and Photos filters, and "See all" links under the player page's three lists (AGENTS code map, "Staff panel overhaul"). No schema change. Implemented by `cherry-worker`, reviewed by the main agent, full gate green.
-- **Then, on the owner's go:** the same digits rule in the player searches: `/players` and mail recipients (`FindPlayers`) and the header search (`SearchPlayers`, where "10" also matched every Discord id containing "10").
-- **Committed as `806bc68`** (the owner allowed it after one classifier refusal). **Open:** deploy on the owner's go (no schema/config change, `cherry-deploy --rollback` alone works).
+- **A refusal by the auto-mode classifier** (it refused a commit + push once on 2026-12-10; the owner then allowed it): never work around it. Give the owner the command to run with `!`, or ask.
+- **The host's read-only tool refuses chained commands with `curl` or `systemctl`:** use the run tool for such read-only checks (`cherry.commit`, `/healthz`, `is-active`).
 
 ## Status (revised 2026-11-30)
 
