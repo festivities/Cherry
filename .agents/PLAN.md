@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-10 (Claude Code, main agent; handoff accepted; staff Diary feed guestbook + Player filter fix committed, not deployed; production still `a675a87`)
+Last revision: 2026-12-10 (Claude Code, main agent; handoff accepted; staff Diary feed guestbook + Player filter fix committed as `806bc68`, not deployed; production still `a675a87`)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -72,7 +72,7 @@ Loaded AGENTS, this block, TESTING, DATASET, REFERENCE "Friends, Diary and photo
 - **Owner report, staff Diary pages:** (1) "comments" on entry #25700 seen in game were missing from `/diary/25700`. Read-only counts on production: #25700 has 26 live comments + 1 in the bin, all shown; the missing ones (e.g. aid 3014's) are **guestbook** entries in aid 10's guestbook, which the staff Diary pages never listed (in game the guestbook is part of the Diary screen). (2) `/diary?…&player=10` listed other players: the Player filter also matched any name containing "10" (18 accounts, 22 entries).
 - **Built on the owner's go (not deployed):** guestbook entries and replies in the Diary feed, the digits-only = avatar id rule on the Diary, Recycle Bin, Chat and Photos filters, and "See all" links under the player page's three lists (AGENTS code map, "Staff panel overhaul"). No schema change. Implemented by `cherry-worker`, reviewed by the main agent, full gate green.
 - **Then, on the owner's go:** the same digits rule in the player searches: `/players` and mail recipients (`FindPlayers`) and the header search (`SearchPlayers`, where "10" also matched every Discord id containing "10").
-- **Open:** deploy on the owner's go (no schema/config change, `cherry-deploy --rollback` alone works). The commit was refused by the auto-mode classifier once (2026-12-10): the owner commits or allows it.
+- **Committed as `806bc68`** (the owner allowed it after one classifier refusal). **Open:** deploy on the owner's go (no schema/config change, `cherry-deploy --rollback` alone works).
 
 ## Status (revised 2026-11-30)
 
