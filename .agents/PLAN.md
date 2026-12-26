@@ -83,6 +83,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
   - **Owner's decision:** NPC-only parts (previews marked "NPC") are sold like the rest: players may cosplay as NPCs.
   - **Risk:** the fashion ACC tab grows from 15,423 to 24,585 rows (human) and from 4,780 to 26,862 (animal; 7.97 MB raw, 217 KB gzip). The server needs 0.13 s for it; no phone was tested.
   - The banners (1,312 event popups, 1,932 gacha pictures) are used nowhere yet.
+  - **Live since 2026-12-27 05:08** (AGENTS "Production"). **Next:** the owner tries the fashion ACC tab on an iPhone, best with an animal avatar. If it is too slow, shorten the list on the server or roll the assets back. The next export's base is `froggie-1.tar.plan.tsv` in the folder above, not the `p2p6` one named in the handoff block.
 - `cherry-assets` reads the item folders in parallel now (`plan`: over 10 minutes → under 2).
 
 ## Status (revised 2026-11-30)
