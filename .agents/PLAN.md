@@ -28,13 +28,13 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **The deploy:** banner to 196 sessions (0 failed) at 03:22:58, listening again 03:23:26 (28 s). Checked with GETs on the game port: 126 guestbook rows, all with a drawn picture; 74 pictures, all 200; first drawing 40 ms (median), 204 ms (max). Until 03:25: healthz ok, `NRestarts 0`, 0 5xx, 429, panics or frame limits, and real clients fetched drawings of their own.
 - **Repo:** CI green for `77a8f8d`; after it only docs. 10 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference: stage named paths only.
 - **Backups:** the weekly B2 runs of 2026-12-14 and 2026-12-21 finished; the next is Monday 2026-12-28.
+- **Cleaned up:** the unused `v3_*` item previews in the server's `dp-cache/` (562 MB) were deleted on the owner's word. A rollback to `577cf51` would draw them again on demand.
 - **Local dataset:** the next `cherry-assets export -base` is still `%TEMP%\opencode\cherry\p2p6-export-20261206\p2p6.tar.plan.tsv` (= production).
 
 **Next:**
 1. **No phone has confirmed the Guestbook yet.** The owner was asked to open one, and the crash reporter to try the same guestbook again. To judge the crash from the logs: the guestbook as the last request before the app starts again within 60 s, on Android, against the numbers in REFERENCE; judge each open by the page as it was then.
 2. **A drawing looks wrong:** get the avatar id and compare with the app's own picture. The renderer is `internal/thumbs/avatar.go`; raise `avatarVersion` with every change. Working files, a comparison sheet and the comparison test: `%TEMP%\opencode\cherry\avatar-render-20261227\`.
 3. The other News reporters have been asked to try again. If one still crashes there, ask for the phone model and the time. Today's Best has no device confirmation. The New Year season (01-01) brings the next News banner; Winter runs to 01-05.
-4. The unused `v3_*` previews in the server's `dp-cache/` (52,572 files, 562 MB) can go; ask the owner first. List them with `find -name`: a shell glob is too long.
 
 **Closed by the owner, 2026-12-27. Do not bring it up:** an automated third-party service (hosted on Vercel, User-Agent `LINEPLAY/…`) creates and deletes avatars to send Hearts and polls News for a few regular avatars. "Doesn't matter, it doesn't really hurt anyone." Leave it out of statistics (`X-Vercel-Id`).
 
