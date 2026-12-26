@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-27 ~01:50 (Claude Code, main agent; HANDOFF INITIATED; News and Today's Best crash fixed and live as `577cf51`)
+Last revision: 2026-12-27 ~03:00 (Claude Code, main agent; HANDOFF ACCEPTED; Guestbook crash fixed, not deployed; production `577cf51`)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -30,6 +30,13 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Local dataset:** the next `cherry-assets export -base` is still `%TEMP%\opencode\cherry\p2p6-export-20261206\p2p6.tar.plan.tsv` (= production).
 
 **Next:** the other seven reporters have been asked to try again. If one still crashes in News, ask for the phone model and the time, then look at what the feed held for that avatar. The New Year season (01-01) brings the next banner; Winter runs to 01-05.
+
+### HANDOFF ACCEPTED — 2026-12-27 ~02:20 host time (Claude Code, main agent)
+
+State as in the block above; `main` = `origin/main` at `97d8a3b`, production `577cf51`.
+- **Player report: the Guestbook tab still closes the app.** The News trap again, in the guestbook cells, for entries by avatars without a profile picture. Cause and log evidence: REFERENCE "News", "The Guestbook has the same trap". Fixed, gate green, **NOT deployed: needs the owner's go.** No schema, config or asset change: `cherry-deploy --rollback` alone works. The client fetches the list anew on every open, so players need no update.
+- **After the deploy:** ask the reporter to open the same guestbook again. The silhouette in the entry and write cells is not device-tested.
+- **Player request: the profile picture should follow the outfit, at least in the guestbook.** Not built; REFERENCE "Known client-inherent limits", "The profile picture is a snapshot". The owner decides.
 
 **Closed by the owner, 2026-12-27. Do not bring it up:** an automated third-party service (hosted on Vercel, User-Agent `LINEPLAY/…`) creates and deletes avatars to send Hearts and polls News for a few regular avatars. "Doesn't matter, it doesn't really hurt anyone." Leave it out of statistics (`X-Vercel-Id`).
 
