@@ -259,6 +259,8 @@ func handleProfile(w http.ResponseWriter, r *http.Request) {
 			// 0x1b6f000 keys). Fields() defaults empty bg to DefaultProfileBg (profilebg/12.jpg) and empty wb to img.
 			body["obsProfileImagePath"], body["obsWholeBodyProfileImagePath"], body["bg"] = img, wb, bg
 			body["profile"] = img
+		} else {
+			body["wholeProfile"] = noWholeBodyPicture // the viewer's own picture in the guestbook's write cell
 		}
 		body["myGardenAvatarInfo"] = map[string]any{
 			"level":          acc.GardenStats.Level(),

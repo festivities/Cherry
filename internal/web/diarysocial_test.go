@@ -694,7 +694,7 @@ func TestGuestbookPictures(t *testing.T) {
 	wantByAid := map[string]wantPic{
 		"3": {profile: "/lineplay/pr/3_1", bg: "profilebg/14.jpg", obs: "/lineplay/pr/3_1", whole: "/lineplay/pr/3_2", obsWhole: "/lineplay/pr/3_2"},
 		"4": {profile: "/lineplay/pr/4_1", bg: "profilebg/12.jpg", obs: "/lineplay/pr/4_1", whole: "/lineplay/pr/4_1", obsWhole: "/lineplay/pr/4_1"},
-		"5": {},
+		"5": {whole: noWholeBodyPicture}, // both whole-body fields empty crashes Android clients
 	}
 	checkRow := func(where string, got store.GuestbookRow) {
 		t.Helper()
@@ -739,5 +739,20 @@ func TestGuestbookPictures(t *testing.T) {
 	}
 	for _, item := range listOut.Result.Items {
 		checkRow("guestbook list", item)
+	}
+
+	// The write cell draws the viewer's own picture from their profile: the same trap.
+	for aid, want := range wantByAid {
+		var prof struct {
+			Result struct {
+				Whole    string `json:"wholeProfile"`
+				ObsWhole string `json:"obsWholeBodyProfileImagePath"`
+			} `json:"result"`
+		}
+		rec := diaryCall(t, "plain-tok", dsGet, "/v4/profile/"+aid+"?deviceType=Android", "")
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &prof) != nil || prof.Result.ObsWhole != want.obsWhole ||
+			(prof.Result.ObsWhole == "" && prof.Result.Whole != noWholeBodyPicture) {
+			t.Fatalf("profile aid=%s = %d %+v", aid, rec.Code, prof.Result)
+		}
 	}
 }

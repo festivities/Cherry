@@ -15,6 +15,13 @@ import (
 	"cherry/internal/store"
 )
 
+// noWholeBodyPicture is the whole-body picture of an avatar without a profile picture: the client's own silhouette for this
+// cell (original art, served by economy.HandleQuestArt). guestWholeProfile and the profile's wholeProfile must never both
+// lack a picture and be empty: GetPictureFilePath (0x1d5d260) turns "" into the bare "<files>/cache/" folder, the guestbook
+// cells (0x1d6d320, 0x1d6c9c4, 0x1d6e084) load it as an image, and the app aborts on phones with an ext4 data partition,
+// as for economy.newsDefaultIcon (player report 2026-12-27).
+const noWholeBodyPicture = "cherry/quest/diary_guestbook_blind_avatar.png"
+
 // guestbookRowOf builds a guestbook response row with the guest's live profile picture overlaid.
 // Never call under SocialMu because profilePicture acquires AccountsMu.
 func guestbookRowOf(entry store.SavedGuestbookEntry) store.GuestbookRow {
@@ -25,6 +32,8 @@ func guestbookRowOf(entry store.SavedGuestbookEntry) store.GuestbookRow {
 		row.ObsProfileImagePath = img
 		row.GuestWholeProfile = wb
 		row.ObsWholeBodyProfilePath = wb
+	} else {
+		row.GuestWholeProfile, row.ObsWholeBodyProfilePath = noWholeBodyPicture, ""
 	}
 	return row
 }
