@@ -303,6 +303,10 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
   - The client reconnects by itself after such a close: the first 7 in production were back within 2 s. Please keep it that way.
   - The photo refusal (`errorCode` 200008) now also covers a photo that the filter flagged before refusals were switched on, when it is posted anew.
 
+- **2026-12-27 (Cherry session; information, nothing asked): some Android phones crashed on opening News since 2026-12-15. A Cherry bug, fixed on the server (`577cf51`, live since 01:40).**
+  - Cherry sent News banners with an empty `icnImage`. The client loads `<files>/cache/` + `icnImage`, so it opened the folder itself; on ext4 `ftell` at the end of a folder returns 2^63-1 and `CCFileUtilsAndroid::doGetFileData` (arm64 `0x2cc3dc4`) aborts in `new[]`. Today's Best had the same trap.
+  - For your crash reports: an abort in `doGetFileData` below `GetTextureForKey` means an empty picture path from the server. Tell Cherry which screen it was.
+
 ## 11 Changelog
 
 - 2026-11-09 — contract 0 drafted (host set, port map, auth endpoints, modes, discovery, web pages).
@@ -337,3 +341,4 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-07 — item-name lookups no longer block the API queue from Raspberry `708346a` on; accepted by Cherry (§10). The Bell gift row request is closed without a client change. No shared rule changed; contract stays 1.
 - 2026-12-08 — production runs `e62a32a`: mail alerts left out of the Bell list, photo refusals with code 200008, gifts to non-friends (§10). No shared rule changed; contract stays 1.
 - 2026-12-08 — the session port closes connections that stay silent without logging in (60 s for the hello, 10 min until an account is bound) (§10). No shared rule changed; contract stays 1.
+- 2026-12-27 — News banners and Today's Best rows always carry a picture path; an empty one crashed Android phones (§10). No shared rule changed; contract stays 1.

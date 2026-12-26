@@ -5924,3 +5924,70 @@ Loaded AGENTS, this block, TESTING, DATASET, REFERENCE "Friends, Diary and photo
 - **Built on the owner's go (not deployed):** guestbook entries and replies in the Diary feed, the digits-only = avatar id rule on the Diary, Recycle Bin, Chat and Photos filters, and "See all" links under the player page's three lists (AGENTS code map, "Staff panel overhaul"). No schema change. Implemented by `cherry-worker`, reviewed by the main agent, full gate green.
 - **Then, on the owner's go:** the same digits rule in the player searches: `/players` and mail recipients (`FindPlayers`) and the header search (`SearchPlayers`, where "10" also matched every Discord id containing "10").
 - **Committed as `806bc68`** (the owner allowed it after one classifier refusal). **Open:** deploy on the owner's go (no schema/config change, `cherry-deploy --rollback` alone works).
+
+## From PLAN.md — handoff pair 2026-12-10 ~03:40 → 2026-12-27 (accepted; moved verbatim 2026-12-27 ~01:50; `806bc68` live, then the News crash; its "not deployed" remarks are outdated)
+
+### HANDOFF INITIATED — 2026-12-10 ~03:40 host time (Claude Code, main agent → next session without context)
+
+**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), CONTRACT.md §10 (newest entries) and Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only). Then verify `git log -1` (this docs commit), `git status` and that `main` = `origin/main`, and append **HANDOFF ACCEPTED**.
+- No subagent, background job, IDA lease or device task is active.
+- The previous pair is in HISTORY: "handoff pair 2026-12-08 ~04:40 → 2026-12-10" (its "not deployed" remarks are outdated).
+
+**What this session did. Everything is live: `806bc68`, deployed 2026-12-10 03:23 on the owner's go.**
+- **Owner report on the staff Diary pages, and what caused it** (read-only counts on production):
+  - "Comments" on the owner's entry #25700 that the game shows were missing from `/diary/25700`. The entry's 26 live comments (and the 1 in the bin) were all shown; the missing ones were **guestbook entries** in aid 10's guestbook (e.g. aid 3014's). In game the guestbook is part of the Diary screen, so players call them comments. The staff Diary pages never listed the guestbook.
+  - `/diary?…&player=10` listed other players: the Player filter also matched every name containing "10" (18 accounts, 22 entries).
+  - The player page's three lists stop at the newest 20, with no way to the rest.
+- **Fixed in `806bc68`** (AGENTS code map "Staff panel overhaul"):
+  - The staff Diary feed lists guestbook entries and replies (kinds `guestbook` and `reply`, filter `guestbook=1`, on by default), with their own keyset and live-poll cursors (`after_entry`, `after_reply`). A guestbook entry is removed from the feed through the player page's removal, which returns to `/diary`; replies have no staff removal.
+  - **A Player value or search made only of digits is an id, never part of a name** (`store.PlayerQueryIsAid`): an avatar id on the Diary, Recycle Bin, Chat and Photos filters; in `/players` and the mail recipients (`FindPlayers`) also a complete Discord id; in the header search (`SearchPlayers`) also the player page id and a complete Discord id. Before, "10" in the header search matched every Discord id containing "10". Text with letters still matches part of a name or identity.
+  - The player page links its three lists to the full filtered Diary views ("See all").
+  - No schema, config or asset change. Built by `cherry-worker`, the search follow-up by the main agent; reviewed by the main agent; gate and CI green.
+
+**State.**
+- **Production:** `806bc68`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
+- **Rollback:** `cherry-deploy --rollback` returns to `a675a87` and needs nothing else. Only `8ae1cdd` and older need the database copy `backup-pre-e62a32a-20261208/`.
+- **The deploy:** banner to 340 sessions (0 failed) at 03:23:26, listening again 03:23:47 (21 s). Until 03:26: healthz ok, `NRestarts 0`, 0 5xx, 429, panics or frame limits; `checkSession` 70×200, 2×404; the only "refused" lines were Square invite refusals ("not in square", "room full"), as after every restart. The staff UI serves the new `diary.js`. Not looked at in a browser: the owner checks `/diary` and the player page.
+- **Repo:** CI green for `806bc68`; after it only docs. Run 47900443789 (`6afebec`) has been stuck as "queued" since a GitHub outage and can be neither cancelled nor rerun: ignore it. 10 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference: stage named paths only.
+- **Local dataset:** the next `cherry-assets export -base` is still `%TEMP%\opencode\cherry\p2p6-export-20261206\p2p6.tar.plan.tsv` (= production).
+
+**Closed by the owner, 2026-12-08: they have both handled. Do not bring them up, do not plan work on them.** The facts are only for a player report or a question:
+- **The image filter's switch to "Block".**
+  - Photos still waiting for their first check at the switch are judged under Block; photos that Watch mode flagged stay.
+  - A refused photo shows "Failed to register photo. Please register again." plus the banner (read from the client's code, not seen on a device).
+  - The client gives up after 15 s (5 s in builds before Raspberry `6226038`), so "Wait for an answer" should stay at 5 s. 429s in the lines `cherry: image filter …` mean that "Photos a minute" is too high.
+- **Raspberry's build `708346a`** (no more endless spinner in the Fashion Shop and Room Edit). An older app keeps the problem, so ask for the build first when a player reports it. To compare the queue delay, if the owner asks: `qdelay.py` and `ssrate.py` in `%TEMP%\opencode\cherry\apiqueue-20261207\` (before: 19.6 % of ticks over 5 s late, 4.5 % over 30 s).
+
+**Open items (ask the owner what comes first):**
+1. **Connection limits:** one address may hold 2,048 connections; the busiest one had 86 at 03:00. Count them on a normal evening (`ss -Htn state established`, grouped by peer address, masked), then propose a lower "connections per address" to the owner: carrier networks share addresses, and new clients open up to 33 connections each.
+2. **Session port limits:** `SESSION hello … i/o timeout` and `SESSION read … i/o timeout` lines are connections they ended. **Normal: a batch 10 minutes after every restart, then one per idle app every 10 minutes.** An app that is left open reconnects after a restart without logging in. The first 7 (04:22) were such connections; none was a logged-in session, and all 7 reconnected within 2 s. Without the limits, 119 silent connections were still open at 02:00, 70 minutes after the restart of 00:50.
+3. **Not device-tested, live:** gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling) and the three changes of `a675a87` (the image filter fixes, the session port limits). `806bc68` changes staff pages only. A player report about one of them is the first device evidence.
+4. **A player says uploads fail:** look at their picture storage first. Deleting photos frees nothing; the owner can raise "Picture storage per player" or delete photos from the Recycle Bin for good. How close the largest accounts are was not measured.
+5. **CPU steal on the host:** 14–18 % in the evening of 2026-12-07, ~4–6 % at 03:00. No lag reports tied to it. Only the provider can change it: give the owner the `sar -u` numbers if evenings run short.
+6. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/` and `backup-pre-qbe1-20261206/` around 2026-12-13; `backup-pre-e62a32a-20261208/` (3.2 GB) after a few good days.
+7. **Device check of the P2–P6 features on AVD Raspberry.** It signs in aid 10 and ends the owner's iPhone session: ask first. The Circle respawn after a skin change, the tw table in game language 14, the Square theme 12/13 "Invite Friend" quirk, one `diary*` Avatar Pic frame, the 21 completed pets.
+8. **Carried:** offered and not asked for: a Restore button in the Recycle Bin, guestbook entries in it; the player reports of 2026-12-06 (owner undecided; large recycles may be faster with Raspberry's new build); the B2 backup of Monday 2026-12-14 06:00; max players 1,500; the earlier backlog in HISTORY (2026-12-03 handoff).
+
+**Practical notes:**
+- **VPS work:** main-agent-only, through the host's own MCP tools (names in the private notes). Read `/home/cherry/AGENTS.md` there first and add a log line after every change:
+  - other light services may share the host: keep Cherry's files in Cherry's own places, nothing in `/root`; job logs and scratch go to `/home/cherry/logs/` and are deleted afterwards;
+  - single-line commands only; upload a script for anything longer; long jobs via `systemd-run` (a call is cut off after two minutes);
+  - **mask player addresses:** `grep -v " REQ "` is not enough. `SESSION`, `OBS`, `refused remote=` and TLS handshake lines carry them too. Add `sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/IP/g'`;
+  - a deploy with a schema change: `cherry-build <commit>` first, then stop, copy `cherry.db`, `cherry-deploy <commit>` in one script, so that only the copy adds to the downtime. Without one, `cherry-deploy` alone: it builds before it stops.
+- **Measure before choosing a limit:** "a few seconds" for the session login would have cut off 18 % of real logins. The logs have the times (connect, hello, first `lo`, bind).
+- **404s are normal in bulk** (client-only routes such as `notice.json2`, `item/composite/multi/list`, `seasonpass/info/icon`): compare with the minutes before instead of counting.
+- **Never run a bare `python -` or feed Python a heredoc in Git Bash** (it hangs; it did twice in the 2026-12-08 session): write the script with the file tool and run it by path.
+- **CI stuck or GitHub down:** githubstatus.com tells; a new push starts a fresh run. The owner wants CI green before a deploy.
+- **Staff page checks without a server:** a temporary test that writes `c.get(path).body` and `staticFiles` to a folder, then headless Edge `--screenshot`; for a script, a small fake server and `--dump-dom`.
+- **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` would write CRLF here (core.autocrlf).
+- **A refusal by the auto-mode classifier** (it refused a commit + push once on 2026-12-10; the owner then allowed it): never work around it. Give the owner the command to run with `!`, or ask.
+- **The host's read-only tool refuses chained commands with `curl` or `systemctl`:** use the run tool for such read-only checks (`cherry.commit`, `/healthz`, `is-active`).
+
+### HANDOFF ACCEPTED — 2026-12-27 ~01:05 host time (Claude Code, main agent)
+
+State as in the block above: `main` = `origin/main` at `d948ca9`, production on `806bc68` since 2026-12-10, `NRestarts 0`. No work happened between 2026-12-10 and today.
+
+- **Owner report: opening News crashes the app for eight players.** Cause and evidence: REFERENCE "News", "An `icnImage` must never be empty". A Cherry bug, not Raspberry's. Fixed for News and for Today's Best (same trap); gate and CI green (`a0c6086`). **NOT deployed: needs the owner's go.** No schema, config or asset change, so `cherry-deploy --rollback` alone works.
+- **After the deploy:** ask a reporter to open News and Today's Best; the client fetches News anew on every open, so no app update or cache clearing is needed. The next season (New Year, 01-01) would crash the same way without it.
+- **Test order dependency, fixed:** `TestSpinAnimalPlayNeverWinsHair` failed when it ran after `TestOperatorOverridesReplaceDefaults` without another test reloading `spin.json` between them, because `resetOperatorData` (`internal/economy/operator_test.go`) did not reset 15 of the 28 operator files. It now resets all of them: **add every new operator file there.** `internal/economy` passes with `-shuffle` seeds 1 to 4.
+- **Seen in the logs, owner to decide:** a third-party service on Vercel calls the game API with players' logins (User-Agent `LINEPLAY/…`, always the same "SM-G998B"): `noti/lists`, `profile`, and also `auth/v1/exchange`, `guest/generate`, `create/avatar` and the Delete Avatar routes. Nothing was done about it.
