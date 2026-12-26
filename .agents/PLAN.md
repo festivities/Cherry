@@ -70,9 +70,9 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 
 State as in the block above: `main` = `origin/main` at `d948ca9`, production on `806bc68` since 2026-12-10, `NRestarts 0`. No work happened between 2026-12-10 and today.
 
-- **Owner report: opening News crashes the app for eight players.** Cause and evidence: REFERENCE "News", "An `icnImage` must never be empty". A Cherry bug, not Raspberry's. Fixed for News and for Today's Best (same trap); gate green. **NOT deployed: needs the owner's go.** No schema, config or asset change, so `cherry-deploy --rollback` alone works.
+- **Owner report: opening News crashes the app for eight players.** Cause and evidence: REFERENCE "News", "An `icnImage` must never be empty". A Cherry bug, not Raspberry's. Fixed for News and for Today's Best (same trap); gate and CI green (`a0c6086`). **NOT deployed: needs the owner's go.** No schema, config or asset change, so `cherry-deploy --rollback` alone works.
 - **After the deploy:** ask a reporter to open News and Today's Best; the client fetches News anew on every open, so no app update or cache clearing is needed. The next season (New Year, 01-01) would crash the same way without it.
-- **Test order dependency, old:** `TestSpinAnimalPlayNeverWinsHair` fails with "save failed" when `internal/economy` runs in a round-robin shard; it passes alone and in the normal order, and fails the same way on `d948ca9`. Shard a package in consecutive chunks. Not fixed.
+- **Test order dependency, fixed:** `TestSpinAnimalPlayNeverWinsHair` failed when it ran after `TestOperatorOverridesReplaceDefaults` without another test reloading `spin.json` between them, because `resetOperatorData` (`internal/economy/operator_test.go`) did not reset 15 of the 28 operator files. It now resets all of them: **add every new operator file there.** `internal/economy` passes with `-shuffle` seeds 1 to 4.
 - **Seen in the logs, owner to decide:** a third-party service on Vercel calls the game API with players' logins (User-Agent `LINEPLAY/…`, always the same "SM-G998B"): `noti/lists`, `profile`, and also `auth/v1/exchange`, `guest/generate`, `create/avatar` and the Delete Avatar routes. Nothing was done about it.
 
 ## Status (revised 2026-11-30)

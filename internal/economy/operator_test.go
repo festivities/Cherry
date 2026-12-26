@@ -23,8 +23,23 @@ func resetOperatorData() {
 	atelierFile.Reset()
 	racingFile.Reset()
 	rideShopFile.Reset()
+	gardensFile.Reset()
+	modelHouseFile.Reset()
+	cherryTipsFile.Reset()
+	remodelFile.Reset()
+	butlersFile.Reset()
 	dyesFile.Reset()
+	spinFile.Reset()
+	loungeFile.Reset()
+	circleFile.Reset()
+	treasureFile.Reset()
+	petsFile.Reset()
+	stylingFile.Reset()
 	popupsFile.Reset()
+	newsFile.Reset()
+	bannedWordsFile.Reset()
+	friendsFile.Reset()
+	officialFile.Reset()
 }
 
 // operatorDir points the operator config directory at an empty temp dir (os.UserCacheDir reads
