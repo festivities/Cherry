@@ -5991,3 +5991,72 @@ State as in the block above: `main` = `origin/main` at `d948ca9`, production on 
 - **After the deploy:** ask a reporter to open News and Today's Best; the client fetches News anew on every open, so no app update or cache clearing is needed. The next season (New Year, 01-01) would crash the same way without it.
 - **Test order dependency, fixed:** `TestSpinAnimalPlayNeverWinsHair` failed when it ran after `TestOperatorOverridesReplaceDefaults` without another test reloading `spin.json` between them, because `resetOperatorData` (`internal/economy/operator_test.go`) did not reset 15 of the 28 operator files. It now resets all of them: **add every new operator file there.** `internal/economy` passes with `-shuffle` seeds 1 to 4.
 - **Seen in the logs, owner to decide:** a third-party service on Vercel calls the game API with players' logins (User-Agent `LINEPLAY/…`, always the same "SM-G998B"): `noti/lists`, `profile`, and also `auth/v1/exchange`, `guest/generate`, `create/avatar` and the Delete Avatar routes. Nothing was done about it.
+
+## From PLAN.md — handoff pair 2026-12-27 ~01:50 → 2026-12-27 ~03:30 (accepted; moved verbatim 2026-12-27 ~03:30; the News fix `577cf51`, then the Guestbook; its "NOT deployed" remarks are outdated: `77a8f8d` is live)
+
+### HANDOFF INITIATED — 2026-12-27 ~01:50 host time (Claude Code, main agent → next session without context)
+
+**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), CONTRACT.md §10 (newest entries) and Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only). Then verify `git log -1` (this docs commit), `git status` and that `main` = `origin/main`, and append **HANDOFF ACCEPTED**.
+- No subagent, background job, IDA lease or device task is active.
+- The previous pair is in HISTORY: "handoff pair 2026-12-10 ~03:40 → 2026-12-27".
+
+**What this session did. Everything is live: `577cf51`, deployed 2026-12-27 01:39 on the owner's go.**
+- **Owner report: opening the News tab showed a white page, then closed the app, for eight Android players.** Nothing had been deployed since 2026-12-10. The Winter season started by itself on 2026-12-15 at 05:00 and put the first season banner into News, with an empty icon path; the client then opens its `cache/` folder as a picture and aborts on phones with an ext4 data partition. Cause, addresses and log evidence: REFERENCE "News", "An `icnImage` must never be empty". A Cherry bug; nothing is asked of Raspberry.
+- **Fixed in `a0c6086`:** a default icon for every banner without one, and the client's "no picture" face for Today's Best authors without a profile picture (same trap, found by searching the client for the same code).
+- **`577cf51`:** test only. `resetOperatorData` (`internal/economy/operator_test.go`) skipped 15 of the 28 operator files, so `TestSpinAnimalPlayNeverWinsHair` failed in some test orders. **Add every new operator file there.**
+
+**State.**
+- **Production:** `577cf51`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
+- **Rollback:** `cherry-deploy --rollback` returns to `806bc68` and needs nothing else, but brings the News crash back. Only `8ae1cdd` and older need the database copy `backup-pre-e62a32a-20261208/`.
+- **The deploy:** banner to 299 sessions (0 failed) at 01:39:42, listening again 01:40:11 (29 s). Until 01:43: healthz ok, `NRestarts 0`, 0 5xx, panics or frame limits, one 429 (the normal sign-in limit, one browser); `checkSession` 164×200. 118 Android News opens after it, none followed by an app restart within a minute (before: 5 of 667). That is a short sample. **Confirmed by one of the eight reporters on 2026-12-27: News opens again** (a Xiaomi on Android 12, whose crash loop of 2026-12-15 05:40 is in the logs). Today's Best has no device confirmation yet.
+- **Repo:** CI green for `577cf51`; after it only docs. 10 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference: stage named paths only.
+- **Backups:** the weekly B2 runs of 2026-12-14 and 2026-12-21 finished.
+- **Local dataset:** the next `cherry-assets export -base` is still `%TEMP%\opencode\cherry\p2p6-export-20261206\p2p6.tar.plan.tsv` (= production).
+
+**Next:** the other seven reporters have been asked to try again. If one still crashes in News, ask for the phone model and the time, then look at what the feed held for that avatar. The New Year season (01-01) brings the next banner; Winter runs to 01-05.
+
+### HANDOFF ACCEPTED — 2026-12-27 ~02:20 host time (Claude Code, main agent)
+
+State as in the block above; `main` = `origin/main` at `97d8a3b`, production `577cf51`.
+- **Player report: the Guestbook tab still closes the app.** The News trap again, in the guestbook cells, for entries by avatars without a profile picture. Cause and log evidence: REFERENCE "News", "The Guestbook has the same trap". Fixed, gate green, **NOT deployed: needs the owner's go.** No schema, config or asset change: `cherry-deploy --rollback` alone works. The client fetches the list anew on every open, so players need no update.
+- **After the deploy:** ask the reporter to open the same guestbook again. The silhouette in the entry and write cells is not device-tested.
+- **Whole-body pictures that shared the head's second were dropped,** so the Guestbook showed the head shot. Fixed for new pictures (REFERENCE "Profile pictures"), gate green, **NOT deployed**; old ones need a retake.
+- **Player request: the picture should follow the outfit in the Guestbook. Built (owner, 2026-12-27: for everyone, the Guestbook only):** Cherry draws the whole body in the current outfit. REFERENCE "Guestbook whole-body pictures". Gate green, **NOT deployed, not device-tested.** No schema or config change; a rollback leaves nothing behind. With it nobody has to retake a picture for the Guestbook.
+- **After the deploy, look at:** the first Guestbook opens (`/cherry/avatar/` answers 200, no 404), the CPU, and a real phone. Working files and the comparison sheet: `%TEMP%\opencode\cherry\avatar-render-20261227\` (the players' sample pictures were deleted).
+
+**Closed by the owner, 2026-12-27. Do not bring it up:** an automated third-party service (hosted on Vercel, User-Agent `LINEPLAY/…`) creates and deletes avatars to send Hearts and polls News for a few regular avatars. "Doesn't matter, it doesn't really hurt anyone." Leave it out of statistics (`X-Vercel-Id`).
+
+**Closed by the owner, 2026-12-08: they have both handled. Do not bring them up, do not plan work on them.** The facts are only for a player report or a question:
+- **The image filter's switch to "Block".**
+  - Photos still waiting for their first check at the switch are judged under Block; photos that Watch mode flagged stay.
+  - A refused photo shows "Failed to register photo. Please register again." plus the banner (read from the client's code, not seen on a device).
+  - The client gives up after 15 s (5 s in builds before Raspberry `6226038`), so "Wait for an answer" should stay at 5 s. 429s in the lines `cherry: image filter …` mean that "Photos a minute" is too high.
+- **Raspberry's build `708346a`** (no more endless spinner in the Fashion Shop and Room Edit). An older app keeps the problem, so ask for the build first when a player reports it. To compare the queue delay, if the owner asks: `qdelay.py` and `ssrate.py` in `%TEMP%\opencode\cherry\apiqueue-20261207\` (before: 19.6 % of ticks over 5 s late, 4.5 % over 30 s).
+
+**Open items (ask the owner what comes first):**
+1. **Connection limits:** one address may hold 2,048 connections; the busiest one had 86 at 03:00. Count them on a normal evening (`ss -Htn state established`, grouped by peer address, masked), then propose a lower "connections per address" to the owner: carrier networks share addresses, and new clients open up to 33 connections each.
+2. **Session port limits:** `SESSION hello … i/o timeout` and `SESSION read … i/o timeout` lines are connections they ended. **Normal: a batch 10 minutes after every restart, then one per idle app every 10 minutes.** An app that is left open reconnects after a restart without logging in. The first 7 (04:22) were such connections; none was a logged-in session, and all 7 reconnected within 2 s. Without the limits, 119 silent connections were still open at 02:00, 70 minutes after the restart of 00:50.
+3. **Not device-tested, live:** gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling) and the three changes of `a675a87` (the image filter fixes, the session port limits). `806bc68` changes staff pages only. A player report about one of them is the first device evidence.
+4. **A player says uploads fail:** look at their picture storage first. Deleting photos frees nothing; the owner can raise "Picture storage per player" or delete photos from the Recycle Bin for good. How close the largest accounts are was not measured.
+5. **CPU steal on the host:** 14–18 % in the evening of 2026-12-07, but 7.2 % on average on 2026-12-26 20:00–22:00 (72 % idle). No lag reports tied to it. Only the provider can change it: give the owner the `sar -u` numbers if evenings run short.
+6. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/` (both due since 2026-12-13) and `backup-pre-e62a32a-20261208/` (3.2 GB; it was kept for the "lost account" reports of 2026-12-09). 155 GB are free, so nothing is urgent.
+7. **Device check of the P2–P6 features on AVD Raspberry.** It signs in aid 10 and ends the owner's iPhone session: ask first. The Circle respawn after a skin change, the tw table in game language 14, the Square theme 12/13 "Invite Friend" quirk, one `diary*` Avatar Pic frame, the 21 completed pets.
+8. **Carried:** offered and not asked for: a Restore button in the Recycle Bin, guestbook entries in it; the player reports of 2026-12-06 (owner undecided; large recycles may be faster with Raspberry's new build); max players 1,500; the earlier backlog in HISTORY (2026-12-03 handoff).
+
+**Practical notes:**
+- **VPS work:** main-agent-only, through the host's own MCP tools (names in the private notes). Read `/home/cherry/AGENTS.md` there first and add a log line after every change:
+  - other light services may share the host: keep Cherry's files in Cherry's own places, nothing in `/root`; job logs and scratch go to `/home/cherry/logs/` and are deleted afterwards;
+  - single-line commands only; upload a script for anything longer; long jobs via `systemd-run` (a call is cut off after two minutes);
+  - **mask player addresses:** `grep -v " REQ "` is not enough. `SESSION`, `OBS`, `refused remote=` and TLS handshake lines carry them too. Add `sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/IP/g'`;
+  - a deploy with a schema change: `cherry-build <commit>` first, then stop, copy `cherry.db`, `cherry-deploy <commit>` in one script, so that only the copy adds to the downtime. Without one, `cherry-deploy` alone: it builds before it stops.
+- **Measure before choosing a limit:** "a few seconds" for the session login would have cut off 18 % of real logins. The logs have the times (connect, hello, first `lo`, bind).
+- **404s are normal in bulk** (client-only routes such as `notice.json2`, `item/composite/multi/list`, `seasonpass/info/icon`): compare with the minutes before instead of counting.
+- **Never run a bare `python -` or feed Python a heredoc in Git Bash** (it hangs; it did twice in the 2026-12-08 session): write the script with the file tool and run it by path.
+- **CI stuck or GitHub down:** githubstatus.com tells; a new push starts a fresh run. The owner wants CI green before a deploy.
+- **Staff page checks without a server:** a temporary test that writes `c.get(path).body` and `staticFiles` to a folder, then headless Edge `--screenshot`; for a script, a small fake server and `--dump-dom`.
+- **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` would write CRLF here (core.autocrlf).
+- **A refusal by the auto-mode classifier** (it refused a commit + push once on 2026-12-10; the owner then allowed it): never work around it. Give the owner the command to run with `!`, or ask.
+- **The host's read-only tool refuses chained commands with `curl` or `systemctl`:** use the run tool for such read-only checks (`cherry.commit`, `/healthz`, `is-active`).
+- **Running a big test package in parts:** split it in consecutive chunks of `-test.list`, with a prebuilt `go test -race -c` binary. The whole gate then takes about two minutes.
+- **A log question over many hours:** each hour's file is large. Run a script with `systemd-run` and `nice -n 19`, and pick sample hours instead of scanning all 14 days (one full scan was stopped after 10 minutes).
+- **Date-driven features** (`calendars.json` seasons) can break without a deploy: when something fails "by itself", compare the start time with the season windows first.

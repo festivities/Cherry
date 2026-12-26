@@ -183,7 +183,7 @@ Static RE of libgame.so 10.1 (session 2026-11-29; no spec file, the addresses ar
   - `1409_iteminfo.artsitem`, dress fields 3 and 4: the slot type (50/55/56 = top + bottom, 53/58 = top, 59 = bottom, 60–62 = all; empty slots get the base clothes) and the hair parts a hat leaves visible (a bit mask, 0 = no change). First extra part field: 2 = mirrored in this direction, 4 = not shown. Custom version 2: field 4 = own hair slots, field 5 = dyeable.
   - Skin = body sprites x `g_akHBC[skin]`; animals = `g_mapABC[FA item]`, else (224,140,63). Dye = shader `cc2ToneShader_Dye_frag` 0x30ea460 (red mask = tone 1, green = tone 2, blue = the art).
 - **Animated parts (fix in `dpanim.go`, also for shop previews):** process 2 "anchor" is the point a layer turns about (`CAnLayerSymbol::setAnchorPoint` 0x2987ea0: anchor point AND position), not an offset. Item previews drawn before are discarded (`dpCacheVersion` `v4_`); devices keep the ones they have.
-- Differences that remain: the frame of an animation (sparkles, hearts). Not device-tested.
+- Differences that remain: the frame of an animation (sparkles, hearts). Live since 2026-12-27 03:23 (`77a8f8d`); not device-tested.
 
 ### News (`What's NEW` / `NaNewsLayerDX`, 2026-11-25)
 

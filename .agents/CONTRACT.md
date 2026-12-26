@@ -342,3 +342,4 @@ The stock-client emulator lab keeps working through the refactor in `lab-guest` 
 - 2026-12-08 — production runs `e62a32a`: mail alerts left out of the Bell list, photo refusals with code 200008, gifts to non-friends (§10). No shared rule changed; contract stays 1.
 - 2026-12-08 — the session port closes connections that stay silent without logging in (60 s for the hello, 10 min until an account is bound) (§10). No shared rule changed; contract stays 1.
 - 2026-12-27 — News banners and Today's Best rows always carry a picture path; an empty one crashed Android phones (§10). No shared rule changed; contract stays 1.
+- 2026-12-27 — Guestbook rows and the own profile name a Cherry-drawn whole-body picture under the static base, `cherry/avatar/<aid>-<key>.png` (plain port with `/img/read/` too); it must not be cached by a CDN under another path. Nothing is asked of Raspberry. No shared rule changed; contract stays 1.
