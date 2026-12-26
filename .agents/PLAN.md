@@ -24,12 +24,12 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 **State.**
 - **Production:** `577cf51`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
 - **Rollback:** `cherry-deploy --rollback` returns to `806bc68` and needs nothing else, but brings the News crash back. Only `8ae1cdd` and older need the database copy `backup-pre-e62a32a-20261208/`.
-- **The deploy:** banner to 299 sessions (0 failed) at 01:39:42, listening again 01:40:11 (29 s). Until 01:43: healthz ok, `NRestarts 0`, 0 5xx, panics or frame limits, one 429 (the normal sign-in limit, one browser); `checkSession` 164×200. 118 Android News opens after it, none followed by an app restart within a minute (before: 5 of 667). That is a short sample. **No reporter has confirmed the fix yet**, and it was not tested on a device.
+- **The deploy:** banner to 299 sessions (0 failed) at 01:39:42, listening again 01:40:11 (29 s). Until 01:43: healthz ok, `NRestarts 0`, 0 5xx, panics or frame limits, one 429 (the normal sign-in limit, one browser); `checkSession` 164×200. 118 Android News opens after it, none followed by an app restart within a minute (before: 5 of 667). That is a short sample. **Confirmed by one of the eight reporters on 2026-12-27: News opens again** (a Xiaomi on Android 12, whose crash loop of 2026-12-15 05:40 is in the logs). Today's Best has no device confirmation yet.
 - **Repo:** CI green for `577cf51`; after it only docs. 10 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference: stage named paths only.
 - **Backups:** the weekly B2 runs of 2026-12-14 and 2026-12-21 finished.
 - **Local dataset:** the next `cherry-assets export -base` is still `%TEMP%\opencode\cherry\p2p6-export-20261206\p2p6.tar.plan.tsv` (= production).
 
-**Next:** wait for the reporters. If one still crashes in News, ask for the phone model and the time, then look at what the feed held for that avatar. The New Year season (01-01) brings the next banner; Winter runs to 01-05.
+**Next:** the other seven reporters have been asked to try again. If one still crashes in News, ask for the phone model and the time, then look at what the feed held for that avatar. The New Year season (01-01) brings the next banner; Winter runs to 01-05.
 
 **Closed by the owner, 2026-12-27. Do not bring it up:** an automated third-party service (hosted on Vercel, User-Agent `LINEPLAY/…`) creates and deletes avatars to send Hearts and polls News for a few regular avatars. "Doesn't matter, it doesn't really hurt anyone." Leave it out of statistics (`X-Vercel-Id`).
 
