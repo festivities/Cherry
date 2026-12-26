@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-10 ~03:40 (Claude Code, main agent; HANDOFF INITIATED; staff Diary feed guestbook + digits-only Player filter and searches live as `806bc68`)
+Last revision: 2026-12-27 ~01:40 (Claude Code, main agent; News and Today's Best crash fixed, not deployed)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -65,6 +65,15 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` would write CRLF here (core.autocrlf).
 - **A refusal by the auto-mode classifier** (it refused a commit + push once on 2026-12-10; the owner then allowed it): never work around it. Give the owner the command to run with `!`, or ask.
 - **The host's read-only tool refuses chained commands with `curl` or `systemctl`:** use the run tool for such read-only checks (`cherry.commit`, `/healthz`, `is-active`).
+
+### HANDOFF ACCEPTED — 2026-12-27 ~01:05 host time (Claude Code, main agent)
+
+State as in the block above: `main` = `origin/main` at `d948ca9`, production on `806bc68` since 2026-12-10, `NRestarts 0`. No work happened between 2026-12-10 and today.
+
+- **Owner report: opening News crashes the app for eight players.** Cause and evidence: REFERENCE "News", "An `icnImage` must never be empty". A Cherry bug, not Raspberry's. Fixed for News and for Today's Best (same trap); gate green. **NOT deployed: needs the owner's go.** No schema, config or asset change, so `cherry-deploy --rollback` alone works.
+- **After the deploy:** ask a reporter to open News and Today's Best; the client fetches News anew on every open, so no app update or cache clearing is needed. The next season (New Year, 01-01) would crash the same way without it.
+- **Test order dependency, old:** `TestSpinAnimalPlayNeverWinsHair` fails with "save failed" when `internal/economy` runs in a round-robin shard; it passes alone and in the normal order, and fails the same way on `d948ca9`. Shard a package in consecutive chunks. Not fixed.
+- **Seen in the logs, owner to decide:** a third-party service on Vercel calls the game API with players' logins (User-Agent `LINEPLAY/…`, always the same "SM-G998B"): `noti/lists`, `profile`, and also `auth/v1/exchange`, `guest/generate`, `create/avatar` and the Delete Avatar routes. Nothing was done about it.
 
 ## Status (revised 2026-11-30)
 

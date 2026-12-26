@@ -178,6 +178,9 @@ func TestRecommendPostListRankingPagingAndShape(t *testing.T) {
 			"imageSubPath": "string", "orderSeq": "string", "postAvatarId": "string",
 			"postAvatarName": "string", "postId": "string",
 		})
+		if string(row["icnImage"]) == `""` { // bob has no profile picture; an empty path crashes Android clients
+			t.Fatal("a Today's Best row must never carry an empty icnImage")
+		}
 	}
 	var first map[string]string
 	raw, _ := json.Marshal(rows[0])

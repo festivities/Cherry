@@ -510,6 +510,9 @@ func TestNewsOperatorBannersReadViewAndImageRoutes(t *testing.T) {
 		t.Fatalf("eventPeriodEndYmdt must be JSON number, got %T", bd["eventPeriodEndYmdt"])
 	}
 
+	if icon, _ := bd["icnImage"].(string); icon == "" {
+		t.Fatal("a banner with an empty icnImage crashes Android clients")
+	}
 	imgPath, _ := bd["image"].(string)
 	if !strings.HasPrefix(imgPath, "cherry/news/1970000010-") {
 		t.Fatalf("image path = %q", imgPath)

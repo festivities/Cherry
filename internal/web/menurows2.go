@@ -57,6 +57,11 @@ type todaysBestItem struct {
 
 const todaysBestLinkType = "goSomewhere(diaryDetail)"
 
+// todaysBestNoPicture is the icnImage of an author without a profile picture (original art, served by economy.HandleQuestArt).
+// It must never be empty: SetAvatarImg loads "<files>/cache/" + icnImage and opening that directory aborts the app on
+// phones with an ext4 data partition, as for economy.newsDefaultIcon.
+const todaysBestNoPicture = "cherry/quest/news_avatar_noimg.png"
+
 func handleRecommendPostList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		httpx.ServeNotFound(w)
@@ -94,9 +99,13 @@ func recommendPosts(lastSeq int64, size int) []todaysBestItem {
 			image = b.post.Images[0].ImageURL
 		}
 		actor := actors.resolve(b.post.AvatarID, b.post.Nickname)
+		icon := strings.TrimPrefix(actor.img, "/")
+		if icon == "" {
+			icon = todaysBestNoPicture
+		}
 		items = append(items, todaysBestItem{
 			Image: image, LinkType: todaysBestLinkType, Description: diaryPreviewText(b.post),
-			IcnImage: strings.TrimPrefix(actor.img, "/"), ImageSubPath: actor.bg,
+			IcnImage: icon, ImageSubPath: actor.bg,
 			OrderSeq: strconv.Itoa(start + i + 1), PostAvatarID: b.post.AvatarID, PostAvatarName: actor.name,
 			PostID: b.post.DiaryNo,
 		})

@@ -38,6 +38,12 @@ const (
 	newsPlaceholderHeight = 516
 )
 
+// newsDefaultIcon is the header icon of a banner without its own (original UI art, served by HandleQuestArt). A banner must
+// never go out with an empty icnImage: CNaNewsBannerCell::SetCategoryIcnImg (0x21ec868) loads "<files>/cache/" + icnImage,
+// and Android's fopen opens that directory; on ext4 its end offset is 2^63-1, so doGetFileData (0x2cc3dc4) allocates that
+// much and the app aborts on opening News (player reports since the first season banner, 2026-12-15).
+const newsDefaultIcon = "cherry/quest/news_ic_appupdate.png"
+
 var newsIconFS fs.FS = assets.DeviceFiles("UIResource/UIImage_hd")
 
 // NewsConfig is data/news.json: operator-editable settings and banners for What's NEW.
@@ -203,7 +209,7 @@ func ActiveNewsBanners(now time.Time) []ActiveNewsBanner {
 		if !b.until.IsZero() {
 			endMs = b.until.AddDate(0, 0, 1).Add(attendDayStartHour*time.Hour - time.Second).UnixMilli()
 		}
-		iconPath := ""
+		iconPath := newsDefaultIcon
 		if b.Icon != "" {
 			iconPath = "cherry/news/icon/" + b.Icon
 		}
@@ -245,6 +251,7 @@ func ActiveNewsBanners(now time.Time) []ActiveNewsBanner {
 					LinkType:   s.Popup.Link,
 					Link:       "",
 					Image:      "cherry/event/" + s.Name + ".png",
+					IconPath:   newsDefaultIcon,
 					StartMs:    startMs,
 					EndMs:      endMs,
 					EndingSoon: endingSoon,

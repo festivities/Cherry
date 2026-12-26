@@ -158,6 +158,13 @@ func TestActiveNewsBannersSeasonAndImages(t *testing.T) {
 		t.Fatalf("season banner = %+v", banners[2])
 	}
 
+	// An empty icon path crashes Android clients (newsDefaultIcon): no banner may go out without one.
+	for _, b := range banners[1:] {
+		if b.IconPath != newsDefaultIcon {
+			t.Fatalf("banner %d icon = %q, want the default", b.BannerID, b.IconPath)
+		}
+	}
+
 	// Near end of Halloween window (2026-11-06 12:00 JST) -> EndingSoon true.
 	nearEnd := time.Date(2026, 11, 6, 12, 0, 0, 0, jst)
 	endBanners := ActiveNewsBanners(nearEnd)
