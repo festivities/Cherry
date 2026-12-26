@@ -74,6 +74,17 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **A log question over many hours:** each hour's file is large. Run a script with `systemd-run` and `nice -n 19`, and pick sample hours instead of scanning all 14 days (one full scan was stopped after 10 minutes).
 - **Date-driven features** (`calendars.json` seasons) can break without a deploy: when something fails "by itself", compare the start time with the season windows first.
 
+### HANDOFF ACCEPTED — 2026-12-27 (Claude Code, main agent; the owner asked for all work as the main agent this session)
+
+- `main` = `origin/main` = `5d2d983` at the start; the 10 files without a content difference are still in the tree.
+- **New donation from Froggie.** Diffed by MD5 against production and every archive, then prepared for upload on the owner's word. Report, lists, scripts and the export: `%TEMP%\opencode\cherry\froggie-diff-20261227\`.
+  - **The export adds** 581,097 files / 2.68 GB: 55,326 new ids of clothes, hair and faces, files for 23,427 served ids (21,809 original `dp.png`); 606 converted ids become originals. Clothes and faces on sale: 42,344 → 99,109. No served original changes.
+  - **Left out:** 1,973 incomplete ids, 9,073 empty folders, 4 ids of another revision (`scrape.go`).
+  - **Owner's decision:** NPC-only parts (previews marked "NPC") are sold like the rest: players may cosplay as NPCs.
+  - **Risk:** the fashion ACC tab grows from 15,423 to 24,585 rows (human) and from 4,780 to 26,862 (animal; 7.97 MB raw, 217 KB gzip). The server needs 0.13 s for it; no phone was tested.
+  - The banners (1,312 event popups, 1,932 gacha pictures) are used nowhere yet.
+- `cherry-assets` reads the item folders in parallel now (`plan`: over 10 minutes → under 2).
+
 ## Status (revised 2026-11-30)
 
 Milestones M0–M4 (boot configuration, guest login, avatar creation, Garden, Closet) were runtime-confirmed between 2026-09-21 and 2026-09-30. Every feature described in REFERENCE.md "Feature reference" is built and live in production unless its section says otherwise (device-unproven parts are marked there); open device checks and open work are in the handoff block above and in Roadmap 6–7 below. The per-feature verification table (2026-10-05 → 2026-11-28: each feature with its device runs and commits) moved verbatim to HISTORY "Docs revision 2026-11-30".

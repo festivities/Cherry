@@ -34,10 +34,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"cherry/internal/assets"
 	"cherry/internal/config"
@@ -418,6 +420,7 @@ func listRoot(dataset string, first bool) ([]*object, error) {
 		return nil, err
 	}
 	objs = append(objs, craft...)
+	var idDirs []string
 	for _, kind := range assets.ItemKinds {
 		kindDir := filepath.Join(dataset, "item", kind)
 		ents, err := os.ReadDir(kindDir)
@@ -432,32 +435,52 @@ func listRoot(dataset string, first bool) ([]*object, error) {
 			if !ent.IsDir() || !isDigits(ent.Name()) {
 				continue
 			}
-			idDir := filepath.Join(kindDir, ent.Name())
-			err := filepath.WalkDir(idDir, func(p string, d fs.DirEntry, err error) error {
-				if err != nil {
-					return err
-				}
-				if d.IsDir() || !d.Type().IsRegular() {
-					return nil
-				}
-				info, err := d.Info()
-				if err != nil {
-					return err
-				}
-				if partialFile(p, d.Name(), info.Size()) {
-					return nil
-				}
-				rel := filepath.ToSlash(mustRel(idDir, p))
-				key := "static/item/" + kind + "/" + ent.Name() + "/" + rel
-				objs = append(objs, &object{key: key, path: p, size: info.Size()})
-				return nil
-			})
-			if err != nil {
-				return nil, err
-			}
+			idDirs = append(idDirs, "item/"+kind+"/"+ent.Name())
 		}
 	}
-	return objs, nil
+	items, err := itemFiles(dataset, idDirs)
+	return append(objs, items...), err
+}
+
+// itemFiles lists the whole files of item folders ("item/<kind>/<id>" under dataset), in no order. partialFile opens each
+// file, so the folders are read in parallel: one at a time took over ten minutes for the roots' 550,000 files.
+func itemFiles(dataset string, idDirs []string) ([]*object, error) {
+	lists, errs := make([][]*object, len(idDirs)), make([]error, len(idDirs))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range runtime.NumCPU() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				idDir := filepath.Join(dataset, filepath.FromSlash(idDirs[i]))
+				errs[i] = filepath.WalkDir(idDir, func(p string, d fs.DirEntry, err error) error {
+					if err != nil {
+						return err
+					}
+					if d.IsDir() || !d.Type().IsRegular() {
+						return nil
+					}
+					info, err := d.Info()
+					if err != nil {
+						return err
+					}
+					if partialFile(p, d.Name(), info.Size()) {
+						return nil
+					}
+					key := "static/" + idDirs[i] + "/" + filepath.ToSlash(mustRel(idDir, p))
+					lists[i] = append(lists[i], &object{key: key, path: p, size: info.Size()})
+					return nil
+				})
+			}
+		}()
+	}
+	for i := range idDirs {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	return slices.Concat(lists...), errors.Join(errs...)
 }
 
 // partialFile reports a file a device left half-downloaded: empty, a "<name>__" temporary, or zero-filled (zeroFilled).
@@ -743,7 +766,7 @@ func main() {
 		}
 		return
 	}
-	objs, err := buildObjects(archiveRoots)
+	objs, err := planOriginals()
 	if err != nil {
 		fail("dataset: %v", err)
 	}
@@ -752,10 +775,10 @@ func main() {
 		fail("origin originals: %v", err)
 	}
 	objs = append(objs, origins...)
-	if err := checkOrigins(objs, archiveRoots); err != nil {
+	if err := checkOrigins(objs, originalRoots()); err != nil {
 		fail("dataset: %v", err)
 	}
-	objs, err = withGenerated(objs, archiveRoots, *outFlag)
+	objs, err = withGenerated(objs, originalRoots(), *outFlag)
 	if err != nil {
 		fail("generated items: %v", err)
 	}
