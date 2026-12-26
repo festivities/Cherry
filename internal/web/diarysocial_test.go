@@ -692,9 +692,15 @@ func TestGuestbookPictures(t *testing.T) {
 		profile, bg, obs, whole, obsWhole string
 	}
 	wantByAid := map[string]wantPic{
-		"3": {profile: "/lineplay/pr/3_1", bg: "profilebg/14.jpg", obs: "/lineplay/pr/3_1", whole: "/lineplay/pr/3_2", obsWhole: "/lineplay/pr/3_2"},
-		"4": {profile: "/lineplay/pr/4_1", bg: "profilebg/12.jpg", obs: "/lineplay/pr/4_1", whole: "/lineplay/pr/4_1", obsWhole: "/lineplay/pr/4_1"},
-		"5": {whole: noWholeBodyPicture}, // both whole-body fields empty crashes Android clients
+		"3": {profile: "/lineplay/pr/3_1", bg: "profilebg/14.jpg", obs: "/lineplay/pr/3_1"},
+		"4": {profile: "/lineplay/pr/4_1", bg: "profilebg/12.jpg", obs: "/lineplay/pr/4_1"},
+		"5": {},
+	}
+	// The whole body is Cherry's drawing for everyone; both whole-body fields empty would crash Android clients.
+	for aid, want := range wantByAid {
+		acc, _ := store.AccountByAvatarID(aid)
+		want.whole = avatarPicturePath(acc)
+		wantByAid[aid] = want
 	}
 	checkRow := func(where string, got store.GuestbookRow) {
 		t.Helper()
@@ -751,7 +757,7 @@ func TestGuestbookPictures(t *testing.T) {
 		}
 		rec := diaryCall(t, "plain-tok", dsGet, "/v4/profile/"+aid+"?deviceType=Android", "")
 		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &prof) != nil || prof.Result.ObsWhole != want.obsWhole ||
-			(prof.Result.ObsWhole == "" && prof.Result.Whole != noWholeBodyPicture) {
+			prof.Result.Whole != want.whole {
 			t.Fatalf("profile aid=%s = %d %+v", aid, rec.Code, prof.Result)
 		}
 	}

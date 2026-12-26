@@ -253,15 +253,16 @@ func handleProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	if acc, ok := store.AccountByAvatarID(aid); ok {
 		body := profileBodyFor(aid, acc.Name, true, viewer, viewerOK)
-		if img, wb, bg := acc.ProfileImage.Fields(); img != "" {
+		if img, _, bg := acc.ProfileImage.Fields(); img != "" {
 			// Home MENU "Profile" cell (profilecell-spec.md, 2026-11-22): NaHomeMoreViewCell::SetProfileImage 0x16a2114
 			// draws the photo only with result.profile and a non-empty result.bg (sDataProfileWithAvatarID::ParseJson
 			// 0x1b6f000 keys). Fields() defaults empty bg to DefaultProfileBg (profilebg/12.jpg) and empty wb to img.
-			body["obsProfileImagePath"], body["obsWholeBodyProfileImagePath"], body["bg"] = img, wb, bg
+			body["obsProfileImagePath"], body["bg"] = img, bg
 			body["profile"] = img
-		} else {
-			body["wholeProfile"] = noWholeBodyPicture // the viewer's own picture in the guestbook's write cell
 		}
+		// The viewer's own picture in the guestbook's write cell, the only reader of the whole body here (avatarpicture.go).
+		// obsWholeBodyProfileImagePath would win over it, so it is not sent.
+		body["wholeProfile"] = avatarPicturePath(acc)
 		body["myGardenAvatarInfo"] = map[string]any{
 			"level":          acc.GardenStats.Level(),
 			"footprintCount": acc.GardenStats.Footprints,

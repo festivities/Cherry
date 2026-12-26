@@ -602,6 +602,31 @@ func (s *Store) ItemDir(kind string, id int64) (string, bool) {
 	return dir, true
 }
 
+// ConvertedItemDir is ItemDir for a converted item: its folder under cherry/item/, or in the local generated tree when the
+// store has no copy.
+func (s *Store) ConvertedItemDir(kind string, id int64) (string, bool) {
+	ix := GeneratedItems()
+	if !ix.Has(kind, id) {
+		return "", false
+	}
+	names := ix.Names(kind, id)
+	keys := make([]string, len(names))
+	for i, name := range names {
+		keys[i] = ItemKey(kind, id, name)
+	}
+	s.Prefetch(keys)
+	for _, key := range keys {
+		if local, err := s.Local(key); err == nil {
+			return filepath.Dir(local), true
+		}
+	}
+	dir := filepath.Join(GeneratedItemRoot, kind, strconv.FormatInt(id, 10))
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return "", false
+	}
+	return dir, true
+}
+
 // ReadItem reads one file of an original item. It answers fs.ErrNotExist without a request when the index does not
 // list the file.
 func (s *Store) ReadItem(kind string, id int64, name string) ([]byte, error) {

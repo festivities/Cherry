@@ -548,7 +548,7 @@ func dpFlight(key string) *sync.Mutex {
 
 // dpCacheVersion prefixes cache files so thumbnails from older compositors are
 // never served after an upgrade.
-const dpCacheVersion = "v3_"
+const dpCacheVersion = "v4_"
 
 func dpCachePath(kind, id string) string {
 	return filepath.Join(DpCacheDir, dpCacheVersion+kind+"_"+id+".png")

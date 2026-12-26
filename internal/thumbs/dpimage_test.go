@@ -175,7 +175,7 @@ func TestDpCompositeGeneratedAndCached(t *testing.T) {
 	if b := img.Bounds(); b.Dx() != 130 || b.Dy() != 100 {
 		t.Fatalf("composite is %v, want 130x100", b)
 	}
-	cached, err := os.ReadFile(filepath.Join(cacheDir, "v3_dress_225000263.png"))
+	cached, err := os.ReadFile(filepath.Join(cacheDir, dpCacheVersion+"dress_225000263.png"))
 	if err != nil {
 		t.Fatalf("cache file missing: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestDpSecondRequestServesCacheWithoutRewrite(t *testing.T) {
 	if rec := serveDp(t, http.MethodGet, "/arts_item_custom_223800021/dp.png"); rec.Code != http.StatusOK {
 		t.Fatalf("first request status = %d", rec.Code)
 	}
-	cachePath := filepath.Join(cacheDir, "v3_custom_223800021.png")
+	cachePath := filepath.Join(cacheDir, dpCacheVersion+"custom_223800021.png")
 	replacement := solidPNG(t, 4, 4, color.RGBA{B: 0xff, A: 0xff})
 	if err := os.WriteFile(cachePath, replacement, 0o644); err != nil {
 		t.Fatal(err)
@@ -400,7 +400,7 @@ func TestDpConcurrentRequestsNoCorruption(t *testing.T) {
 			t.Fatalf("request %d produced %v, want %v", i, img.Bounds(), want)
 		}
 	}
-	cached, err := os.ReadFile(filepath.Join(cacheDir, "v3_dress_9.png"))
+	cached, err := os.ReadFile(filepath.Join(cacheDir, dpCacheVersion+"dress_9.png"))
 	if err != nil {
 		t.Fatalf("cache missing: %v", err)
 	}

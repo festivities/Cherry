@@ -109,7 +109,7 @@ func TestProfilePictureFlow(t *testing.T) {
 		Result map[string]any `json:"result"`
 	}
 	if r := decorReq(t, "ftok", http.MethodGet, "/v4/profile/9601", ""); r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &prof) != nil ||
-		prof.Result["obsProfileImagePath"] != path || prof.Result["obsWholeBodyProfileImagePath"] != bodyPath || prof.Result["bg"] != "profilebg/13.jpg" {
+		prof.Result["obsProfileImagePath"] != path || acc.ProfileImage.WholeBody != bodyPath || prof.Result["bg"] != "profilebg/13.jpg" {
 		t.Fatalf("profile = %d %s", r.Code, r.Body.String())
 	}
 	if r := decorReq(t, "ptok", http.MethodGet, "/v4/profile/9602", ""); strings.Contains(r.Body.String(), "obsProfileImagePath") {
@@ -416,7 +416,7 @@ func TestProfileMiniPopupStats(t *testing.T) {
 	if prof["heartCount"] != float64(7) {
 		t.Fatalf("heartCount = %v, want 7", prof["heartCount"])
 	}
-	if prof["obsWholeBodyProfileImagePath"] != "/lineplay/pr/9822_1" || prof["bg"] != store.DefaultProfileBg {
+	if prof["obsWholeBodyProfileImagePath"] != nil || prof["bg"] != store.DefaultProfileBg {
 		t.Fatalf("profile image fields = %+v", prof)
 	}
 	garden, ok := prof["myGardenAvatarInfo"].(map[string]any)

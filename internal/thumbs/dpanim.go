@@ -32,9 +32,9 @@ import (
 //	<SYMBOLS><symbol szName dwTotalFrame dwFrameTime><layer dwIndex dwOption>
 //	<process dwProcessKey><property dwFrame ...>. Process keys (PROCESS_TYPE
 //	order, CAnProcess::sCreateProcessByType @0x2991144): 0 symbol (sprite png or
-//	nested symbol; held dwKeepFrame frames), 1 scissor, 2 anchor (pixel offset
-//	of the layer origin, ::UpdateProcess @0x298d930), 3 move (@0x298ce40, added
-//	to the anchor, optional quadratic bezier), 4 scale (@0x298d010), 5 rotation
+//	nested symbol; held dwKeepFrame frames), 1 scissor, 2 anchor (the point
+//	in pixels the layer turns and scales about, CAnLayerSymbol::setAnchorPoint
+//	@0x2987ea0), 3 move (@0x298ce40, optional quadratic bezier), 4 scale (@0x298d010), 5 rotation
 //	(@0x298d1a4, degrees clockwise), 6 skew (ignored here), 7 colour RGBA
 //	multiply (@0x298d484), 8 sound, 9 event. eInterpolate selects
 //	ArtsSb::GetInterpolationData @0x2ae1a68: -1 hold, 0 linear, 1..9 easings.
@@ -390,16 +390,15 @@ func (c *anCtx) collect(s *anSymbol, t float64, m [6]float64, col [4]float64, de
 		if key == nil {
 			continue
 		}
-		px, py := 0.0, 0.0
+		ax, ay, px, py := 0.0, 0.0, 0.0, 0.0
 		if anchorP != nil {
 			if v, ok := anTrack(anchorP.Props, t, 2, func(p *anProp) []float64 { return []float64{p.PX, p.PY} }, false); ok {
-				px, py = v[0], v[1]
+				ax, ay = v[0], v[1]
 			}
 		}
 		if moveP != nil {
 			if v, ok := anTrack(moveP.Props, t, 2, func(p *anProp) []float64 { return []float64{p.PX, p.PY} }, true); ok {
-				px += v[0]
-				py += v[1]
+				px, py = v[0], v[1]
 			}
 		}
 		sx, sy := 1.0, 1.0
@@ -429,8 +428,9 @@ func (c *anCtx) collect(s *anSymbol, t float64, m [6]float64, col [4]float64, de
 		}
 		r := rot * math.Pi / 180
 		cs, sn := math.Cos(r), math.Sin(r)
-		// y-down: translate(px,-py) * rotate(cw) * scale
-		lm := anMul(m, [6]float64{cs * sx, -sn * sy, px, sn * sx, cs * sy, -py})
+		// y-down: translate(move + anchor) * rotate(cw) * scale * translate(-anchor)
+		lm := anMul(m, [6]float64{cs * sx, -sn * sy, px + ax, sn * sx, cs * sy, -py - ay})
+		lm = anMul(lm, [6]float64{1, 0, -ax, 0, 1, ay})
 		if strings.HasSuffix(strings.ToLower(key.Sym), ".png") {
 			im := c.image(key.Sym)
 			if im == nil {

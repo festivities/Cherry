@@ -415,6 +415,7 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/cherry/popup/", economy.HandlePopupImage)
 	mux.HandleFunc("/cherry/news/", economy.HandleNewsImage)
 	mux.HandleFunc("/cherry/badge/", handleBadgeImage)
+	mux.HandleFunc(avatarPictureRoute, handleAvatarPicture)
 	mux.HandleFunc("/v4/home/integrated/info", economy.HandleHomeIntegratedInfo)
 	mux.HandleFunc("/v4/birthday/info/year", economy.HandleBirthdayInfoYear)
 	mux.HandleFunc("/v4/birthday/info/day", economy.HandleBirthdayInfoDay)
