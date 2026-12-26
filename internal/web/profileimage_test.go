@@ -51,9 +51,19 @@ func TestProfilePictureFlow(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("head upload = %d %s", rec.Code, rec.Body.String())
 	}
-	// The whole-body image usually shares the head's second (same oid): acknowledged, head kept.
-	if rec, _ := upload("ptok", clientBody(t, 9)); rec.Code != 200 {
+	// The whole-body image often shares the head's second (same oid): the head keeps the oid, the body gets its own.
+	rec, bodyData := upload("ptok", clientBody(t, 9))
+	if rec.Code != 200 {
 		t.Fatalf("same-second upload = %d %s", rec.Code, rec.Body.String())
+	}
+	for _, again := range [][]byte{clientHead(t, 6), clientBody(t, 3)} { // later repeats change neither
+		if rec, _ := upload("ptok", again); rec.Code != 200 {
+			t.Fatalf("repeated upload = %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	bodyPath := "/lineplay/pr/" + user + "_" + ctime + "0"
+	if g := decorReq(t, "", http.MethodGet, bodyPath, ""); g.Code != 200 || !bytes.Equal(g.Body.Bytes(), bodyData) {
+		t.Fatalf("GET whole body = %d", g.Code)
 	}
 	for _, p := range []string{"/lineplay/pr/" + oid, "/r/lineplay/pr/" + oid} {
 		g := decorReq(t, "", http.MethodGet, p, "")
@@ -88,6 +98,9 @@ func TestProfilePictureFlow(t *testing.T) {
 	if r := clientSave(t, "ptok", body); r.Code != 200 || r.Body.String() != `{"result":true}` {
 		t.Fatalf("save = %d %s", r.Code, r.Body.String())
 	}
+	if g := decorReq(t, "", http.MethodGet, bodyPath, ""); g.Code != 200 { // the save prunes unused pictures: not this one
+		t.Fatalf("whole body after the save = %d", g.Code)
+	}
 	if acc.ProfileImage.Image != path || acc.ProfileImage.Bg != "profilebg/13.jpg" {
 		t.Fatalf("profile not stored: %+v", acc.ProfileImage)
 	}
@@ -96,7 +109,7 @@ func TestProfilePictureFlow(t *testing.T) {
 		Result map[string]any `json:"result"`
 	}
 	if r := decorReq(t, "ftok", http.MethodGet, "/v4/profile/9601", ""); r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &prof) != nil ||
-		prof.Result["obsProfileImagePath"] != path || prof.Result["obsWholeBodyProfileImagePath"] != path || prof.Result["bg"] != "profilebg/13.jpg" {
+		prof.Result["obsProfileImagePath"] != path || prof.Result["obsWholeBodyProfileImagePath"] != bodyPath || prof.Result["bg"] != "profilebg/13.jpg" {
 		t.Fatalf("profile = %d %s", r.Code, r.Body.String())
 	}
 	if r := decorReq(t, "ptok", http.MethodGet, "/v4/profile/9602", ""); strings.Contains(r.Body.String(), "obsProfileImagePath") {

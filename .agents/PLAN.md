@@ -36,7 +36,8 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 State as in the block above; `main` = `origin/main` at `97d8a3b`, production `577cf51`.
 - **Player report: the Guestbook tab still closes the app.** The News trap again, in the guestbook cells, for entries by avatars without a profile picture. Cause and log evidence: REFERENCE "News", "The Guestbook has the same trap". Fixed, gate green, **NOT deployed: needs the owner's go.** No schema, config or asset change: `cherry-deploy --rollback` alone works. The client fetches the list anew on every open, so players need no update.
 - **After the deploy:** ask the reporter to open the same guestbook again. The silhouette in the entry and write cells is not device-tested.
-- **Player request: the profile picture should follow the outfit, at least in the guestbook.** Not built; REFERENCE "Known client-inherent limits", "The profile picture is a snapshot". The owner decides.
+- **Whole-body pictures that shared the head's second were dropped,** so the Guestbook showed the head shot. Fixed for new pictures (REFERENCE "Profile pictures"), gate green, **NOT deployed**; old ones need a retake.
+- **Player request: the profile picture should follow the outfit, at least in the guestbook. The owner wants it built (2026-12-27):** a Cherry-drawn whole body of the current outfit. Next step: the design. The client needs no change: with `obsWholeBodyProfileImagePath` empty, the guestbook cells download `guestWholeProfile` / `wholeProfile` from the static base and cache it by path, so every outfit needs its own file name.
 
 **Closed by the owner, 2026-12-27. Do not bring it up:** an automated third-party service (hosted on Vercel, User-Agent `LINEPLAY/…`) creates and deletes avatars to send Hearts and polls News for a few regular avatars. "Doesn't matter, it doesn't really hurt anyone." Leave it out of statistics (`X-Vercel-Id`).
 

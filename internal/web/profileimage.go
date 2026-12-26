@@ -24,6 +24,13 @@ var (
 	profileBgRE   = regexp.MustCompile(`^profilebg/[0-9]{1,4}\.jpg$`)
 )
 
+// profileBodySize is the side of the client's whole-body render (the head is 150).
+const profileBodySize = 260
+
+// sameSecondBody is the ctime, oid or path a whole-body picture is stored under when it was uploaded in the same second as
+// the head, so with the head's own <userid>_<ctime>: one more digit, a time centuries ahead that no client sends.
+func sameSecondBody(name string) string { return name + "0" }
+
 // profileUploadStored reports whether path names a profile picture that aid uploaded and the server stored: the row of
 // its file (the name MediaFileName makes of its oid) is a profile row owned by aid.
 func profileUploadStored(aid, path string) (bool, error) {
@@ -92,6 +99,17 @@ func handleProfileImageSave(w http.ResponseWriter, r *http.Request) {
 		log.Printf("cherry: profile picture save refused aid=%s reason=%s", acc.Aid, reason)
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 		return
+	}
+	if req.WbImageURL == req.ImageURL { // both uploaded in one second: the guestbook would show the head as the whole body
+		body := sameSecondBody(req.ImageURL)
+		stored, err := profileUploadStored(acc.Aid, body)
+		if err != nil {
+			httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
+			return
+		}
+		if stored {
+			req.WbImageURL = body
+		}
 	}
 	next := store.ProfileImage{Image: req.ImageURL, WholeBody: req.WbImageURL, Bg: req.BgURL}
 	if err := store.SaveProfileImageLocked(acc, next); err != nil {

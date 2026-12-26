@@ -414,9 +414,16 @@ func handleMediaUploadIn(w http.ResponseWriter, r *http.Request, dir string, sto
 	if kind == mediaProfile {
 		// The client sends the head image, then the whole-body image, each named userid_<unix
 		// seconds> (ReqObsProfileUploadURL @0x1bbb1c8; time(NULL) per call), and saves the first as
-		// imageUrl. Both usually land in one second, so the first upload (the head, which every
-		// profile screen shows) wins and a same-oid repeat is acknowledged without a write.
-		if _, err := os.Stat(path); err == nil {
+		// imageUrl. Both often land in one second, so the first upload (the head, which every
+		// profile screen shows) keeps the oid, a whole body goes under its own (sameSecondBody),
+		// and any other same-oid repeat is acknowledged without a write.
+		_, err := os.Stat(path)
+		if err == nil && img.Bounds().Dx() == profileBodySize {
+			file = store.MediaFileName(params.UserID, sameSecondBody(params.CTime), sameSecondBody(params.OID))
+			path = filepath.Join(dir, file)
+			_, err = os.Stat(path)
+		}
+		if err == nil {
 			writeDiaryMediaJSON(w, http.StatusOK, `{"result":true}`)
 			return
 		}
