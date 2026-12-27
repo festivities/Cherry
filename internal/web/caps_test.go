@@ -234,27 +234,44 @@ func TestPlayerLimitsChangeLive(t *testing.T) {
 	write(http.StatusOK)
 }
 
-// TestFriendLimits: the friend limit holds on both sides of an accept, and 0 turns either limit off.
+// TestFriendLimits: a full friend list refuses a request and an accept with the client's own codes, on either side, also when
+// the request answers one that is waiting; the request limit has no text; 0 turns either limit off.
 func TestFriendLimits(t *testing.T) {
 	restoreLimits(t)
 	useConfig(t, devFakeConfig())
 	dailyFixture(t, func() {
 		store.Friendships = []store.Friendship{
 			{A: "1002", B: "1001", State: "pending"}, {A: "1002", B: "3001", State: "accepted"}, {A: "1001", B: "3002", State: "pending"},
+			{A: "3004", B: "3002", State: "removed"},
 		}
 	})
 	store.SocialMu.Lock()
 	defer store.SocialMu.Unlock()
 	for _, c := range []struct {
-		friends, requests   int
-		accept, application bool // refused
-	}{{1, 1, true, true}, {2, 2, false, false}, {0, 0, false, false}} {
+		name              string
+		friends, requests int
+		actor, other      string
+		accept            bool
+		i                 int
+		want              string
+	}{
+		{"accept, the other is full", 1, 1, "1001", "1002", true, 0, friendOtherFullBody},
+		{"asking back, the other is full", 1, 1, "1001", "1002", false, 0, friendOtherFullBody},
+		{"request, the other is full", 1, 9, "1001", "3001", false, -1, friendOtherFullBody},
+		{"request, the own list is full", 1, 9, "3001", "3003", false, -1, friendSelfFullBody},
+		{"both are full", 1, 9, "3001", "1002", false, -1, friendSelfFullBody},
+		{"request past the request limit", 2, 1, "1001", "3003", false, -1, httpx.BadRequestBody},
+		{"asking back needs no request slot", 2, 1, "1001", "1002", false, 0, ""},
+		{"asked already", 1, 1, "1001", "3002", false, 2, ""},
+		{"friends already", 1, 1, "1002", "3001", false, 1, ""},
+		{"nothing to accept", 1, 1, "3001", "1002", true, -1, ""},
+		{"asking again after a removal", 2, 9, "3004", "3002", false, 3, ""},
+		{"room for all", 2, 2, "1001", "3003", false, -1, ""},
+		{"both limits off", 0, 0, "3001", "1002", false, -1, ""},
+	} {
 		ApplyLimits(store.Limits{Friends: c.friends, FriendRequests: c.requests})
-		if got := friendsFullLocked("1001", "1002", true, 0); got != c.accept {
-			t.Errorf("friends %d: accept refused = %t, want %t", c.friends, got, c.accept)
-		}
-		if got := friendsFullLocked("1001", "3003", false, -1); got != c.application {
-			t.Errorf("requests %d: application refused = %t, want %t", c.requests, got, c.application)
+		if got := friendRefusalLocked(c.actor, c.other, c.accept, c.i); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }

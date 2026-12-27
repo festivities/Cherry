@@ -7,6 +7,7 @@ import (
 
 	"cherry/internal/config"
 	"cherry/internal/economy"
+	"cherry/internal/httpx"
 	"cherry/internal/store"
 )
 
@@ -108,14 +109,35 @@ const (
 	avatarSaveMaxItems   = 128 // items in one /v4/avatar/save/v2 outfit: the worn set, a few dozen at most
 )
 
-// friendsFullLocked reports whether a friend step would pass a player's limit: an accept needs room for one more friend on
-// both sides, a new application room for one more outgoing application. i is the friendship's index (-1 for none). Caller
+// The refusals of a friend step at the friend limit. The friend lists, the search and Suggested show the client's own text for
+// them on a request and on an accept (NaRecommendListPopup::showFriendApplyError 0x19f8b54); the profile card has one fixed
+// text for every refusal but 19500 and 19501.
+const (
+	friendOtherFullBody = `{"errorCode":"19503"}` // string 4045 "Cannot send Friend Request as this avatar has reached the max no. of friends."
+	friendSelfFullBody  = `{"errorCode":"19504"}` // string 4046 "Cannot send Friend Request as you have reached the max no. of friends."
+)
+
+// friendRefusalLocked is the reply body that refuses a friend step past a player's limit, "" when there is room: a new friend
+// needs room on both sides, already when the request is sent, and a new request room for one more unanswered one (no text of
+// the client fits that: "Network Error"). accept is the accept route; i is the friendship's index (-1 for none). Caller
 // holds SocialMu.
-func friendsFullLocked(actor, other string, accept bool, i int) bool {
-	caps := playerCaps()
-	if accept {
-		return i >= 0 && store.Friendships[i].State == "pending" && store.Friendships[i].B == actor &&
-			(reached(friendCountLocked(actor, "accepted", false), caps.Friends) || reached(friendCountLocked(other, "accepted", false), caps.Friends))
+func friendRefusalLocked(actor, other string, accept bool, i int) string {
+	state, incoming := "removed", false // no row is like a removed one
+	if i >= 0 {
+		state = store.Friendships[i].State
+		incoming = state == "pending" && store.Friendships[i].B == actor
 	}
-	return (i < 0 || store.Friendships[i].State == "removed") && reached(friendCountLocked(actor, "pending", true), caps.FriendRequests)
+	if !incoming && (accept || state != "removed") {
+		return "" // nothing to accept, already friends, or already asked: no new row
+	}
+	caps := playerCaps()
+	switch {
+	case reached(friendCountLocked(actor, "accepted", false), caps.Friends):
+		return friendSelfFullBody
+	case reached(friendCountLocked(other, "accepted", false), caps.Friends):
+		return friendOtherFullBody
+	case !incoming && reached(friendCountLocked(actor, "pending", true), caps.FriendRequests):
+		return httpx.BadRequestBody
+	}
+	return ""
 }

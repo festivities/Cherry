@@ -2021,7 +2021,7 @@ func acceptFriendNews(w http.ResponseWriter, actor, actorName, other string) {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusOK, `{"result":false,"errorCode":"19406"}`)
 		return
-	case friendsFullLocked(actor, other, true, i):
+	case friendRefusalLocked(actor, other, true, i) != "": // the News screen has no text for a full list
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusOK, `{"result":false,"errorCode":"19406"}`)
 		return
@@ -2065,9 +2065,9 @@ func setFriendship(w http.ResponseWriter, actor, actorName, other string, accept
 	store.SocialMu.Lock()
 	prev := append([]store.Friendship(nil), store.Friendships...)
 	i := store.FriendshipIndex(actor, other, "")
-	if friendsFullLocked(actor, other, accept, i) {
+	if refusal := friendRefusalLocked(actor, other, accept, i); refusal != "" {
 		store.SocialMu.Unlock()
-		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
+		httpx.WriteJSON(w, http.StatusBadRequest, refusal)
 		return
 	}
 	var notifyType string
@@ -2137,7 +2137,7 @@ func autoAcceptOfficialFriendship(w http.ResponseWriter, actor, actorName, other
 	}
 	if reached(friendCountLocked(actor, "accepted", false), playerCaps().Friends) {
 		store.SocialMu.Unlock()
-		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
+		httpx.WriteJSON(w, http.StatusBadRequest, friendSelfFullBody)
 		return
 	}
 	wasPendingFromOther := i >= 0 && store.Friendships[i].State == "pending" && store.Friendships[i].A == other
