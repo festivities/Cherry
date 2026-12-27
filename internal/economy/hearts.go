@@ -3,6 +3,7 @@ package economy
 import (
 	"log"
 	"slices"
+	"strconv"
 	"time"
 
 	"cherry/internal/store"
@@ -94,7 +95,68 @@ func HeartSend(sender, target string, now time.Time) (sent, questDone bool) {
 	defer store.AccountsMu.Unlock()
 	acc := store.AccountByAidLocked(sender)
 	tgt, valid := heartTargetLocked(target)
-	if acc == nil || !valid || sender == target || store.BlockedBetweenLocked(sender, target) || heartOnCooldownLocked(acc, target, now) {
+	if acc == nil || !valid || sender == target || store.BlockedBetweenLocked(sender, target) {
+		return false, false
+	}
+	return sendHeartLocked(acc, tgt, target, now, func() {
+		th := heartRecord(tgt, AttendDayKey(now))
+		th.Received++
+		th.From = append(slices.Clone(th.From), sender)
+		if len(th.From) > ActiveRewards().Hearts.FromLimit {
+			th.From = th.From[len(th.From)-ActiveRewards().Hearts.FromLimit:]
+		}
+		tgt.Hearts = &th
+		store.AppendNewsAlertLocked(tgt, store.NewsAlert{
+			Type:      "HEART_RECEIVE",
+			At:        now.UnixMilli(),
+			Actor:     sender,
+			ActorName: acc.Name,
+		})
+	})
+}
+
+// PetHeart is the outcome of one heart to a pet: whether it counted, whether it completed the hearts quest, the pet's
+// lifetime hearts, and the sender's day as quest/status shows it (Used of Base).
+type PetHeart struct {
+	Sent, QuestDone      bool
+	Received, Used, Base int64
+}
+
+// PetHeartSend counts one heart from sender to the adopted pet petID at now, under HeartSend's rules: the same daily
+// allowance, extra hearts, quest and blocks, and the per-target cooldown for each pet. The client offers the button on
+// the sender's own pets too, so those count as well.
+func PetHeartSend(sender string, petID int64, now time.Time) PetHeart {
+	store.AccountsMu.Lock()
+	defer store.AccountsMu.Unlock()
+	r := PetHeart{Base: HeartBase()}
+	acc := store.AccountByAidLocked(sender)
+	if acc == nil {
+		return r
+	}
+	for _, owner := range store.AllAccountsLocked() {
+		i := slices.IndexFunc(owner.Pets, func(p store.PetItem) bool { return p.ID == petID })
+		if i < 0 {
+			continue
+		}
+		if !store.BlockedBetweenLocked(sender, owner.Aid) {
+			r.Sent, r.QuestDone = sendHeartLocked(acc, owner, "pet:"+strconv.FormatInt(petID, 10), now, func() {
+				owner.Pets = slices.Clone(owner.Pets)
+				owner.Pets[i].Hearts++
+			})
+		}
+		r.Received = owner.Pets[i].Hearts
+		break
+	}
+	rec := heartRecord(acc, AttendDayKey(now))
+	r.Used = max(r.Base-max(r.Base-rec.Sent, 0)-rec.Extra, 0)
+	return r
+}
+
+// sendHeartLocked spends one of acc's hearts on the target key (the cooldown's name for it) and runs credit, which adds
+// the heart to tgt (nil for the synthetic Friend: no credit; acc itself for a heart to one's own pet). Results and
+// rollback as HeartSend. Caller holds AccountsMu.
+func sendHeartLocked(acc, tgt *store.Account, key string, now time.Time, credit func()) (sent, questDone bool) {
+	if heartOnCooldownLocked(acc, key, now) {
 		return false, false
 	}
 	day := AttendDayKey(now)
@@ -109,19 +171,7 @@ func HeartSend(sender, target string, now time.Time) (sent, questDone bool) {
 	var prevTgt store.Account
 	if tgt != nil {
 		prevTgt = *tgt
-		th := heartRecord(tgt, day)
-		th.Received++
-		th.From = append(slices.Clone(th.From), sender)
-		if len(th.From) > ActiveRewards().Hearts.FromLimit {
-			th.From = th.From[len(th.From)-ActiveRewards().Hearts.FromLimit:]
-		}
-		tgt.Hearts = &th
-		store.AppendNewsAlertLocked(tgt, store.NewsAlert{
-			Type:      "HEART_RECEIVE",
-			At:        now.UnixMilli(),
-			Actor:     sender,
-			ActorName: acc.Name,
-		})
+		credit()
 	}
 	restore := func() {
 		*acc = prevAcc
@@ -138,7 +188,7 @@ func HeartSend(sender, target string, now time.Time) (sent, questDone bool) {
 				sentAt[k] = ts
 			}
 		}
-		sentAt[target] = nowSec
+		sentAt[key] = nowSec
 		rec.SentAt = sentAt
 	} else {
 		rec.SentAt = nil
@@ -151,20 +201,20 @@ func HeartSend(sender, target string, now time.Time) (sent, questDone bool) {
 		lines, err = store.SpendLocked(acc, store.LedgerDeltas{Gems: HeartRewardGems(), Cash: HeartRewardCash()}, "heart:"+questDate(day))
 		if err != nil {
 			restore()
-			log.Printf("cherry: heart reward failed aid=%s err=%v", sender, err)
+			log.Printf("cherry: heart reward failed aid=%s err=%v", acc.Aid, err)
 			return false, false
 		}
 	}
 	named := []*store.Account{acc}
-	if tgt != nil {
+	if tgt != nil && tgt != acc {
 		named = append(named, tgt)
 	}
 	if err := store.SaveLocked(lines, named...); err != nil {
 		restore()
-		log.Printf("cherry: heart save failed aid=%s to=%s err=%v", sender, target, err)
+		log.Printf("cherry: heart save failed aid=%s to=%s err=%v", acc.Aid, key, err)
 		return false, false
 	}
-	log.Printf("cherry: heart sent aid=%s to=%s sent=%d", sender, target, rec.Sent)
+	log.Printf("cherry: heart sent aid=%s to=%s sent=%d", acc.Aid, key, rec.Sent)
 	return true, questDone
 }
 

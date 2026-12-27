@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"slices"
 	"strconv"
 	"time"
 
@@ -191,7 +192,7 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 			var body []byte
 			var sender uint64
 			var pets []uint64
-			var hearted []tlupEvent
+			var hearted, petHearts []tlupEvent
 			var questDetails []int64
 			if msgid == 0 {
 				if viewer := gatewayLoginAid(rp, sq, gardenLoginAid); viewer != 0 {
@@ -206,6 +207,7 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 				}
 				sender, hearted = recordTLUPEvents(logger, frame[18:], gatewayLoginAid(rp, sq, gardenLoginAid))
 				pets = tlupPetStrokes(frame[18:], sender)
+				petHearts = tlupPetHearts(frame[18:], sender)
 				if sender != 0 {
 					questDetails = tlupQuestDetailRequests(frame[18:])
 				}
@@ -246,6 +248,20 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 				if err := petStrokePush(conn, tlupSession, reply, logger); err != nil {
 					logger.Printf("OBS %s minipet-stroke remote=%s err=%v", addr, remote, err)
 					return
+				}
+			}
+			// Every pet heart is answered, counted or not: the bubble over a pet in a room spins until then.
+			for _, ev := range petHearts {
+				r := economy.PetHeartSend(strconv.FormatUint(sender, 10), int64(ev.pet), economy.NowFunc())
+				if r.QuestDone {
+					heartQuestNotice(sender)
+				}
+				if _, err := conn.Write(tlupDFrame(tlupSession, tlupQuestEventMsg, tlupPetHeartBody(ev, r))); err != nil {
+					logger.Printf("OBS %s pet-heart remote=%s err=%v", addr, remote, err)
+					return
+				}
+				if !r.Sent {
+					logger.Printf("cherry: pet heart refused aid=%d", sender)
 				}
 			}
 			// Popup 43 (NaFashionBuffPopupLayer) detail request (service=119 event=1) answers with QuestActionCommand 157.
@@ -577,7 +593,8 @@ type tlupEvent struct {
 	serviceID, eventID uint64
 	names              []string // ParamData names in order; values are never logged
 	target             uint64   // youraid Intvalue, 0 when absent
-	pet                uint64   // target_pet Intvalue (a petting, ServiceId 101 Eventid 4), 0 when absent
+	pet                uint64   // target_pet Intvalue (a petting, ServiceId 101 Eventid 4, or a pet heart), 0 when absent
+	errorPopup         uint64   // error_popup Intvalue, echoed by a pet heart's refusal
 	questID            int64    // quest_id Intvalue (ServiceId 119 Eventid 1), 0 when absent
 	source             string   // client_source Strvalue, echoed by the heart-sent push (tlup_push.go)
 	cell               uint64   // cell_idx Intvalue as sent (-1 is 2^64-1), echoed by the heart-sent push
@@ -600,6 +617,21 @@ func tlupPetStrokes(data []byte, sender uint64) []uint64 {
 		}
 	}
 	return pets
+}
+
+// tlupPetHearts returns the pet hearts (ServiceId 102, Eventid 13, target_pet: NaQuestManager::ReqSendHeartPet
+// 0x22b7a28) of a verified numbered TLUP request. sender as in tlupPetStrokes.
+func tlupPetHearts(data []byte, sender uint64) []tlupEvent {
+	if sender == 0 {
+		return nil
+	}
+	_, events, ok := tlupClientEvents(data)
+	if !ok {
+		return nil
+	}
+	return slices.DeleteFunc(events, func(ev tlupEvent) bool {
+		return ev.serviceID != 102 || ev.eventID != 13 || ev.pet == 0 || ev.isHeart()
+	})
 }
 
 // tlupQuestDetailRequests extracts quest_id (ParamData.#2 int_val) from any verified event
@@ -716,6 +748,8 @@ func tlupEventRequest(data []byte) (tlupEvent, bool) {
 				ev.target = value
 			case "target_pet":
 				ev.pet = value
+			case "error_popup":
+				ev.errorPopup = value
 			case "quest_id":
 				ev.questID = int64(value)
 			case "client_source":

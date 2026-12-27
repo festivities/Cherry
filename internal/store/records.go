@@ -68,12 +68,13 @@ func (m MailRow) PostRow(fromBlocked bool) map[string]any {
 }
 
 type PetItem struct {
-	ID   int64  `json:"id"`
-	Cd   string `json:"cd"`
-	Name string `json:"name"`
-	Memo string `json:"memo,omitempty"`
-	Rep  bool   `json:"rep,omitempty"`  // follows the owner (Garden, My Room)
-	Room string `json:"room,omitempty"` // "LEVEL_n" when arranged on that My Room floor
+	ID     int64  `json:"id"`
+	Cd     string `json:"cd"`
+	Name   string `json:"name"`
+	Memo   string `json:"memo,omitempty"`
+	Rep    bool   `json:"rep,omitempty"`    // follows the owner (Garden, My Room)
+	Room   string `json:"room,omitempty"`   // "LEVEL_n" when arranged on that My Room floor
+	Hearts int64  `json:"hearts,omitempty"` // hearts received, all days (economy.PetHeartSend)
 }
 
 // GiftPaid is the paid marker of an item the player did not pay for: a Gift Shop gift, and in identity mode the creation

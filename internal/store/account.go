@@ -397,7 +397,7 @@ type Hearts struct {
 	Received int64            `json:"received,omitempty"` // hearts received, all days
 	From     []string         `json:"from,omitempty"`     // sender aids that hearted this account on Day, bounded
 	Extra    int64            `json:"extra,omitempty"`    // extra hearts to send (staff grants), spent one per heart past the daily allowance
-	SentAt   map[string]int64 `json:"sentAt,omitempty"`   // target aid -> unix seconds of the last heart sent by this account
+	SentAt   map[string]int64 `json:"sentAt,omitempty"`   // target aid, or "pet:<petId>" -> unix seconds of the last heart sent by this account
 }
 
 const MinAvatarID = 10

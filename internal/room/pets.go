@@ -117,7 +117,7 @@ func petRepRow(aid string, p store.PetItem, arranged bool) map[string]any {
 		"localeCd": "en", "raceNm": "Minipet", "linkPosX": 0, "linkPosY": 0, "linkScale": 100,
 		"dispProbability": 0, "petId": strconv.FormatInt(p.ID, 10), "petName": p.Name,
 		"avatarId": aid, "skinSerial": strconv.FormatInt(p.ID, 10), "skinId": PetSkinID(p.Cd),
-		"skinCode": p.Cd, "receiveHeart": 0, "level": 1, "petSleepingYn": false, "arrangedYn": arranged,
+		"skinCode": p.Cd, "receiveHeart": p.Hearts, "level": 1, "petSleepingYn": false, "arrangedYn": arranged,
 	}
 }
 
@@ -462,7 +462,7 @@ func petBookOwned(aid string, p store.PetItem, catg, raceNm string) PetBookRow {
 		RaceID: PetSkinID(p.Cd), CatgCd: catg, ItemCode: p.Cd, LocaleCd: "en", RaceNm: raceNm,
 		PetID: strconv.FormatInt(p.ID, 10), AvatarID: aid, PetName: p.Name,
 		ExposureYn: true, ArrangedYn: p.Room != "", RepresentYn: p.Rep, DefaultCallYn: true, DefaultCallRemainTimestamp: "0",
-		Exp: 0, MaxExp: 100, Level: 1, SkinSerial: strconv.FormatInt(p.ID, 10),
+		Exp: 0, MaxExp: 100, Level: 1, ReceiveHeart: int(p.Hearts), SkinSerial: strconv.FormatInt(p.ID, 10),
 		SkinID: PetSkinID(p.Cd), SkinCode: p.Cd, LinkScale: 100,
 	}
 }

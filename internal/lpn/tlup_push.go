@@ -75,6 +75,35 @@ func tlupHeartSentBody(ev tlupEvent) []byte {
 	return pbLen(nil, 1, pbLen(nil, 1, command))
 }
 
+// tlupQuestCommandPetHeart (0x75) and tlupQuestCommandPetHeartFail (0x76) answer a pet heart
+// (NaQuestManager::HandleQuestCommand 0x2296824; one missing param and the client ignores the answer).
+const (
+	tlupQuestCommandPetHeart     = 117
+	tlupQuestCommandPetHeartFail = 118
+)
+
+// tlupPetHeartBody is the answer to the pet heart ev as tc_questevent_push. Counted (117): the client removes the
+// bubble, plays the pet's reaction (msg 11700), sets the pet popup's heart count (11701) and, for a room heart, shows
+// the HEART quest's progress. Refused (118): msg 11702 ends the bubble's spinner, and error_popup as the request sent it
+// (the stock buttons send 1) shows string 10078 "Please try again later.". The client does not use errorcode.
+// client_source goes back as sent: it picks the screen that is told (GetPetHeartMessageID).
+func tlupPetHeartBody(ev tlupEvent, r economy.PetHeart) []byte {
+	id := uint64(tlupQuestCommandPetHeartFail)
+	params := [][]byte{tlupParamInt("target_pet", int64(ev.pet)), tlupParamStr("client_source", ev.source)}
+	if r.Sent {
+		id = tlupQuestCommandPetHeart
+		params = append(params, tlupParamStr("quest_name", "HEART"), tlupParamInt("quest_total_count", r.Base),
+			tlupParamInt("quest_count", r.Used), tlupParamInt("pet_heart_recv_count", r.Received))
+	} else {
+		params = append(params, tlupParamInt("errorcode", 1), tlupParamInt("error_popup", int64(ev.errorPopup)))
+	}
+	command := pbVar(nil, 2, id)
+	for _, p := range params {
+		command = pbLen(command, 3, p)
+	}
+	return pbLen(nil, 1, pbLen(nil, 1, command))
+}
+
 // tlupParamInt and tlupParamStr encode one ParamData: Name #1, Intvalue #2 or Strvalue #4.
 func tlupParamInt(name string, v int64) []byte {
 	return pbVar(pbLen(nil, 1, []byte(name)), 2, uint64(v))
