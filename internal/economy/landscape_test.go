@@ -64,13 +64,19 @@ func TestGardensLandscapeData(t *testing.T) {
 		}
 	}
 	// 2026-11-16: Moonlit lawn and Under the sea got their original landscapes (robo GULS0001E, GULS00035); their
-	// generated ids GULS0255N and GULS0255I are retired, never reused (devices keep the old files).
-	if len(lands) != 29 || len(generated) != 12 {
-		t.Fatalf("%d landscapes, %d generated, want 29 and 12", len(lands), len(generated))
+	// generated ids GULS0255N and GULS0255I are retired, never reused (devices keep the old files). 2026-12-27: so are
+	// GULS0255K, L, M and O (qbe originals).
+	if len(lands) != 29 || len(generated) != 8 {
+		t.Fatalf("%d landscapes, %d generated, want 29 and 8", len(lands), len(generated))
 	}
 	slices.Sort(generated)
-	if generated[0] != 428499986 || generated[11] != 428499999 || slices.Contains(generated, 428499995) || slices.Contains(generated, 428499990) {
-		t.Errorf("generated ids %v, want 428499986..428499999 without the retired 428499990 and 428499995", generated)
+	if want := []int64{428499986, 428499987, 428499988, 428499989, 428499991, 428499997, 428499998, 428499999}; !slices.Equal(generated, want) {
+		t.Errorf("generated ids %v, want %v", generated, want)
+	}
+	for stem, code := range map[string]string{"2004231123": "GULS00018", "2006231324": "GULS0001F", "2006231633": "GULS0000I", "2009101706": "GULS00020"} {
+		if l, ok := listedLandscape(code); !ok || l.Map != stem || l.Generated {
+			t.Errorf("%s = %+v, want the original landscape of map %s", code, l, stem)
+		}
 	}
 	for _, code := range []string{"GULS0004V", "GULS0005B"} {
 		if _, ok := listedLandscape(code); ok {

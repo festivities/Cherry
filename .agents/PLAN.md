@@ -29,6 +29,9 @@ When the user says they are **moving to another conversation whose agent has no 
 - **Backups:** the next weekly B2 run is Monday 2026-12-28 06:00.
 - **Asset export base:** AGENTS "Production", last line. The Froggie items are sold like all others, NPC-only parts included (owner).
 
+**After the handoff (2026-12-27 night, main agent): four generated Garden landscapes replaced by their originals. Committed, NOT deployed.** REFERENCE "Garden landscapes". No asset export is needed: the four items are in production's bucket. A staff name given to one of the retired codes GULS0255K/L/M/O does not carry over. A rollback after the deploy hides the four landscapes from accounts saved meanwhile.
+- **Offered to the owner, waiting for an answer:** (a) the 64 original landscapes not offered yet (match to packs, fish spots, NPC tiles, names); (b) decor thumbnails: `composeRoomDP` (`thumbs/dpimage.go`) draws only the first layer, so many houses and workshops lack roofs and walls, and on a canvas cut to the sprite instead of 130x100. 115 decor items have both an original `dp.png` and sprites to calibrate against.
+
 **Next:**
 1. **Raise two player limits? The owner's decision, on Owner Settings, no deploy needed.** Unanswered friend requests: four players are at 100, and because requests never expire and the sender cannot cancel them, they stay stuck; 300 was suggested. Friends: one player has 499 of 500; 1,000 was suggested. Offered, not asked for: at the friend limit Cherry could answer `errorCode` 19503 or 19504, for which the client has real texts (REFERENCE "Friend request refusals"); today the player reads "Network Error".
 2. **No phone has confirmed the three changes of today yet.** Pet hearts: `heart sent aid=… to=pet:…` and `pet heart refused` lines; a refusal shows "Please try again later." Diary: `diary visit save` lines would be failed saves.

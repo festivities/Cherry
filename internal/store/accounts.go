@@ -546,6 +546,46 @@ func StoredFrom(acc *Account) StoredAccount {
 	}
 }
 
+// retiredLandscapes maps a Cherry-generated Garden landscape that data/gardens.json no longer lists to the original that
+// replaced it. Stored accounts may hold the old code (bought for Cash), so every load translates it; the row itself
+// changes with the account's next save.
+var retiredLandscapes = map[string]string{
+	"GULS0255I": "GULS00035", // Under the sea
+	"GULS0255K": "GULS00020", // Gothic night
+	"GULS0255L": "GULS0000I", // Frosty lavender
+	"GULS0255M": "GULS0001F", // Poolside deck
+	"GULS0255N": "GULS0001E", // Moonlit lawn
+	"GULS0255O": "GULS00018", // Spring forest
+}
+
+// currentLandscapes is codes with every retired landscape replaced by its original, each code once.
+func currentLandscapes(codes []string) []string {
+	if !slices.ContainsFunc(codes, func(c string) bool { return retiredLandscapes[c] != "" }) {
+		return codes
+	}
+	out := slices.Clone(codes)
+	for i, c := range out {
+		if now := retiredLandscapes[c]; now != "" {
+			out[i] = now
+		}
+	}
+	return AppendUniqueItemCodes(nil, out)
+}
+
+// currentMail is rows with a retired landscape attachment replaced by its original.
+func currentMail(rows []MailRow) []MailRow {
+	if !slices.ContainsFunc(rows, func(m MailRow) bool { return retiredLandscapes[m.Item] != "" }) {
+		return rows
+	}
+	out := slices.Clone(rows)
+	for i, m := range out {
+		if now := retiredLandscapes[m.Item]; now != "" {
+			out[i].Item = now
+		}
+	}
+	return out
+}
+
 // accountFromStored is the in-memory account of one persisted record (the database reads and the legacy parser).
 func accountFromStored(saved StoredAccount) *Account {
 	inventoryCodes := saved.InventoryCodes
@@ -561,13 +601,13 @@ func accountFromStored(saved StoredAccount) *Account {
 		ItemCodes: saved.ItemCodes, InventoryCodes: inventoryCopy,
 		RoomItems: saved.RoomItems, NextRoomSeq: roomNextSeq(saved.RoomItems, saved.NextRoomSeq), Rooms: saved.Rooms, Presets: saved.Presets, Pets: saved.Pets, MiniPets: saved.MiniPets,
 		Gems: max(saved.Gems, 0), Cash: max(saved.Cash, 0), FaceTickets: max(saved.FaceTickets, 0), Welcomed: saved.Welcomed,
-		AttendDay: saved.AttendDay, AttendKey: saved.AttendKey, Mail: saved.Mail, NextMailSeq: saved.NextMailSeq,
+		AttendDay: saved.AttendDay, AttendKey: saved.AttendKey, Mail: currentMail(saved.Mail), NextMailSeq: saved.NextMailSeq,
 		ProfileImage: derefProfile(saved.ProfileImage), Quests: saved.Quests, Episodes: cloneEpisodeState(saved.Episodes), Fishing: saved.Fishing,
 		FishCaught: saved.FishCaught, FishBookClaimed: slices.Clone(saved.FishBookClaimed), Gear: saved.Gear, BossCoins: max(saved.BossCoins, 0), BossTries: saved.BossTries,
 		BossCaught: saved.BossCaught, BossBook: saved.BossBook, Hearts: saved.Hearts, PaidPrices: saved.PaidPrices,
 		Smiles: max(saved.Smiles, 0), GardenBag: saved.GardenBag, Gather: saved.Gather,
 		Atelier: saved.Atelier,
-		Racing:  saved.Racing, GardenMap: saved.GardenMap, Landscapes: saved.Landscapes, GardenItems: slices.Clone(saved.GardenItems), GardenDecor: maps.Clone(saved.GardenDecor),
+		Racing:  saved.Racing, GardenMap: saved.GardenMap, Landscapes: currentLandscapes(saved.Landscapes), GardenItems: slices.Clone(saved.GardenItems), GardenDecor: maps.Clone(saved.GardenDecor),
 		Pins: saved.Pins, FriendBookmarks: slices.Clone(saved.FriendBookmarks), Blocked: slices.Clone(saved.Blocked), DiaryProfile: saved.DiaryProfile, Wishes: saved.Wishes, Butlers: saved.Butlers,
 		Dyes: saved.Dyes, DyeColors: saved.DyeColors, LuckySpinDay: saved.LuckySpinDay, PopupDay: saved.PopupDay, AvatarCreated: saved.AvatarCreated,
 		BirthdayClaims: saved.BirthdayClaims,
