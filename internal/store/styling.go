@@ -7,6 +7,7 @@ type StyleSlot struct {
 	Name     string      `json:"name"`
 	Bookmark bool        `json:"bookmark,omitempty"`
 	Items    []StyleItem `json:"items"`
+	Magazine bool        `json:"magazine,omitempty"` // shown in the owner's Style Magazine
 }
 
 // StyleItem is one garment of a styling slot: its item code and the closet serial the client saved it with. The replies

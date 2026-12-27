@@ -302,11 +302,6 @@ func buildHomeListExtBody() string {
 
 const storageDisplayBody = `{"result":false}`
 
-// styleMagazineListBody is the empty magazine (spec topic 3): editableYn false and no slots, so the client closes the
-// page with its own toast instead of a Network Error. Style Magazine keeps this empty fixture; the owner's own slots are
-// served by economy.HandleStyleSlot under /v4/style/slot/.
-const styleMagazineListBody = `{"result":{"editableYn":false,"wearItemViewableYn":false,"magazineAvatarGender":"FEMALE","magazineAvatarSkin":"1","basicFaceList":[],"styleSlotResponses":[]}}`
-
 // Empty questProgress maps to enum 0 (no active quest), avoiding the client's per-frame status retry.
 const questStatusBody = `{"result":{"heart":0,"heartBase":0,"heartRewardCoin":0,"questProgress":"","toExpire":"0"}}`
 
@@ -509,7 +504,7 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/v4/inven/closet/items/all", handleClosetItemsAll)
 	mux.HandleFunc("/v4/storage/display", httpx.HandleJSONBody(storageDisplayBody))
 	mux.HandleFunc("/v4/style/slot/", economy.HandleStyleSlot)
-	mux.HandleFunc("/v4/style/magazine/list/", httpx.HandleJSONBody(styleMagazineListBody))
+	mux.HandleFunc("/v4/style/magazine/", economy.HandleStyleMagazine)
 	mux.HandleFunc("/v4/avatar/save/v2", handleAvatarSaveV2)
 	mux.HandleFunc("/v4/photozone/shop/info/", economy.HandlePhotoZoneShopInfo)
 	mux.HandleFunc("/v4/r/badge/reset/", handleBadgeReset)
@@ -564,6 +559,8 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/v4/profile/image", handleProfilePhotoSave)
 	mux.HandleFunc("/v4/profile/", handleProfile)
 	mux.HandleFunc("/v4/avatar/{aid}/profile", handleAvatarProfileSave)
+	mux.HandleFunc("GET /v4/avatar/wearitem/{aid}/{lang}", handleWornItems)
+	mux.HandleFunc("POST /v4/avatar/wearitem/checkgacha", economy.HandleWornItemGacha)
 	mux.HandleFunc("/v4/avatar/", handleAvatarInfo)
 	mux.HandleFunc("/v4/banned/keyword", handleBannedKeyword)
 	mux.HandleFunc("/v4/rcmdpost/list", handleRecommendPostList)
@@ -1214,6 +1211,30 @@ func handleAvatarInfo(w http.ResponseWriter, r *http.Request) {
 		httpx.ServeNotFound(w)
 		return
 	}
+	payload, _ := json.Marshal(struct {
+		Result store.AvatarInfoResult `json:"result"`
+	}{Result: avatarInfoOf(id)})
+	httpx.WriteJSON(w, http.StatusOK, string(payload))
+}
+
+// handleWornItems is GET /v4/avatar/wearitem/<aid>/<lang>, the "Worn items" button of a profile (NaProfilePopup button 15,
+// ReqFollowFashionItemList 0x1bdd02c): the items the avatar wears, as handleAvatarInfo shows it.
+func handleWornItems(w http.ResponseWriter, r *http.Request) {
+	aid := r.PathValue("aid")
+	if !httpx.IsAllDigits(aid) {
+		httpx.ServeNotFound(w)
+		return
+	}
+	info := avatarInfoOf(aid)
+	codes := make([]string, 0, len(info.Items))
+	for _, it := range info.Items {
+		codes = append(codes, it.CD)
+	}
+	httpx.WriteObj(w, map[string]any{"result": economy.WornItemRows(r, info.Gender, codes)})
+}
+
+// avatarInfoOf is the public look of avatar id: a player, the synthetic Friend, a create-flow clone, else an empty avatar.
+func avatarInfoOf(id string) store.AvatarInfoResult {
 	info := store.AvatarInfoResult{
 		AvatarID:    id,
 		Gender:      "FEMALE",
@@ -1240,10 +1261,7 @@ func handleAvatarInfo(w http.ResponseWriter, r *http.Request) {
 		}
 		info.Items = store.AvatarItemsFromCodes(codes)
 	}
-	payload, _ := json.Marshal(struct {
-		Result store.AvatarInfoResult `json:"result"`
-	}{Result: info})
-	httpx.WriteJSON(w, http.StatusOK, string(payload))
+	return info
 }
 
 func handleRoot(w http.ResponseWriter, r *http.Request) {

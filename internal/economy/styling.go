@@ -1,6 +1,7 @@
 package economy
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -413,7 +414,8 @@ func styleModify(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	next := store.StyleSlot{ID: id, Name: req.StyleName, Bookmark: old.Bookmark, Items: items}
+	next := old // keeps the bookmark and the magazine mark
+	next.Name, next.Items = req.StyleName, items
 	prev := *acc
 	acc.StyleSlots = slices.Clone(acc.StyleSlots)
 	acc.StyleSlots[i] = next
@@ -423,6 +425,121 @@ func styleModify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeStyleResult(w, styleModifyReply{styleBase: styleBaseLocked(acc), OldSlotID: id, Detail: v.slot(next)})
+}
+
+// ---- Style Magazine ----
+
+// The Style Magazine (the button on a profile) shows the styling slots its owner registered (StyleSlot.Magazine). Routes under
+// /v4/style/magazine/: list/<aid> and wearitem/<aid>/<slotId> (GET, any viewer) and save (POST, the owner's whole choice).
+
+// styleMagazine is the list reply's result (sStylingMagazineInfo::ParseMagazineJson 0x20769fc). Without styles the client
+// tells a visitor "No registered styles found." and closes; the owner (editableYn) gets the page with its register button.
+type styleMagazine struct {
+	Editable      bool               `json:"editableYn"`
+	WearItems     bool               `json:"wearItemViewableYn"` // each style has a button for its item list
+	Gender        string             `json:"magazineAvatarGender"`
+	Skin          string             `json:"magazineAvatarSkin"`
+	BasicFaceList []faceShopItemCode `json:"basicFaceList"` // the face parts of a style that has none of that kind
+	Slots         []styleSlotOut     `json:"styleSlotResponses"`
+}
+
+// HandleStyleMagazine serves /v4/style/magazine/. Any other method or shape is 404.
+func HandleStyleMagazine(w http.ResponseWriter, r *http.Request) {
+	op, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v4/style/magazine/"), "/")
+	aid, slot, _ := strings.Cut(rest, "/")
+	slotID, slotOK := styleSlotID(slot)
+	switch {
+	case op == "list" && r.Method == http.MethodGet && httpx.IsAllDigits(aid) && slot == "":
+		styleMagazineList(w, r, aid)
+	case op == "wearitem" && r.Method == http.MethodGet && httpx.IsAllDigits(aid) && slotOK:
+		styleMagazineItems(w, r, aid, slotID)
+	case op == "save" && r.Method == http.MethodPost && rest == "":
+		styleMagazineSave(w, r)
+	default:
+		httpx.ServeNotFound(w)
+	}
+}
+
+// styleMagazineList is the magazine of avatar aid. The styles carry neither their names nor the owner's bookmarks: the client
+// promises on registration that the title is not shown (string 2441).
+func styleMagazineList(w http.ResponseWriter, r *http.Request, aid string) {
+	out := styleMagazine{WearItems: true, Gender: "FEMALE", Skin: "1", BasicFaceList: []faceShopItemCode{}, Slots: []styleSlotOut{}}
+	store.AccountsMu.Lock()
+	defer store.AccountsMu.Unlock()
+	if owner := store.AccountByAidLocked(aid); owner != nil {
+		out.Editable = store.SessionAccountLocked(r) == owner
+		out.Gender, out.Skin = cmp.Or(owner.Gender, out.Gender), cmp.Or(owner.Skin, out.Skin)
+		for _, code := range owner.ItemCodes {
+			if store.IsBasicFaceItemCode(code) {
+				out.BasicFaceList = append(out.BasicFaceList, faceShopItemCode{ItemCode: code})
+			}
+		}
+		v := newStyleView(owner)
+		for _, s := range owner.StyleSlots {
+			if s.Magazine {
+				s.Name, s.Bookmark = "", false
+				out.Slots = append(out.Slots, v.slot(s))
+			}
+		}
+	}
+	writeStyleResult(w, out)
+}
+
+// styleMagazineItems is the item list of one registered style (NaStyleMagazinWearingItemLayer::MsgProc 0x1ed0558).
+func styleMagazineItems(w http.ResponseWriter, r *http.Request, aid string, id int64) {
+	var gender string
+	var codes []string
+	store.AccountsMu.Lock()
+	owner := store.AccountByAidLocked(aid)
+	found := false
+	if owner != nil {
+		var s store.StyleSlot
+		if s, _ = styleFind(owner, id); s.Magazine {
+			found, gender = true, owner.Gender
+			for _, it := range s.Items {
+				codes = append(codes, it.ItemCode)
+			}
+		}
+	}
+	store.AccountsMu.Unlock()
+	if !found {
+		httpx.ServeNotFound(w)
+		return
+	}
+	writeStyleResult(w, WornItemRows(r, gender, codes))
+}
+
+// styleMagazineSave replaces the requester's registered styles: the body is the array of their slot ids, null for none
+// (ReqStyleMagazineRegister 0x1bc3cec). The client does not read the result.
+func styleMagazineSave(w http.ResponseWriter, r *http.Request) {
+	var ids []int64
+	if !readStyleBody(r, &ids) || len(ids) > stylingSlotCap {
+		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
+		return
+	}
+	store.AccountsMu.Lock()
+	defer store.AccountsMu.Unlock()
+	acc := styleAccount(w, r)
+	if acc == nil {
+		return
+	}
+	for _, id := range ids {
+		if _, i := styleFind(acc, id); i < 0 {
+			stylingError(w, r, errUnknown, "no such slot")
+			return
+		}
+	}
+	prev := *acc
+	acc.StyleSlots = slices.Clone(acc.StyleSlots)
+	for i := range acc.StyleSlots {
+		acc.StyleSlots[i].Magazine = slices.Contains(ids, acc.StyleSlots[i].ID)
+	}
+	if err := store.SaveLocked(nil, acc); err != nil {
+		*acc = prev
+		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
+		return
+	}
+	writeStyleResult(w, struct{}{})
 }
 
 func styleDelete(w http.ResponseWriter, r *http.Request, id int64) {

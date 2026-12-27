@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference, client limits and MENU build notes: [REFERENCE.md](REFERENCE.md) (split out of this file on 2026-11-10; in the Status and Roadmap rows below, `reference "Home menu"`, `"Economy" below`, "AGENTS limits", `AGENTS "Circle"` and similar section names now mean REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-27 ~15:05 (Claude Code, main agent; HANDOFF INITIATED; `f391f6c` is live; three items closed by the owner)
+Last revision: 2026-12-27 (Claude Code, main agent; HANDOFF ACCEPTED; `f391f6c` is live; "Worn items" and Style Magazine built, NOT deployed)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -81,6 +81,10 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **A log question over many hours:** each hour's file is large. Run a script with `systemd-run` and `nice -n 19`, and pick sample hours instead of scanning all 14 days (one full scan was stopped after 10 minutes).
 - **Date-driven features** (`calendars.json` seasons) can break without a deploy: when something fails "by itself", compare the start time with the season windows first.
 - **An asset update of any size:** `froggie-diff-20261227\scripts\froggie-host.py` has stage, apply, verify and rollback (580,000 files in about 4 minutes; change its constants), `hosttest.py` beside it rehearses all four on a small fake host. A shell loop per file is far too slow. Send files to `/home/cherry/logs/` (3.2 GB took 3 minutes).
+
+### HANDOFF ACCEPTED — 2026-12-27 (Claude Code, main agent; the owner asked for main-agent-only work this session)
+
+State as handed over. **Built, gate green, NOT deployed (needs the owner's go):** the profile buttons "Worn items" and Style Magazine (REFERENCE "Friends, Diary and photos"). No schema, config or asset change: `cherry-deploy --rollback` alone works (registered styles may be lost then). To check on a phone after the deploy: "Worn items" on a same-sex player's profile, "Buy now" there, and registering a style from the own profile's Style Magazine and opening it as somebody else.
 
 ## Status (revised 2026-11-30)
 
