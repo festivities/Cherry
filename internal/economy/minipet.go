@@ -421,7 +421,8 @@ func MiniPetStroke(aid string, petID int64) (MiniPetStrokeReply, bool) {
 	reply := MiniPetStrokeReply{PetID: petID, Exp: st.Exp, MaxExp: maxExp, Gained: rules.GainedExp, Final: st.Exp >= maxExp}
 	if _, owned := ownedPet(acc, pet); reply.Final && !owned {
 		name := PetDisplayName(pet)
-		present := rules.Presents[presentPick(len(rules.Presents))]
+		presents := miniPetPresents(acc)
+		present := presents[presentPick(len(presents))]
 		acc.Pets = append(slices.Clone(acc.Pets), store.PetItem{ID: petID, Cd: pet, Name: name, Memo: st.Memo})
 		acc.InventoryCodes = store.AppendUniqueItemCodes(store.AccountInventoryCodes(acc), []string{present})
 		st.Gift = present
@@ -579,6 +580,17 @@ func ownedRoomItemSet(acc *store.Account) map[string]bool {
 	return owned
 }
 
+// miniPetPresents are the presents acc can wear, or all of them when the operator's file has none for its species (the present
+// then still sells for its price).
+func miniPetPresents(acc *store.Account) []string {
+	all := ActivePets().Minipet.Presents
+	fit := slices.DeleteFunc(slices.Clone(all), func(c string) bool { return !itemcode.Fits(acc.Gender == "ANIMAL", c) })
+	if len(fit) == 0 {
+		return all
+	}
+	return fit
+}
+
 // miniPetGiftOf returns the clothing item code gifted by pet on adoption: the recorded MiniPetState.Gift
 // when present, else a deterministic pick from ActivePets().Minipet.Presents for already-adopted pets
 // predating the Gift field, or "" for pets not yet adopted.
@@ -592,7 +604,7 @@ func miniPetGiftOf(acc *store.Account, pet string) string {
 	if _, owned := ownedPet(acc, pet); !owned {
 		return ""
 	}
-	presents := ActivePets().Minipet.Presents
+	presents := miniPetPresents(acc)
 	if len(presents) == 0 {
 		return ""
 	}

@@ -407,7 +407,7 @@ func handleDyeBaseShop(w http.ResponseWriter, r *http.Request) {
 	rows := []map[string]any{}
 	for _, id := range ActiveDyes().Dyeable {
 		code, ok := itemcode.Code(id)
-		if !ok || slices.Contains(owned, code) || animal && itemcode.HumanOnly(code) {
+		if !ok || slices.Contains(owned, code) || !itemcode.Fits(animal, code) {
 			continue
 		}
 		it := c.byCode[code]

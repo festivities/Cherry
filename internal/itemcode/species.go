@@ -1,21 +1,18 @@
 package itemcode
 
-// HumanOnly reports whether an ANIMAL avatar cannot wear code: a human hair (CU HA) or a human face (CU HE, EB, EY, NO,
-// MO). Clothes are not human-only: they render on animals too. Only the shape is checked here; the catalog is the caller's.
-func HumanOnly(code string) bool {
-	if len(code) != 9 || code[:2] != "CU" {
-		return false
-	}
-	switch code[2:4] {
-	case "HA", "HE", "EB", "EY", "NO", "MO":
+// Fits reports whether an avatar can wear code: an animal only animal items (CA…), a human only human items (CU…), clothes,
+// hair and faces alike (owner, 2026-12-27; the client's own rule, NaFollowFashionBaseLayer::CheckValidEquipItem 0x24d6a00).
+// Codes that are not worn (furniture, pets, "") fit everybody. The same number is a different item for each species.
+func Fits(animal bool, code string) bool {
+	if len(code) != 9 || code[0] != 'C' {
 		return true
 	}
-	return false
+	return (code[1] == 'A') == animal
 }
 
-// AnimalOnly reports whether a human cannot wear code: an animal face, ear or tail part (CA FA, EA, TL, EY, NO, MO).
-// The Face Shop sells these to ANIMAL accounts only (economy/faceshop.go isAnimalPart).
-func AnimalOnly(code string) bool {
+// AnimalPart reports whether code is an animal face, ear or tail part (CA FA, EA, TL, EY, NO, MO), which the Face Shop
+// sells (economy/faceshop.go isAnimalPart).
+func AnimalPart(code string) bool {
 	if len(code) != 9 || code[:2] != "CA" {
 		return false
 	}

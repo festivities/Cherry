@@ -244,8 +244,8 @@ func TestNoArtItemsNotSoldOrGranted(t *testing.T) {
 	}
 }
 
-// TestShopHumanOnlyRefusedForAnimal: hair is a human item. An animal's crafted buy of it is refused as an unknown item
-// (61001) before any Gem moves, and an animal's M-tab list has no hair, while its clothes still buy and a human still buys hair.
+// TestShopHumanOnlyRefusedForAnimal: an animal's crafted buy of a human item is refused as an unknown item (61001)
+// before any Gem moves, and its M tab is empty, while a human still buys hair.
 func TestShopHumanOnlyRefusedForAnimal(t *testing.T) {
 	shopFixture(t, map[string][]string{"dress/225000001": {"dp.png"}, "custom/224400001": {"dp.png"}})
 	for _, c := range []struct {
@@ -254,7 +254,7 @@ func TestShopHumanOnlyRefusedForAnimal(t *testing.T) {
 	}{
 		{"hair, human", "FEMALE", "CUHA00001", true},
 		{"hair, animal", "ANIMAL", "CUHA00001", false},
-		{"top, animal", "ANIMAL", "CUTO00001", true},
+		{"top, animal", "ANIMAL", "CUTO00001", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			acc, _ := phaseEAccount(t, 1000, nil)

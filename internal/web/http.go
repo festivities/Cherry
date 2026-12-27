@@ -913,13 +913,13 @@ func itemCodesFromJSON(raws []json.RawMessage) ([]string, string, bool) {
 	return codes, "", true
 }
 
-// fitSpecies drops the creation codes the sex cannot wear, instead of failing the creation: an ANIMAL keeps no hair or
-// human face (itemcode.HumanOnly), a human keeps no animal face, ear or tail part (itemcode.AnimalOnly). The creation
+// fitSpecies drops the creation codes the sex cannot wear, instead of failing the creation: each species keeps
+// only its own items (itemcode.Fits). The creation
 // catalogs in data/dressup.json offer each sex only its own parts, so a real client should not send any of these.
 func fitSpecies(gender string, codes []string) []string {
 	out := make([]string, 0, len(codes))
 	for _, c := range codes {
-		if gender == "ANIMAL" && itemcode.HumanOnly(c) || gender != "ANIMAL" && itemcode.AnimalOnly(c) {
+		if !itemcode.Fits(gender == "ANIMAL", c) {
 			continue
 		}
 		out = append(out, c)

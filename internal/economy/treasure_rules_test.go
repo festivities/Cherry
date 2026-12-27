@@ -63,7 +63,7 @@ func TestTreasureItemCodes(t *testing.T) {
 	if err := verifyTreasure(d); err != nil {
 		t.Fatalf("the shipped buff items are refused: %v", err)
 	}
-	if d.Exchange.Multiple != 10 || len(d.PointRewards) != 4 || len(d.Quests.Pool) != 8 || len(d.Buff.Items) != 3 {
+	if d.Exchange.Multiple != 10 || len(d.PointRewards) != 4 || len(d.Quests.Pool) != 8 || len(d.Buff.Items) != 6 {
 		t.Fatalf("defaults: exchange %+v, %d point rewards, %d quests, %d buff items", d.Exchange, len(d.PointRewards), len(d.Quests.Pool), len(d.Buff.Items))
 	}
 }
