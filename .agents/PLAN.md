@@ -34,6 +34,8 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 
 **Since the handoff (2026-12-27 ~17:00): the Boss Fish catch page never closed on Android** (player report, avatar 15731). Fixed in the repo, gate green, **not deployed: needs the owner's go**. No schema, config or asset change, so `cherry-deploy --rollback` alone works; players need no new app. Cause and rule: REFERENCE "Square boss fishing, solo". Not device-tested. To check after the deploy: Android catches in the log should show `SQUARE enter … theme=6` right after `boss leave` (a restart shows `GARDEN leave` first).
 
+**Also waiting for that deploy (2026-12-27 ~17:20): Guestbook pictures shrink large items to fit the round frame** (player report, avatar 16791; REFERENCE "Guestbook whole-body pictures"). No schema, config or asset change. Every picture gets a new name, so each is drawn once more on demand (about 20 ms, two at a time) and phones download it again.
+
 **Next:**
 1. **"Worn items" and Style Magazine have no word from a player yet.** Not seen on a phone: how the two pages look, "Buy now" in the list, registering a style and opening it as somebody else. The client's own limits are in REFERENCE (same sex only, not on official accounts; a face says "not for sale").
 2. **The Guestbook crash fix (`77a8f8d`) has no phone confirmation yet.** The drawn whole-body pictures do show. To judge the crash from the logs: the guestbook as the last request before the app starts again within 60 s, on Android, against the numbers in REFERENCE "News"; judge each open by the page as it was then.

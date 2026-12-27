@@ -25,7 +25,8 @@ import (
 // The whole-body picture of an avatar in its current outfit, drawn as the client draws the 260x260 "L_PROFILE_260" shot
 // it uploads as wbImageUrl (NaSettingProfileBgEditPopupLayer::CButtonHandler 0x1972d20, layout
 // UIResource/profile_avatar_background.plist): white, the ground shadow, the avatar in its idle pose with the origin at
-// (130, 20) from the lower left, and the round cover on top. Cherry-made: cached under dp-cache, never under static/.
+// (130, 20) from the lower left, and the round cover on top. One difference: where the client cuts off what a large item
+// draws outside the round frame, this shrinks the whole picture until it fits (avFit). Cherry-made: cached under dp-cache, never under static/.
 //
 // Unlike the item previews (dpskel.go), which place parts in avatar space, this builds the client's own node tree
 // (AvObject::CreateObject 0x29b4478): the parent-relative base pose <h|a>_f_base.avb with the idle pose's rotations, one
@@ -38,6 +39,8 @@ const (
 	avOriginX         = 130.0
 	avOriginY         = 20.0
 	avShadowY         = 7.5
+	avFrameR          = 129.0 // the round opening of the cover, about the picture's middle
+	avMargin          = 510   // room drawn around the picture on every side, to see what sticks out
 )
 
 // AvatarLook is what an avatar wears.
@@ -60,7 +63,7 @@ type AvatarDye struct {
 }
 
 // avatarVersion is part of every look's key: raise it when the drawing changes, or devices and the cache keep the old one.
-const avatarVersion = "av1"
+const avatarVersion = "av2"
 
 // Key names the look: the same outfit always has the same key, and any change gives another one. The client keeps a
 // downloaded picture for good under its path, so the path must carry it.
@@ -659,16 +662,18 @@ func RenderAvatar(look AvatarLook) (*image.RGBA, bool) {
 		}
 	}
 
-	dst := image.NewRGBA(image.Rect(0, 0, AvatarPictureSize, AvatarPictureSize))
-	draw.Draw(dst, dst.Rect, image.White, image.Point{}, draw.Src)
-	at := avMat{1, 0, avOriginX, 0, 1, avOriginY}
+	art := image.NewRGBA(image.Rect(0, 0, AvatarPictureSize+2*avMargin, AvatarPictureSize+2*avMargin))
+	at := avMat{1, 0, avOriginX + avMargin, 0, 1, avOriginY + avMargin}
 	if raw, err := assets.Archive.ReadFile(avatarDataKey + "body/shadow.png"); err == nil {
 		if img, err := png.Decode(bytes.NewReader(raw)); err == nil {
 			b := img.Bounds()
-			(&avNode{img: img, w: float64(b.Dx()), h: float64(b.Dy()), y: avShadowY, ax: 0.5, ay: 0.5}).draw(dst, at)
+			(&avNode{img: img, w: float64(b.Dx()), h: float64(b.Dy()), y: avShadowY, ax: 0.5, ay: 0.5}).draw(art, at)
 		}
 	}
-	root.draw(dst, at.mul(avMat{-1, 0, 0, 0, 1, 0})) // the shot faces the other way than the pose files (SetDir4(0))
+	root.draw(art, at.mul(avMat{-1, 0, 0, 0, 1, 0})) // the shot faces the other way than the pose files (SetDir4(0))
+	dst := image.NewRGBA(image.Rect(0, 0, AvatarPictureSize, AvatarPictureSize))
+	draw.Draw(dst, dst.Rect, image.White, image.Point{}, draw.Src)
+	draw.Draw(dst, dst.Rect, avFit(art), image.Point{}, draw.Over)
 	if raw, err := assets.Archive.ReadFile("static/ui/UIImage_hd/profile_avatar_cover_260.png"); err == nil {
 		if img, err := png.Decode(bytes.NewReader(raw)); err == nil {
 			b := img.Bounds() // larger than the picture, with the opening in its middle
@@ -676,4 +681,50 @@ func RenderAvatar(look AvatarLook) (*image.RGBA, bool) {
 		}
 	}
 	return dst, true
+}
+
+// avFit is the picture cut out of art, which has avMargin around it. When everything visible lies inside the round frame it
+// is the middle of art as drawn; otherwise the smallest circle around it all is centred and, if larger than the frame,
+// shrunk to it, avatar and items alike.
+func avFit(art *image.RGBA) *image.RGBA {
+	const faint = 8 // alpha up to this does not show on white
+	var edge [][2]float64
+	w, h := art.Rect.Dx(), art.Rect.Dy()
+	for y := range h {
+		row := art.Pix[y*art.Stride : y*art.Stride+4*w]
+		l, r := 0, w-1
+		for l < w && row[4*l+3] <= faint {
+			l++
+		}
+		if l == w {
+			continue
+		}
+		for row[4*r+3] <= faint {
+			r--
+		}
+		edge = append(edge, [2]float64{float64(l) + 0.5, float64(y) + 0.5}, [2]float64{float64(r) + 0.5, float64(y) + 0.5})
+	}
+	farthest := func(x, y float64) (p [2]float64, d float64) {
+		for _, q := range edge {
+			if e := math.Hypot(q[0]-x, q[1]-y); e >= d {
+				p, d = q, e
+			}
+		}
+		return p, d
+	}
+	x, y, side := float64(w)/2, float64(h)/2, AvatarPictureSize
+	if _, d := farthest(x, y); d > avFrameR {
+		for i := range 1000 { // towards the farthest point in ever smaller steps (Badoiu and Clarkson)
+			p, _ := farthest(x, y)
+			x, y = x+(p[0]-x)/float64(i+2), y+(p[1]-y)/float64(i+2)
+		}
+		_, d = farthest(x, y)
+		side = max(side, int(math.Ceil(AvatarPictureSize*d/avFrameR)))
+	}
+	cut := image.NewRGBA(image.Rect(0, 0, side, side))
+	draw.Draw(cut, cut.Rect, art, image.Pt(int(math.Round(x-float64(side)/2)), int(math.Round(y-float64(side)/2))), draw.Src)
+	if side == AvatarPictureSize {
+		return cut
+	}
+	return dpScale(cut, AvatarPictureSize, AvatarPictureSize)
 }

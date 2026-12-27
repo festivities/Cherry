@@ -114,3 +114,52 @@ func TestRenderAvatar(t *testing.T) {
 		t.Errorf("animal heads = %v and %v", a, b)
 	}
 }
+
+// TestAvatarFitsTheRoundFrame: art inside the round frame keeps its place and size; art that sticks out is centred and
+// shrunk as a whole until nothing visible is outside the frame.
+func TestAvatarFitsTheRoundFrame(t *testing.T) {
+	const side, mid = AvatarPictureSize + 2*avMargin, AvatarPictureSize/2 + avMargin
+	red, blue := color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}
+	fill := func(m *image.RGBA, r image.Rectangle, c color.RGBA) {
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				m.SetRGBA(x, y, c)
+			}
+		}
+	}
+	avatar := image.Rect(mid-40, mid-60, mid+40, mid+100)
+
+	small := image.NewRGBA(image.Rect(0, 0, side, side))
+	fill(small, avatar, red)
+	small.SetRGBA(3, 3, color.RGBA{4, 4, 4, 4}) // too faint to count
+	if got, want := dpAlphaBBox(avFit(small)), avatar.Sub(image.Pt(avMargin, avMargin)); got != want {
+		t.Errorf("art inside the frame drawn at %v, want %v", got, want)
+	}
+
+	large := image.NewRGBA(image.Rect(0, 0, side, side))
+	fill(large, image.Rect(mid-300, mid-400, mid+300, mid+110), blue)
+	fill(large, avatar, red)
+	got := avFit(large)
+	if got.Rect != image.Rect(0, 0, AvatarPictureSize, AvatarPictureSize) {
+		t.Fatalf("picture size = %v", got.Rect)
+	}
+	var reds, far float64
+	for y := range AvatarPictureSize {
+		for x := range AvatarPictureSize {
+			c := got.RGBAAt(x, y)
+			if c.A > 0 {
+				far = math.Max(far, math.Hypot(float64(x)+0.5-130, float64(y)+0.5-130))
+			}
+			if c == red {
+				reds++
+			}
+		}
+	}
+	if far > avFrameR+1 || far < avFrameR-3 {
+		t.Errorf("the farthest pixel is %.1f from the middle, want the frame's %v", far, avFrameR)
+	}
+	// 600x510 has the half diagonal 393.7, so everything shrinks to 129/393.7 of its size, the avatar too.
+	if scale := math.Sqrt(reds / (80 * 160)); scale < 0.29 || scale > 0.34 {
+		t.Errorf("the avatar is drawn at %.2f of its size, want about 0.33", scale)
+	}
+}
