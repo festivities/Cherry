@@ -231,7 +231,7 @@ Static (`[S]`, main agent in IDA 2026-11-28, private copy deleted afterwards); c
 - **Photo posts only since `ae47122` (deployed 18:51 with `d05eb85`):** a loopback request on production returned 12 rows, all with a photo, picture and background. Production data then (72 h): 3,231 photo posts, 843 text-only, 548 Share to Diary.
 - **Device-unproven:** the list-tab rendering, profile picture and background in the list cell, paging, the tap.
 
-### Notifications: what exists, settings, limits (2026-12-27, main agent in IDA, jadx and the DEX; `[S]`, device-unproven)
+### Notifications: what exists, settings, limits (live since 2026-12-27 23:05, `5440664`; main agent in IDA, jadx and the DEX; `[S]`; banners seen going out on production, no phone confirmation)
 
 **Every banner Cherry sends** (`:10123` `LO 0x1B`; types and fields: `%TEMP%\opencode\cherry\push-noti-20261124\spec.md`). `store.AddNewsAlert` saves an alert and then calls `store.OnNewsAlert`, which `lpn/push_noti.go` turns into a banner through the table `alertBanners`: **a new alert type needs a row there and nothing else.** Code that stores its alert inside a larger save (`AppendNewsAlertLocked`) calls `store.PushNewsAlert` after it.
 - From alerts: Diary comment, like and share; Guestbook entry and answer; gift opened; Circle application, invitation, approval, accepted invitation, new leader. After their own save: player gift, staff mail (one player or everyone).
@@ -249,7 +249,7 @@ Static (`[S]`, main agent in IDA 2026-11-28, private copy deleted afterwards); c
 - **Android is feasible:** the receiving half is complete (`FcmService` → `FcmIntentService.onMessage` → `PushController` → `SystemNotificationManager`, only while the game is not running; data messages, `content` needed, `badge` a string), and the token arrives as `PUT /v4/push/regist/…` `{"deviceToken"}` (no route in Cherry yet). Needed: a Firebase project of the operator's own, Raspberry pointing the app at it, Cherry storing tokens and sending. First test whether the old Firebase library still registers with a new project.
 - **iPhone is not, with sideloaded installs:** every copy is signed by the player's own Apple account. A Discord bot message, opt-in, was suggested instead.
 
-### Settings > Privacy (2026-12-27, main agent in IDA; `[S]`, device-unproven)
+### Settings > Privacy (live since 2026-12-27 23:05, `5440664`; main agent in IDA; `[S]`, device-unproven)
 
 Until 2026-12-27 Cherry sent an empty `privacyConfig` (every switch then counts as off in the client) and had no `PUT setting/privacy`, so nothing on this screen was kept or obeyed. `store/privacy.go` holds the fifteen switches: all on by default except `nearbyFriendsYn`, so nobody lost anything. `Account.Privacy` keeps what the player saved.
 

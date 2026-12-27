@@ -138,7 +138,7 @@ Not Cherry-made (do not block): tutorial clone avatar ids (the client requests t
 - **Client crash triage:** `adb -s <dev> logcat -d -b crash` gives the native crash line; on the translated-ARM64 emulator it usually has only the signal and fault address (e.g. `SIGSEGV … fault addr 0x8 … GLThread`), no backtrace (the emulator's `/data/tombstones` may hold only older crashes). A backtrace names the parser, not the route: correlate the crash time with the last requests in the Cherry log (`summarize-log.py`) before changing a reply — the gacha crash named `ResGachaCategroy` but the trigger was `home/sublist/gacha`, not `catg/all/0`.
 - Raw HTTP/session/protobuf/pcap data is credential-bearing; keep it in `%TEMP%`. `httpx.FormatHeaders` redacts Cookie/Auth/token values in Cherry's log.
 
-## Production (the owner's VPS in East Asia since 2026-12-07) — running `6fc452e` since 2026-12-27 20:15 +08:00 (`a22fc98` before), schema v16, **PUBLIC SIGN-UPS OPEN**
+## Production (the owner's VPS in East Asia since 2026-12-07) — running `5440664` since 2026-12-27 23:05 +08:00 (`6fc452e` before), schema v16, **PUBLIC SIGN-UPS OPEN**
 
 **This repo is public: the domain, ports, address and every secret stay out of it.** They are in `/home/cherry/AGENTS.md` on the host (rules, names and ports, what is installed, the log of every deploy) and in the private `%LOCALAPPDATA%\Cherry\deploy\` notes (`vps.md`; `oci.md` is older; memories `vps-deployment`, `oci-deployment`).
 
@@ -156,7 +156,8 @@ Not Cherry-made (do not block): tutorial clone avatar ids (the client requests t
 
 | Live since | What | To undo it |
 | --- | --- | --- |
-| 2026-12-27 20:15 `6fc452e` | Diary visitor counters, pet hearts, Player limits on Owner Settings (guestbook 1,000 a day). Banner to 437 sessions, 27 s from banner to listening, 0 5xx/429/panics in the first minutes; visits and a pet heart counted live | `cherry-deploy --rollback` (to `a22fc98`); accounts saved by the older build lose their Diary visitor and pet heart counts |
+| 2026-12-27 23:05 `5440664` | Four original Garden landscapes, banners for every alert, notification and privacy settings, friends' Diary posts, Circle codes. Banner to 473 sessions, 29 s from banner to listening, 0 5xx/429/panics in the first minutes | `cherry-deploy --rollback` (to `6fc452e`); accounts saved by the older build lose their notification and privacy settings; the four landscapes are unknown to it |
+| 2026-12-27 20:15 `6fc452e` | Diary visitor counters, pet hearts, Player limits on Owner Settings (guestbook 1,000 a day). Banner to 437 sessions, 27 s from banner to listening, 0 5xx/429/panics in the first minutes; visits and a pet heart counted live | builds before it: accounts saved by the older build lose their Diary visitor and pet heart counts |
 | 2026-12-27 05:07 | Froggie items (99,109 clothes and faces on sale) | `sudo -u cherry python3 -I /var/lib/cherry/backup-pre-froggie-20261227/froggie-host.py rollback`, then a restart; bought items stay but without art |
 | 2026-12-08 00:50 `e62a32a` | schema v16 | builds before it refuse the database: `backup-pre-e62a32a-20261208/` must go back first, and everything since is lost |
 
