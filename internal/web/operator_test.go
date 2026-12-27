@@ -62,7 +62,7 @@ func TestWebOperatorDefaultsLoad(t *testing.T) {
 	if err := LoadOperatorData(); err != nil {
 		t.Fatalf("defaults: %v", err)
 	}
-	if rows := homeIconRows(); rows[0].Name != "Closet" || rows[0].LinkType != "goSomewhere(closet)" {
+	if rows := homeIconRows(); rows[0].Name != "Diary" || rows[0].LinkType != "goSomewhere(diary)" {
 		t.Fatalf("first home row = %+v", rows[0])
 	}
 }
@@ -78,6 +78,8 @@ func TestMenuFileRefusals(t *testing.T) {
 		{mutateWeb(t, raw, `"goSomewhere(closet)": "shirt.png",`, `"goSomewhere(closet)": "shirt.png", "goSomewhere(nope)": "shirt.png",`), `icon "goSomewhere(nope)": no home menu row has that link type`},
 		{mutateWeb(t, raw, `"goSomewhere(closet)": "shirt.png"`, `"goSomewhere(closet)": "nope.png"`), `icon for goSomewhere(closet): "nope.png" is not a picture in data/menuicons`},
 		{mutateWeb(t, raw, `"goSomewhere(closet)": "shirt.png"`, `"goSomewhere(closet)": "../menu.json"`), `icon for goSomewhere(closet): "../menu.json" is not a picture in data/menuicons`},
+		{mutateWeb(t, raw, `"goSomewhere(closet)": "hmmn_icn_img/965_dp.png"`, `"goSomewhere(closet)": "hmmn_icn_img/../../ui/x.png"`), `is not <folder>/<file>.png`},
+		{mutateWeb(t, raw, `"goSomewhere(closet)": "hmmn_icn_img/965_dp.png"`, `"goSomewhere(nope)": "hmmn_icn_img/965_dp.png"`), `original "goSomewhere(nope)": no home menu row has that link type`},
 	}
 	for _, c := range cases {
 		refuseWeb(t, menuFile.LoadFrom, "menu.json", c.text, c.want)
@@ -107,7 +109,7 @@ func TestOperatorMenuAndLooksReachTheClient(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("menu.json", mutateWeb(t, data.MenuJSON, `"Closet"`, `"Wardrobe"`))
+	write("menu.json", mutateWeb(t, data.MenuJSON, `"Diary"`, `"Journal"`))
 	write("dressup.json", mutateWeb(t, data.DressupJSON, `"name": "Animal Set 1"`, `"name": "Animal Kit 1"`))
 	if err := LoadOperatorData(); err != nil {
 		t.Fatalf("overrides: %v", err)
@@ -125,7 +127,7 @@ func TestOperatorMenuAndLooksReachTheClient(t *testing.T) {
 	if err := json.Unmarshal(home.Body.Bytes(), &body); err != nil {
 		t.Fatalf("home list is not JSON: %v", err)
 	}
-	if got := body.Result.HomeIconList[0]; got.Name != "Wardrobe" || got.LinkType != "goSomewhere(closet)" {
+	if got := body.Result.HomeIconList[0]; got.Name != "Journal" || got.LinkType != "goSomewhere(diary)" {
 		t.Fatalf("first home row = %+v, want the operator label on the same link", got)
 	}
 

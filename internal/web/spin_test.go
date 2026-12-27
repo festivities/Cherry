@@ -303,25 +303,19 @@ func TestSpinPlayRefusesWithoutChange(t *testing.T) {
 	}
 }
 
-// TestSpinMenuRowsAndPictures: the two spin rows come after the Dye Shop rows, with their Cherry-made labels and existing
-// icons. Lounge Chat, the Dye Base Shop, Circle, Treasure World and Chat were appended after them, in that order (the last five rows).
+// TestSpinMenuRowsAndPictures: no other button of the client opens the two spins, so the MENU keeps both, with a label
+// and a picture.
 func TestSpinMenuRowsAndPictures(t *testing.T) {
-	rows := homeIconRows()
-	n := len(rows) - 3 // the last row is Chat, the one before it Treasure World, then Circle
-	if n < 4 || rows[n-4].LinkType != "goSomewhere(luckyspin)" || rows[n-4].Name != "Lucky Spin" ||
-		rows[n-3].LinkType != "goSomewhere(jackpotspin)" || rows[n-3].Name != "Jackpot Spin" ||
-		rows[n-2].LinkType != "goSomewhere(loungeChat)" || rows[n-1].LinkType != "goSomewhere(colorantBaseShop)" ||
-		rows[n].LinkType != "goSomewhere(circle)" || rows[n].Image == "" ||
-		rows[n+1].LinkType != "goSomewhere(treasureWorld)" || rows[n+1].Name != "Treasure World" || rows[n+1].Image == "" ||
-		rows[n+2].LinkType != "goSomewhere(avatarChat)" || rows[n+2].Name != "Chat" || rows[n+2].Image == "" {
-		t.Fatalf("the tail rows are %v, want Lucky Spin, Jackpot Spin, Lounge Chat, Dye Base Shop, Circle, Treasure World, Chat", rows[n-4:])
+	found := 0
+	for _, row := range homeIconRows() {
+		if (row.LinkType == "goSomewhere(luckyspin)" && row.Name == "Lucky Spin") || (row.LinkType == "goSomewhere(jackpotspin)" && row.Name == "Jackpot Spin") {
+			found++
+			if rec := serve(t, http.MethodGet, "/"+row.Image); row.Image == "" || rec.Code != http.StatusOK {
+				t.Fatalf("GET /%s: %d", row.Image, rec.Code)
+			}
+		}
 	}
-	for _, row := range rows[n-4 : n-2] {
-		if row.Image == "" {
-			t.Fatalf("%s has no picture", row.LinkType)
-		}
-		if rec := serve(t, http.MethodGet, "/"+row.Image); rec.Code != http.StatusOK {
-			t.Fatalf("GET /%s: %d", row.Image, rec.Code)
-		}
+	if found != 2 {
+		t.Fatalf("%d spin rows in the MENU, want 2", found)
 	}
 }

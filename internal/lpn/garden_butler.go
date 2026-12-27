@@ -223,27 +223,39 @@ func butlerBuyBody(got economy.ButlerHired, now time.Time) []byte {
 	return pbVar(body, 9, uint64(economy.ActiveButlers().FreeDays))
 }
 
-// butlerBookBody is the Book list (hc 63): result 0 (explicit, the expiry notice reads it), one ButlerDetailInfo
-// per contract, and the butlers that just ran out (name of the first, ids of all) for the expiry notice.
+// butlerBookBody is the Book list (hc 63): result 0 (explicit, the expiry notice reads it), one ButlerDetailInfo per
+// roster butler, and the butlers that just ran out (name of the first, ids of all) for the expiry notice. The card of a
+// butler not under contract (no employmentInfo) shows the hire button instead of the gather button; it opens the Butler
+// Shop at that butler (NaButlerBookCell tags 16 and 35, message 12955 -> popup 208). The Book is the only way to the Shop
+// since the MENU has one Butler cell (2026-12-28).
 //
 // The Book pairs the entries into rows: entry 2k is the left card, 2k+1 the right. Only the left card can show the
 // gather button (spec section 2.4: the right card's AUTO button stays hidden, device check section 7.1), so every
-// contract takes a left card. An empty ButlerDetailInfo (id 0, so its card stays hidden) fills an odd slot before it.
-// Roster order is kept otherwise.
+// contract takes a left card, and the butlers for hire take the right cards and then the rest. An empty ButlerDetailInfo
+// (id 0, so its card stays hidden) fills a right card when none is left. Roster order is kept otherwise.
 func butlerBookBody(v economy.ButlerView, expired []economy.ButlerDef, now time.Time) []byte {
 	body := pbVar(nil, 1, 0)
 	_, gathers := v.Today()
 	chief := v.Chief()
-	entries := 0
+	var hired, forHire [][]byte
 	for _, b := range economy.ActiveButlers().Butlers {
 		if h, ok := v.Hire(b.ID); ok {
-			if entries%2 == 1 {
-				body = pbLen(body, 2, nil)
-				entries++
-			}
-			body = pbLen(body, 2, butlerDetail(b, v.Worn(b), &h, b.ID == chief, gathers, v.Gathering(b.ID), now))
-			entries++
+			hired = append(hired, butlerDetail(b, v.Worn(b), &h, b.ID == chief, gathers, v.Gathering(b.ID), now))
+		} else {
+			forHire = append(forHire, butlerDetail(b, v.Worn(b), nil, false, gathers, nil, now))
 		}
+	}
+	for i, card := range hired {
+		body = pbLen(body, 2, card)
+		if len(forHire) > 0 {
+			body = pbLen(body, 2, forHire[0])
+			forHire = forHire[1:]
+		} else if i < len(hired)-1 {
+			body = pbLen(body, 2, nil)
+		}
+	}
+	for _, card := range forHire {
+		body = pbLen(body, 2, card)
 	}
 	if len(expired) > 0 {
 		body = pbLen(body, 3, []byte(expired[0].Name))

@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"cherry/data"
@@ -93,10 +94,38 @@ const (
 
 const badgeInfosBody = `{"result":{"NEWS":0,"CHAT":0,"NFRD":0,"IFRD":0,"GIFT":0,"POSTBOX":0,"CSET":0,"FACE":0,"ROOM":0,"ALERT":0}}`
 
-// homeLinks is the home menu in display order. The link type selects the client's screen and the row
-// id is its position, so both stay in code; each row's label is operator data (data/menu.json). Link types
-// that cannot work, are not implemented yet, or are real money/ads were removed on 2026-10-28 (user decision);
-// PLAN "Home menu" -> "Removed MENU rows" lists each with its reason.
+// menuLinks is the home menu in display order: the original MENU (the owner's screenshots, 2026-12-28) without the cells the
+// owner left out (Charge, VIP, Cherry's Special Lesson, Notices, LINE Official Account), then the five screens no other
+// button of the client opens. The link type selects the client's screen and the row id is its position, so both stay in
+// code; labels and pictures are operator data (data/menu.json). The client puts its own Profile cell first.
+var menuLinks = []string{
+	"goSomewhere(diary)",
+	"goSomewhere(myfriends)",
+	"goSomewhere(avatarChat)",
+	"goSomewhere(subMoreShop)", // the SHOP screen (moreShopLinks)
+	"goSomewhere(gachaShop)",
+	"goSomewhere(closet)",
+	"goSomewhere(bag)",
+	"goSomewhere(factory)",
+	"goSomewhere(gardenedit)",
+	"goSomewhere(subMoreEvent)", // the EVENT screen (moreEventRows)
+	"goSomewhere(fashionista)",
+	"goSomewhere(square)",
+	"goSomewhere(butlerBook)", // its cards of butlers not under contract open the Butler Shop
+	"goSomewhere(circle)",
+	"goSomewhere(cherrytip)",
+	"goSomewhere(setting)",
+	"goSomewhere(recommendPostList)",
+	"goSomewhere(luckyspin)",
+	"goSomewhere(jackpotspin)",
+	"goSomewhere(loungeChat)",
+	"goSomewhere(randomRoom)",
+	"goSomewhere(viplounge)",
+}
+
+// homeLinks are the screens Cherry can open by link type: the MENU, SHOP and EVENT cells and the staff Garden buttons
+// (MenuLinks) choose from them, and each has a label. Link types that cannot work, are not implemented yet, or are real
+// money/ads were removed on 2026-10-28 (user decision); REFERENCE "Home menu" -> "Removed MENU rows" lists each with its reason.
 var homeLinks = []string{
 	"goSomewhere(closet)",
 	"goSomewhere(myfriends)",
@@ -154,6 +183,7 @@ var homeLinks = []string{
 	"goSomewhere(circle)",
 	"goSomewhere(treasureWorld)",
 	"goSomewhere(avatarChat)",
+	"goSomewhere(fashionista)",
 }
 
 // homeMenuIconPrefix is the picture path of a home menu row. It is RELATIVE on purpose: the client's
@@ -163,12 +193,57 @@ const homeMenuIconPrefix = "cherry/menu/"
 
 // Menu is data/menu.json: the home menu labels and pictures, keyed by the link type of each row in homeLinks.
 //
-//	labels  {link type: name}: one non-empty name per home menu row; a key that no row uses is refused
-//	icons   {link type: file}: optional; a file name in data/menuicons (a row without one keeps the placeholder)
+//	labels     {link type: name}: one non-empty name per home menu row; a key that no row uses is refused
+//	icons      {link type: file}: optional; a file name in data/menuicons (a row without one keeps the placeholder)
+//	originals  {link type: folder/file}: optional; an original picture under static/cache/ of the store, shown instead of
+//	           the icon when the store has it (menuPicture)
 type Menu struct {
 	opdata.Provenance
-	Labels map[string]string `json:"labels"`
-	Icons  map[string]string `json:"icons"`
+	Labels    map[string]string `json:"labels"`
+	Icons     map[string]string `json:"icons"`
+	Originals map[string]string `json:"originals"`
+}
+
+// The original pictures of the Treasure World row of the EVENT screen, under static/cache/ like the MENU's.
+const (
+	treasureEventIcon   = "event_icon/icon_3_en.png"
+	treasureEventBanner = "banner/20221005002530764.png"
+)
+
+// menuArtFS holds the original MENU, SHOP and EVENT pictures: the device cache folders of the store.
+var menuArtFS fs.FS = assets.DeviceFiles("cache")
+
+// menuArt is the set of original pictures the store holds, looked up once at startup (warmMenuArt): a host without the
+// donated caches shows the embedded icons instead of the client's error picture.
+var menuArt atomic.Pointer[map[string]bool]
+
+// warmMenuArt looks the original pictures up in the store. Pictures added later show after a restart.
+func warmMenuArt() {
+	names := slices.Collect(maps.Values(menuFile.Get().Originals))
+	have, missing := map[string]bool{}, 0
+	for _, name := range append(names, treasureEventIcon, treasureEventBanner) {
+		if _, err := fs.Stat(menuArtFS, name); err != nil {
+			missing++
+			continue
+		}
+		have[name] = true
+	}
+	menuArt.Store(&have)
+	if missing > 0 {
+		log.Printf("cherry: %d original menu pictures are not in the store; the embedded icons stand in", missing)
+	}
+}
+
+// menuPicture is the path the client fetches for a picture: the original when the store has it, else the embedded icon,
+// "" without either.
+func menuPicture(original, icon string) string {
+	if have := menuArt.Load(); have != nil && (*have)[original] {
+		return homeMenuIconPrefix + original
+	}
+	if icon == "" {
+		return ""
+	}
+	return homeMenuIconPrefix + icon
 }
 
 var menuFile = opdata.New("menu.json", data.MenuJSON, checkMenu, nil)
@@ -190,6 +265,7 @@ func LoadOperatorData() error {
 func WarmArchive() {
 	loadArtsStrings()
 	warmTwArtsStrings()
+	warmMenuArt()
 }
 
 func checkMenu(m *Menu) error {
@@ -218,6 +294,14 @@ func checkMenu(m *Menu) error {
 			return fmt.Errorf("icon for %s: %q is not a picture in data/menuicons", link, m.Icons[link])
 		}
 	}
+	for _, link := range slices.Sorted(maps.Keys(m.Originals)) {
+		if !slices.Contains(homeLinks, link) {
+			return fmt.Errorf("original %q: no home menu row has that link type", link)
+		}
+		if name := m.Originals[link]; !fs.ValidPath(name) || !strings.Contains(name, "/") || !strings.HasSuffix(name, ".png") {
+			return fmt.Errorf("original for %s: %q is not <folder>/<file>.png", link, name)
+		}
+	}
 	return nil
 }
 
@@ -227,26 +311,26 @@ type homeIconRow struct {
 	Image    string // the picture path, "" when the row has none
 }
 
-// homeIconRows pairs each row with its label and picture in the menu file in use.
-func homeIconRows() []homeIconRow {
+// iconRows pairs each link type with its label and picture in the menu file in use.
+func iconRows(links []string) []homeIconRow {
 	menu := menuFile.Get()
-	rows := make([]homeIconRow, len(homeLinks))
-	for i, link := range homeLinks {
-		rows[i] = homeIconRow{Name: menu.Labels[link], LinkType: link}
-		if file, ok := menu.Icons[link]; ok {
-			rows[i].Image = homeMenuIconPrefix + file
-		}
+	rows := make([]homeIconRow, len(links))
+	for i, link := range links {
+		rows[i] = homeIconRow{Name: menu.Labels[link], LinkType: link, Image: menuPicture(menu.Originals[link], menu.Icons[link])}
 	}
 	return rows
 }
 
-// MenuLink is one home menu row as a Garden button action: the link type, its menu label and the detail it sends.
+// homeIconRows is the MENU.
+func homeIconRows() []homeIconRow { return iconRows(menuLinks) }
+
+// MenuLink is one screen as a Garden button action: the link type, its menu label and the detail it sends.
 type MenuLink struct{ Link, Label, Detail string }
 
-// MenuLinks lists the home menu rows in menu order: the screens a Garden button may open (the staff Garden buttons page).
-// Every row opens from the MENU with this detail, and a Garden button goes through the same SceneChangeByLinkType call.
+// MenuLinks lists the screens a Garden button may open (the staff Garden buttons page): every link type Cherry serves,
+// also those the MENU does not show. A Garden button goes through the same SceneChangeByLinkType call as a MENU cell.
 func MenuLinks() []MenuLink {
-	rows := homeIconRows()
+	rows := iconRows(homeLinks)
 	out := make([]MenuLink, len(rows))
 	for i, row := range rows {
 		out[i] = MenuLink{Link: row.LinkType, Label: row.Name, Detail: gachaHomeLink(row.LinkType)}
@@ -394,6 +478,10 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/cherry/spin/", economy.HandleSpinImage)
 	mux.HandleFunc("/cherry/dye/", economy.HandleDyeImage)
 	mux.HandleFunc("/cherry/menu/", handleMenuIcon)
+	mux.HandleFunc("/v4/contest/fashionista/intro", httpx.HandleJSONBody(fashionistaIntroBody))
+	mux.HandleFunc("/v4/contest/fashionista/info/{lang}", httpx.HandleJSONBody(fashionistaListBody))
+	mux.HandleFunc("/v4/contest/fashionista/honor/list/{lang}", httpx.HandleJSONBody(fashionistaListBody))
+	mux.HandleFunc("/v4/contest/fashionista/point/detail", httpx.HandleJSONBody(fashionistaPointsBody))
 	mux.HandleFunc("/cherry/garden/items/", economy.HandleGatherImage)
 	mux.HandleFunc("/v4/setInitConf", handleSetInitConf) // serverfull.go
 	mux.HandleFunc("/notice/notice.json2", handleMaintenanceNotice)
@@ -628,9 +716,17 @@ func handleBadgeReset(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, `{"result":{}}`)
 }
 
-// handleMenuIcon serves GET /cherry/menu/<file>: a home menu picture embedded from data/menuicons.
+// handleMenuIcon serves GET /cherry/menu/<file>, a picture embedded from data/menuicons, and /cherry/menu/<folder>/<file>,
+// one of the original pictures warmMenuArt found (no other file of the store).
 func handleMenuIcon(w http.ResponseWriter, r *http.Request) {
-	b, err := fs.ReadFile(data.MenuIcons, "menuicons/"+strings.TrimPrefix(r.URL.Path, "/cherry/menu/"))
+	name := strings.TrimPrefix(r.URL.Path, "/cherry/menu/")
+	var b []byte
+	var err error
+	if have := menuArt.Load(); have != nil && (*have)[name] {
+		b, err = fs.ReadFile(menuArtFS, name)
+	} else {
+		b, err = fs.ReadFile(data.MenuIcons, "menuicons/"+name)
+	}
 	if err != nil || r.Method != http.MethodGet {
 		http.NotFound(w, r)
 		return

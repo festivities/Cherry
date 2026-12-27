@@ -1002,9 +1002,10 @@ func TestIsBasicFaceItemCode(t *testing.T) {
 func TestHomeListExt(t *testing.T) {
 	rows := homeIconRows()
 	wantFirst := []homeIconRow{
-		{"Closet", "goSomewhere(closet)", "cherry/menu/shirt.png"},
-		{"Friends", "goSomewhere(myfriends)", "cherry/menu/users.png"},
 		{"Diary", "goSomewhere(diary)", "cherry/menu/notebook.png"},
+		{"Friends", "goSomewhere(myfriends)", "cherry/menu/users.png"},
+		{"Chat", "goSomewhere(avatarChat)", "cherry/menu/messages.png"},
+		{"Shop", "goSomewhere(subMoreShop)", "cherry/menu/layout-grid.png"},
 	}
 	for i, want := range wantFirst {
 		if rows[i] != want {
@@ -1108,14 +1109,59 @@ func TestHomeMenuPicturesReachTheClient(t *testing.T) {
 			t.Fatalf("GET /%s: status %d, type %q, want a PNG", want, pic.Code, pic.Header().Get("Content-Type"))
 		}
 	}
-	if pictured != len(homeLinks) {
-		t.Fatalf("%d rows have a picture, want all %d", pictured, len(homeLinks))
+	if pictured != len(menuLinks) {
+		t.Fatalf("%d rows have a picture, want all %d", pictured, len(menuLinks))
 	}
 	if rec := serve(t, http.MethodPost, "/cherry/menu/home.png"); rec.Code != http.StatusNotFound {
 		t.Fatalf("POST menu picture: status = %d, want 404", rec.Code)
 	}
 	if rec := serve(t, http.MethodGet, "/cherry/menu/LICENSE-tabler-icons.txt"); rec.Code != http.StatusNotFound {
 		t.Fatalf("GET license text: status = %d, want 404", rec.Code)
+	}
+}
+
+// TestMenuShowsTheOriginalPictures: with the donated caches in the store every cell that has an original picture shows it, on
+// the MENU, the SHOP and the EVENT screen, on the HTTPS and the plain (iOS) port; a cache file no cell uses is not served,
+// and a store without them (another host) falls back to the embedded icons.
+func TestMenuShowsTheOriginalPictures(t *testing.T) {
+	testutil.UseArchive(t)
+	t.Cleanup(func() { menuArt.Store(nil) })
+	warmMenuArt()
+	event := moreEventRows()[0]
+	images := []string{event.Image, event.IcnImage}
+	if event.Image != "cherry/menu/"+treasureEventBanner || event.IcnImage != "cherry/menu/"+treasureEventIcon {
+		t.Fatalf("event pictures %q and %q", event.Image, event.IcnImage)
+	}
+	originals := 0
+	for _, row := range append(homeIconRows(), iconRows(moreShopLinks)...) {
+		if want, ok := menuFile.Get().Originals[row.LinkType]; ok {
+			originals++
+			if row.Image != "cherry/menu/"+want {
+				t.Fatalf("%s shows %q, want the original %q", row.LinkType, row.Image, want)
+			}
+		}
+		images = append(images, row.Image)
+	}
+	if originals != 27 {
+		t.Fatalf("%d cells have an original, want 17 on the MENU and 10 in the SHOP", originals)
+	}
+	for _, image := range images {
+		if rec := serve(t, http.MethodGet, "/"+image); rec.Code != http.StatusOK || !bytes.HasPrefix(rec.Body.Bytes(), []byte("\x89PNG\r\n\x1a\n")) {
+			t.Fatalf("GET /%s: status %d", image, rec.Code)
+		}
+		if !plainPathAllowed("/img/read/" + image) {
+			t.Fatalf("the plain port refuses %s", image)
+		}
+	}
+	for _, path := range []string{"/cherry/menu/hmmn_icn_img/962_dp.png", "/cherry/menu/hmmn_icn_img/../hmmn_icn_img/978_dp.png"} {
+		if rec := serve(t, http.MethodGet, path); rec.Code == http.StatusOK {
+			t.Fatalf("GET %s: served", path)
+		}
+	}
+	testutil.SetArchive(t, nil)
+	warmMenuArt()
+	if row := homeIconRows()[0]; row.Image != "cherry/menu/notebook.png" {
+		t.Fatalf("without the originals the first cell shows %q", row.Image)
 	}
 }
 

@@ -1,51 +1,31 @@
 package web
 
 import (
-	"encoding/json"
 	"strconv"
-	"strings"
 	"testing"
 
 	"cherry/internal/economy"
 )
 
-// TestGachaHomeRowLinks: the gacha home rows carry the link values of spec gacha-pages section 6 (gachaDetail the gacha id,
-// the two category rows the category id); every other row sends an empty link.
-func TestGachaHomeRowLinks(t *testing.T) {
-	var body struct {
-		Result struct {
-			HomeIconList []struct {
-				LinkType string `json:"linkType"`
-				Link     string `json:"link"`
-			} `json:"homeIconList"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(buildHomeListExtBody()), &body); err != nil {
-		t.Fatal(err)
-	}
+// TestGachaScreenDetails: the gacha screens carry the link values of spec gacha-pages section 6 (gachaDetail the gacha id,
+// the two category rows the category id) as Garden button details; every other screen sends an empty one. The MENU shows
+// none of the three.
+func TestGachaScreenDetails(t *testing.T) {
 	want := map[string]string{
 		"goSomewhere(gachaDetail)":    strconv.FormatInt(economy.ActiveGacha().ID, 10),
 		"goSomewhere(gachaCatg)":      strconv.FormatInt(economy.ActiveGacha().Category.ID, 10),
 		"goSomewhere(gachaCatgNotap)": strconv.FormatInt(economy.ActiveGacha().Category.ID, 10),
 	}
-	seen := map[string]bool{}
-	for _, row := range body.Result.HomeIconList {
-		if !strings.Contains(row.LinkType, "gacha") {
-			if row.Link != "" {
-				t.Errorf("%s has link %q, want none", row.LinkType, row.Link)
-			}
-			continue
+	seen := 0
+	for _, m := range MenuLinks() {
+		if m.Detail != want[m.Link] {
+			t.Errorf("%s detail = %q, want %q", m.Link, m.Detail, want[m.Link])
 		}
-		seen[row.LinkType] = true
-		if got, ok := want[row.LinkType]; ok && row.Link != got {
-			t.Errorf("%s link = %q, want %q", row.LinkType, row.Link, got)
-		} else if !ok && row.Link != "" {
-			t.Errorf("%s link = %q, want none", row.LinkType, row.Link)
+		if want[m.Link] != "" {
+			seen++
 		}
 	}
-	for link := range want {
-		if !seen[link] {
-			t.Errorf("home menu has no %s row", link)
-		}
+	if seen != len(want) {
+		t.Errorf("%d of the %d gacha screens are offered", seen, len(want))
 	}
 }

@@ -43,9 +43,9 @@ func (s origSource) dest() string {
 }
 
 // cacheTrees are the cache folders whose originals Cherry serves: the dye tubes (economy/dye.go), the circle symbol and
-// background pictures (economy/circle.go), the fishing and lucky spin art (the next features). Every archive root that
-// holds one lists it.
-var cacheTrees = []string{"dye", "circle_symbol_image", "circleskin", "fishing", "luckyspin"}
+// background pictures (economy/circle.go), the fishing and lucky spin art, and the MENU, SHOP and event icons (web/http.go
+// Menu.Originals). Every archive root that holds one lists it.
+var cacheTrees = []string{"dye", "circle_symbol_image", "circleskin", "fishing", "luckyspin", "hmmn_icn_img", "mdsp_icn_img", "event_icon"}
 
 // cacheSources lists cacheTrees from every archive root, in the root order: a root without the folder adds nothing, and
 // origObjects keeps the first root's file for each key (the later roots fill gaps, as for the items).
@@ -99,6 +99,8 @@ var origSources = append([]origSource{
 	// Traditional Chinese string table stored under static/tx-tw/ so it stays separate from santi's 10.1 English static/tx/.
 	{top: "cache", base: qbeDataset, tree: "butler/butler_voice_master"},
 	{top: "cache", base: qbeDataset, tree: "season_master"},
+	// The original Treasure World banner, shown on the EVENT screen (web/http.go treasureEventBanner).
+	{top: "cache", base: roboDataset, file: "banner/20221005002530764.png"},
 	{top: "stringtable", keyTop: "tx-tw", base: qbeDataset, file: "arts_strings.ast"},
 }, cacheSources()...)
 

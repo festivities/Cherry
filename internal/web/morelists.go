@@ -23,20 +23,35 @@ const inviteInfoBody = `{"result":{"inviteUrl":""}}`
 
 const timemagicCountBody = `{"result":{"magicPowderCount":0,"stampCount":0}}`
 
-// moreEventBody has no event rows. An event row would open a WebView on the NAVER event host, which is sunk here.
-const moreEventBody = `{"result":[]}`
+// Fashionistas Unite! is not built (owner, 2026-12-28: later); its MENU cell opens the client's own intro screen. The
+// replies are a player without points and no contest, so the client says so itself: strings 1436 "There are no contests
+// running at the moment. But stay tuned for new contests coming soon!" (NaFashionistaListLayer::MsgProc 11766) and 1439
+// (Hall of Fame, NaFashionistaMainLayer::MsgProc 11774). Keys: ParseIntroInfo 0x1846610, NaFashionistaTotalPointLayer
+// ParseUserInfo and ParseRewardInfo (an empty reward list draws no cell). contest/fashionista/hint/flag/list stays 404:
+// a reply without the real item fields crashed the client (2026-09-27).
+const (
+	fashionistaIntroBody  = `{"result":{"grade":0,"point":"0"}}`
+	fashionistaListBody   = `{"result":[]}`
+	fashionistaPointsBody = `{"result":{"pointInfo":{"grade":0,"point":"0"},"rewardInfoList":[]}}`
+)
 
 // roomPartyGameName is the More Games name of lp_rmchat. No home menu row carries that label.
 const roomPartyGameName = "Room Party"
 
-// moreShopLinks are the shops More Shop opens. Each is also a home menu row, entered with an empty link and extra
-// as the home rows enter it. These five are the shops verified working in the lab.
+// moreShopLinks is the SHOP screen, three cells a row, in the order of the original (the owner's screenshot, 2026-12-28)
+// without Story and Select, which have no content (owner). The gacha cell is subMoreGacha, the link type the client's shop
+// cell knows as its gacha (NaShopListCell::ClickCell 0x2595ce4).
 var moreShopLinks = []string{
-	"goSomewhere(interiorShop)",
-	"goSomewhere(fashionShop)",
+	"goSomewhere(subMoreGacha)",
+	"goSomewhere(colorantShop)",
+	"goSomewhere(colorantBaseShop)",
+	"goSomewhere(giftShop)",
 	"goSomewhere(minipetShop)",
+	"goSomewhere(fashionShop)",
 	"goSomewhere(faceShop)",
-	"goSomewhere(gachaShop)",
+	"goSomewhere(interiorShop)",
+	"goSomewhere(modelhouse)",
+	"goSomewhere(remodelingShop)",
 }
 
 // moreGame is one More Games row. id is a JSON string: the client hashes it and sends it back as the playhome/games
@@ -67,6 +82,36 @@ type moreShop struct {
 	Desc           string `json:"desc"`
 }
 
+// moreEvent is one EVENT row (ResEventMenuList 0x1c14310): id a JSON number, the rest strings. icnImage is the round
+// picture beside the title, image the banner below it (320 units wide; never empty, or the client shows its error banner).
+// Start and end "0" draw no period.
+type moreEvent struct {
+	ID                   int    `json:"id"`
+	Title                string `json:"title"`
+	Description          string `json:"description"`
+	Image                string `json:"image"`
+	EventPeriodTxt       string `json:"eventPeriodTxt"`
+	LinkType             string `json:"linkType"`
+	Link                 string `json:"link"`
+	IcnImage             string `json:"icnImage"`
+	DispStartYmdt        string `json:"dispStartYmdt"`
+	EventPeriodStartYmdt string `json:"eventPeriodStartYmdt"`
+	EventPeriodEndYmdt   string `json:"eventPeriodEndYmdt"`
+}
+
+// moreEventRows is the EVENT screen: Treasure World (owner, 2026-12-28). The client closes the list itself when it opens
+// Treasure World. Never use link type event here: it opens a WebView on the NAVER event host, which is sunk.
+func moreEventRows() []moreEvent {
+	const link = "goSomewhere(treasureWorld)"
+	menu := menuFile.Get()
+	return []moreEvent{{
+		ID: 1, Title: menu.Labels[link], LinkType: link,
+		Image:         menuPicture(treasureEventBanner, menu.Icons[link]),
+		IcnImage:      menuPicture(treasureEventIcon, menu.Icons[link]),
+		DispStartYmdt: "0", EventPeriodStartYmdt: "0", EventPeriodEndYmdt: "0",
+	}}
+}
+
 // moreGameRows lists the games Cherry serves. Square takes its label from the home menu; the game id is the link.
 func moreGameRows() []moreGame {
 	labels := menuFile.Get().Labels
@@ -87,16 +132,15 @@ func handleMoreGameList(w http.ResponseWriter, r *http.Request) {
 	}{moreGameRows()})
 }
 
-// handleMoreShopList serves GET /v4/home/sublist/shop/10.1.0.0/Android.nhn?parentIconId= with the labels of the home rows.
+// handleMoreShopList serves GET /v4/home/sublist/shop/10.1.0.0/Android.nhn?parentIconId= (the SHOP screen).
 func handleMoreShopList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		httpx.ServeNotFound(w)
 		return
 	}
-	labels := menuFile.Get().Labels
 	rows := make([]moreShop, len(moreShopLinks))
-	for i, link := range moreShopLinks {
-		rows[i] = moreShop{ID: i + 1, Name: labels[link], LinkType: link}
+	for i, row := range iconRows(moreShopLinks) {
+		rows[i] = moreShop{ID: i + 1, Name: row.Name, Image: row.Image, LinkType: row.LinkType}
 	}
 	httpx.WriteObj(w, struct {
 		Result []moreShop `json:"result"`
@@ -104,7 +148,7 @@ func handleMoreShopList(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleMoreEventList serves GET /v4/noti/event/<lang>/10.1.0.0/Android.nhn, and the iOS spelling
-// /v4/noti/event/<lang>/10.1.0/iPhone.nhn (Raspberry CONTRACT §4, 2026-11-19), with no rows.
+// /v4/noti/event/<lang>/10.1.0/iPhone.nhn (Raspberry CONTRACT §4, 2026-11-19): the EVENT screen.
 func handleMoreEventList(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/v4/noti/event/")
 	if count, ok := strings.CutPrefix(rest, "reddot/count/"); ok {
@@ -119,7 +163,9 @@ func handleMoreEventList(w http.ResponseWriter, r *http.Request) {
 		httpx.ServeNotFound(w)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, moreEventBody)
+	httpx.WriteObj(w, struct {
+		Result []moreEvent `json:"result"`
+	}{moreEventRows()})
 }
 
 // eventReddotBody: no new events (ResEventMenuReddotCount 0x1a56f98: result asInt = the More Events dot count, timestamp

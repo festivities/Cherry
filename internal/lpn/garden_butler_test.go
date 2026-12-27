@@ -396,9 +396,18 @@ func TestButlerGatherSequence(t *testing.T) {
 		}
 	}
 
-	// The Book pairs the two butlers: Ophelia on the left card of row 0, an empty card, Ian on the left card of row 1.
-	if entries := pbAll(t, book(now), 2); len(entries) != 3 || len(pbAll(t, entries[1], 1)) != 0 {
-		t.Fatalf("Book of two butlers has %d entries, want Ophelia, an empty card, Ian", len(entries))
+	// The Book has a card for every butler of the roster: the two under contract on the left cards of rows 0 and 1, where the
+	// gather button is, the others without an employmentInfo (ButlerInfo f6), so their cards show the hire button.
+	entries := pbAll(t, book(now), 2)
+	if len(entries) != len(economy.ActiveButlers().Butlers) {
+		t.Fatalf("Book has %d cards, want the whole roster", len(entries))
+	}
+	for i, card := range entries {
+		info := pbAll(t, card, 1)[0]
+		id, _ := protobufUintField(info, 1)
+		if employed := len(pbAll(t, info, 6)) == 1; employed != (id == ophelia || id == ian) || employed != (i == 0 || i == 2) {
+			t.Fatalf("card %d is butler %d, employed %v", i, id, employed)
+		}
 	}
 	mustStatus(now, ophelia, 1, 0)
 
@@ -504,9 +513,9 @@ func TestButlerGatherSequence(t *testing.T) {
 		t.Fatalf("stop paid gems=%d bag=%d", gems, bag)
 	}
 
-	// Merry is not under contract: her start is refused with the collecting error and her card is not in the Book.
+	// Merry is not under contract: her start is refused with the collecting error and her card is idle.
 	expectResult(request(50, later, gathering(merry, 2)...)[0], 59, 217095)
-	if _, _, ok := butlerCard(t, book(later), merry); ok {
-		t.Fatal("an unhired butler has a Book card")
+	if status, _, ok := butlerCard(t, book(later), merry); !ok || status != 1 {
+		t.Fatalf("Merry's card: status %d, found %v", status, ok)
 	}
 }

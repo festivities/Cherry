@@ -14,6 +14,8 @@ When the user says they are **moving to another conversation whose agent has no 
 - No subagent, background job, IDA lease or device task is active.
 - The previous pair is in HISTORY: "handoff pair 2026-12-27 ~23:20 → 2026-12-28 ~01:35".
 
+**HANDOFF ACCEPTED — 2026-12-28 (Claude Code, main agent).** `main` = `origin/main` = `1d38bf8`; no corrections. New task from the owner: the MENU and its Shop screen as in the original (`milkwhiskers-references-20261228` in the archive, three screenshots).
+
 **What this session did (all live on the owner's go: the first three since 2026-12-27 23:05 as `5440664`, the last since 2026-12-28 01:28 as `56036b2`):**
 - **Four Gardens use their original thumbnails** (`c3b1070`): Spring forest, Poolside deck, Frosty lavender, Gothic night. Their drawn items had been bought 3,847 times; `store.retiredLandscapes` turns the old codes into the originals at every load. REFERENCE "Garden landscapes". The packs do hold the sky (tile numbers), against what the docs said.
 - **Notifications** (`36f4a5e`): a banner for every News alert, for gifts, staff mail and pet hearts; the notification settings are sent in full, kept and obeyed (3 of 24 switches before, and a missing one counts as off); Broadcast, the restart banner and staff notices reach players who switched notifications off. REFERENCE "Notifications: what exists, settings, limits".
@@ -30,6 +32,7 @@ When the user says they are **moving to another conversation whose agent has no 
 - **Asset export base:** AGENTS "Production", last line.
 
 **Next:**
+0. **The original MENU, SHOP and EVENT screens (2026-12-28) are built and wait for the owner's go**, which has two parts: first the pictures into production's folder (`cherry-assets export`, DATASET §4: `static/cache/{hmmn_icn_img,mdsp_icn_img,event_icon}/` and one banner), then the deploy; the other way round needs one more restart. No schema change; `cherry-deploy --rollback` loses nothing. To look at on a phone: the MENU labels, the SHOP cells, the Event row's banner, the hire button in the Butler Book, the Fashionistas message. REFERENCE "Home menu". **Fashionistas Unite!** is deferred, do not start unasked.
 1. **No phone has confirmed the changes of `5440664` and `56036b2`.** Look at these first, in this order:
    - Settings > Notifications and Settings > Privacy: the switches show on, one switched off is still off after a restart of the app.
    - A stranger's visit to a closed Garden ends once in their own Garden with the banner "This Garden is for friends only." `garden-room-enter refused` for the same pair again and again within seconds would be a loop (not expected: scene 2702 goes home).
@@ -41,7 +44,7 @@ When the user says they are **moving to another conversation whose agent has no 
    - **The owner's choice on Owner Settings, already told, no deploy needed:** the owner raised the unanswered friend requests to 2,500, but **the friends limit is still 500** and My Pins went from 500 to 50 (read again 2026-12-28 01:33; probably a mix-up). 15 players hold 50 or more pins; they keep them but cannot add one.
 4. **The three changes of 2026-12-27 20:15 have no phone confirmation either.** Pet hearts: `heart sent aid=… to=pet:…` and `pet heart refused` lines; a refusal shows "Please try again later." Diary: `diary visit save` lines would be failed saves.
 5. **Boss Fish on Android (`48ae3b7`, live since 17:19): the first Android catch closed normally** (18:41: the leave 22 s after the catch, then `SQUARE enter … theme=6` at once; before the fix 46 of 49 Android catches ended in an app restart). Look at a few more: a restart has `GARDEN leave` right before the boss leave. If one still gets stuck, start from `%TEMP%\opencode\cherry\boss-exit-20261227\`.
-6. **`miaw-recordings-20240517`** (108 screen recordings of the original game, 2024-05-17; in the archive since 2026-12-27, still not surveyed). Ask the owner whether to survey it: it may show original Garden thumbnails, the Settings screens and how the Guestbook and the Diary looked.
+6. **`miaw-recordings-20240517`**: leave them alone; they are for something else later (owner, 2026-12-28). Do not survey them or offer to.
 7. **Fitted Guestbook pictures are a trial** (`a22fc98`). With a full scene the avatar is less than half its old size. If players or the owner dislike that, offered and not decided: a minimum avatar size. To go back entirely, drop `avFit` and raise `avatarVersion`.
 8. **"Worn items" and Style Magazine:** no word from a player yet. The client's own limits are in REFERENCE (same avatar type only, not on official accounts; a face says "not for sale").
 9. **The Guestbook crash fix (`77a8f8d`) has no phone confirmation.** To judge it from the logs: the guestbook as the last request before the app starts again within 60 s, on Android, against the numbers in REFERENCE "News".

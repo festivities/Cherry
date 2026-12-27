@@ -133,17 +133,68 @@ func TestMoreListsAnswerTheIOSSpellings(t *testing.T) {
 	}
 }
 
-func TestMoreEventListIsEmpty(t *testing.T) {
-	for _, lang := range []string{"en", "ja"} {
-		for _, tail := range []string{"/10.1.0.0/Android.nhn", "/10.1.0/iPhone.nhn"} {
-			rec := serve(t, http.MethodGet, "/v4/noti/event/"+lang+tail)
-			if rec.Code != http.StatusOK || rec.Body.String() != `{"result":[]}` {
-				t.Fatalf("%s%s: status %d body %s", lang, tail, rec.Code, rec.Body)
-			}
+// TestMoreEventListHasTreasureWorld: the EVENT screen's one row opens Treasure World, which the MENU no longer shows; both
+// pictures are set (an empty one draws the client's error banner).
+func TestMoreEventListHasTreasureWorld(t *testing.T) {
+	for _, tail := range []string{"en/10.1.0.0/Android.nhn", "ja/10.1.0/iPhone.nhn"} {
+		rec := serve(t, http.MethodGet, "/v4/noti/event/"+tail)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", tail, rec.Code)
 		}
+		rows := moreRows(t, rec.Body.Bytes())
+		if len(rows) != 1 {
+			t.Fatalf("%s: %d rows, want 1", tail, len(rows))
+		}
+		checkKinds(t, rows[0], map[string]string{
+			"id": "number", "title": "string", "description": "string", "image": "string", "eventPeriodTxt": "string",
+			"linkType": "string", "link": "string", "icnImage": "string", "dispStartYmdt": "string",
+			"eventPeriodStartYmdt": "string", "eventPeriodEndYmdt": "string",
+		})
+		if string(rows[0]["linkType"]) != `"goSomewhere(treasureWorld)"` || string(rows[0]["title"]) != `"Treasure World"` ||
+			string(rows[0]["image"]) == `""` || string(rows[0]["icnImage"]) == `""` {
+			t.Fatalf("event row %s", rec.Body)
+		}
+	}
+	if slices.Contains(menuLinks, "goSomewhere(treasureWorld)") {
+		t.Fatal("Treasure World is on the MENU too")
 	}
 	if rec := serve(t, http.MethodGet, "/v4/noti/event/en/Android.nhn"); rec.Code != http.StatusNotFound {
 		t.Fatalf("path without version: status %d, want 404", rec.Code)
+	}
+}
+
+// TestMenuCellsAreServedScreens: every cell is a link type Cherry serves, none twice on one screen, and the staff Garden
+// buttons still offer the screens the MENU no longer shows.
+func TestMenuCellsAreServedScreens(t *testing.T) {
+	for _, links := range [][]string{menuLinks, moreShopLinks} {
+		seen := map[string]bool{}
+		for _, link := range links {
+			if !slices.Contains(homeLinks, link) || seen[link] {
+				t.Fatalf("%s is unknown or listed twice", link)
+			}
+			seen[link] = true
+		}
+	}
+	if n := len(MenuLinks()); n != len(homeLinks) {
+		t.Fatalf("the staff page offers %d screens, want %d", n, len(homeLinks))
+	}
+}
+
+// TestFashionistaScreensSayNoContest: the MENU cell opens the client's own intro, contest list, Hall of Fame and points
+// screens with nothing in them; the hint list stays 404 (its reply crashed the client).
+func TestFashionistaScreensSayNoContest(t *testing.T) {
+	for path, want := range map[string]string{
+		"/v4/contest/fashionista/intro":         `{"result":{"grade":0,"point":"0"}}`,
+		"/v4/contest/fashionista/info/en":       `{"result":[]}`,
+		"/v4/contest/fashionista/honor/list/en": `{"result":[]}`,
+		"/v4/contest/fashionista/point/detail":  `{"result":{"pointInfo":{"grade":0,"point":"0"},"rewardInfoList":[]}}`,
+	} {
+		if rec := serve(t, http.MethodGet, path); rec.Code != http.StatusOK || rec.Body.String() != want {
+			t.Fatalf("%s: status %d body %s", path, rec.Code, rec.Body)
+		}
+	}
+	if rec := serve(t, http.MethodGet, "/v4/contest/fashionista/hint/flag/list"); rec.Code != http.StatusNotFound {
+		t.Fatalf("hint list: status %d, want 404", rec.Code)
 	}
 }
 

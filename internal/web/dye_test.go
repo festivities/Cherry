@@ -619,15 +619,17 @@ func TestDyeBaseShopAnimalsAndBuy(t *testing.T) {
 	}
 }
 
-// TestDyeBaseShopMenuRow: the Dye Base Shop row is the fourth from last (Circle, Treasure World and Chat follow), labelled and pictured.
-func TestDyeBaseShopMenuRow(t *testing.T) {
-	rows := homeIconRows()
-	last := rows[len(rows)-4] // Circle, Treasure World and Chat come after it
-	if last.LinkType != "goSomewhere(colorantBaseShop)" || last.Name != "Dye Base Shop" || last.Image != "cherry/menu/palette.png" {
-		t.Fatalf("last menu row = %+v", last)
+// TestDyeBaseShopRow: the SHOP screen has the Color Shop and the garments to dye, labelled as in the original and pictured.
+func TestDyeBaseShopRow(t *testing.T) {
+	rows := iconRows(moreShopLinks)
+	if rows[1].LinkType != "goSomewhere(colorantShop)" || rows[1].Name != "Color Shop" ||
+		rows[2].LinkType != "goSomewhere(colorantBaseShop)" || rows[2].Name != "Colorant\nBase Items" {
+		t.Fatalf("the dye cells are %+v", rows[1:3])
 	}
-	if rec := serve(t, http.MethodGet, "/"+last.Image); rec.Code != http.StatusOK {
-		t.Fatalf("GET /%s: %d", last.Image, rec.Code)
+	for _, row := range rows[1:3] {
+		if rec := serve(t, http.MethodGet, "/"+row.Image); rec.Code != http.StatusOK {
+			t.Fatalf("GET /%s: %d", row.Image, rec.Code)
+		}
 	}
 }
 

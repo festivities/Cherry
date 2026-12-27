@@ -68,6 +68,8 @@ func TestCacheOriginsFromTheArchive(t *testing.T) {
 	for _, k := range []string{
 		"static/cache/dye/dye_56_1.png", "static/cache/dye/dye_90_1.png",
 		"static/cache/circle_symbol_image/circle_logo_sb_36.png", "static/cache/circle_symbol_image/circle_logo_bg_18.png",
+		"static/cache/hmmn_icn_img/978_dp.png", "static/cache/mdsp_icn_img/460_dp.png", "static/cache/event_icon/icon_3_en.png",
+		"static/cache/banner/20221005002530764.png",
 	} {
 		if !keys[k] {
 			t.Errorf("%s is not listed", k)
