@@ -105,6 +105,8 @@ var notices = map[string]string{
 	"image-filter-saved":        "The image filter's settings are saved and apply to the next picture.",
 	"limit-saved":               "The server limit is saved and applies now. Frame limits reach only connections opened from now on; open connections keep the values they had.",
 	"limit-reset":               "The server limit uses the server's configured value again. Frame limits reach only connections opened from now on.",
+	"player-limit-saved":        "The player limit is saved and applies now.",
+	"player-limit-reset":        "The player limit uses its default again.",
 	"staff-added":               "The staff member is added. They can sign in at this panel from now on.",
 	"staff-role-saved":          "The staff member's role is updated. Their open sessions end now so the new role applies at their next sign-in.",
 	"staff-removed":             "The staff member is removed. Their open sessions end now.",

@@ -81,7 +81,7 @@ func handlePinAdd(w http.ResponseWriter, r *http.Request) {
 		if slices.Contains(pins, aid) {
 			return pins
 		}
-		if capsOn() && len(pins) >= maxPins {
+		if reached(len(pins), playerCaps().Pins) {
 			full = true
 			return pins
 		}

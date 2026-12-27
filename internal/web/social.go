@@ -1435,7 +1435,7 @@ func handleDiaryWrite(w http.ResponseWriter, r *http.Request) {
 		ImageLocationType: store.DiaryImageLocationType(images), FeelingState: feeling, Images: images,
 	}
 	store.SocialMu.Lock()
-	full := capsOn() && postsToday(actor.Aid, todayKey()) >= maxPostsPerDay
+	full := reached(postsToday(actor.Aid, todayKey()), playerCaps().DiaryPostsPerDay)
 	stored := !full && insertDiaryPostLocked(&post)
 	store.SocialMu.Unlock()
 	if full {
@@ -1559,7 +1559,7 @@ func handleAchieveWrite(w http.ResponseWriter, r *http.Request) {
 		AchieveData: req.AchieveData, AchieveLinkValue: req.AchieveLinkValue, AchieveDataDetail: req.AchieveDataDetail,
 	}
 	store.SocialMu.Lock()
-	full := capsOn() && postsToday(actor.Aid, todayKey()) >= maxPostsPerDay
+	full := reached(postsToday(actor.Aid, todayKey()), playerCaps().DiaryPostsPerDay)
 	stored := !full && insertDiaryPostLocked(&post)
 	store.SocialMu.Unlock()
 	if full {
@@ -1956,7 +1956,7 @@ func acceptFriendNews(w http.ResponseWriter, actor, actorName, other string) {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusOK, `{"result":false,"errorCode":"19406"}`)
 		return
-	case capsOn() && friendsFullLocked(actor, other, true, i):
+	case friendsFullLocked(actor, other, true, i):
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusOK, `{"result":false,"errorCode":"19406"}`)
 		return
@@ -2000,7 +2000,7 @@ func setFriendship(w http.ResponseWriter, actor, actorName, other string, accept
 	store.SocialMu.Lock()
 	prev := append([]store.Friendship(nil), store.Friendships...)
 	i := store.FriendshipIndex(actor, other, "")
-	if capsOn() && friendsFullLocked(actor, other, accept, i) {
+	if friendsFullLocked(actor, other, accept, i) {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 		return
@@ -2060,7 +2060,7 @@ func setFriendship(w http.ResponseWriter, actor, actorName, other string, accept
 
 // autoAcceptOfficialFriendship handles POST /v4/friend/apply/ toward an official account with auto_accept=true:
 // NaFriendsBrandLayerTab::MsgProc (0x1d15528 case 11175) immediately marks the brand row status=1, bot=1 on {"result":1}.
-// Enforces the caller's maxFriends cap in identity mode (not the official account's) and stays idempotent when already friends.
+// Enforces the caller's friend limit (not the official account's) and stays idempotent when already friends.
 func autoAcceptOfficialFriendship(w http.ResponseWriter, actor, actorName, other string) {
 	store.SocialMu.Lock()
 	prev := append([]store.Friendship(nil), store.Friendships...)
@@ -2070,7 +2070,7 @@ func autoAcceptOfficialFriendship(w http.ResponseWriter, actor, actorName, other
 		httpx.WriteJSON(w, http.StatusOK, `{"result":1}`)
 		return
 	}
-	if capsOn() && friendCountLocked(actor, "accepted", false) >= maxFriends {
+	if reached(friendCountLocked(actor, "accepted", false), playerCaps().Friends) {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 		return

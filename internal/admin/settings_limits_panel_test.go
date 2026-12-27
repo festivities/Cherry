@@ -173,3 +173,47 @@ func TestServerLimitsOwnerOnly(t *testing.T) {
 		t.Fatalf("a refused change moved the cap to %d", perHost)
 	}
 }
+
+// TestPlayerLimitsFromSettings: the Player limits table shows every player limit with its default, a save and a reset work
+// through the same routes as the server limits with their own notice, and every limit has its texts.
+func TestPlayerLimitsFromSettings(t *testing.T) {
+	restoreConns(t)
+	cfg := limitsConfig(t)
+	fx := newFixture(t, cfg)
+	c := fx.client()
+	c.signInDev("owner")
+	const key = "players.guestbook-entries-per-day"
+
+	_, table, ok := strings.Cut(c.get("/settings").body, "<h2>Player limits</h2>")
+	table, _, _ = strings.Cut(table, "<h2>Server limits</h2>")
+	if !ok || strings.Contains(table, "Open game connections now") || strings.Contains(table, "limits.api-rate") {
+		t.Fatal("the Player limits table is missing or holds server limits")
+	}
+	for _, k := range store.LimitKeys {
+		if text := limitTexts[k.Key]; text.Label == "" || text.Help == "" {
+			t.Errorf("%s has no label or help", k.Key)
+		}
+		if got := strings.Contains(table, `value="`+k.Key+`"`); got != isPlayerLimit(k.Key) {
+			t.Errorf("%s in the Player limits table = %t", k.Key, got)
+		}
+	}
+
+	set := c.post("/settings/limit", url.Values{"csrf": {c.csrf()}, "key": {key}, "value": {"300"}})
+	expect(t, set, http.StatusSeeOther)
+	if after := c.follow(set); !strings.Contains(after.body, "The player limit is saved and applies now.") || !strings.Contains(after.body, "Use the default (1000)") {
+		t.Fatal("Settings page after the save lacks the notice or the reset to 1000")
+	}
+	if got := store.EffectiveLimits(cfg).GuestbookEntriesPerDay; got != 300 {
+		t.Fatalf("limit after the save = %d, want 300", got)
+	}
+	expect(t, c.post("/settings/limit", url.Values{"csrf": {c.csrf()}, "key": {key}, "value": {"-1"}}), http.StatusBadRequest)
+
+	reset := c.post("/settings/limit/reset", url.Values{"csrf": {c.csrf()}, "key": {key}})
+	expect(t, reset, http.StatusSeeOther)
+	if after := c.follow(reset); !strings.Contains(after.body, "The player limit uses its default again.") {
+		t.Fatal("Settings page after the reset lacks the notice")
+	}
+	if got := store.EffectiveLimits(cfg).GuestbookEntriesPerDay; got != 1000 {
+		t.Fatalf("limit after the reset = %d, want 1000", got)
+	}
+}

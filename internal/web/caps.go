@@ -2,6 +2,7 @@ package web
 
 import (
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"cherry/internal/config"
@@ -9,22 +10,29 @@ import (
 	"cherry/internal/store"
 )
 
-// What one player may write and hold (PLAN 8.6b part 5). The per-day and total caps apply in identity modes only: the lab
-// keeps every write. The stock client does not reach them in play. Each count scans the in-memory list it counts, O(n) per
-// write; ponytail: per-player counters if the lists grow. Over a cap the route's own refusal answers, which is the shape the
-// client already handles there. Callers hold store.SocialMu (the counts) or store.AccountsMu (the pins).
-const (
-	maxPostsPerDay         = 50   // diary posts, Share to Diary posts included
-	maxEntriesPerDay       = 200  // guestbook entries
-	maxCommentsPerDay      = 500  // diary comments
-	maxLikesPerDay         = 2000 // new diary likes (changing a like's type does not count again)
-	maxPendingApplications = 100  // friend applications a player has sent and not had answered
-	maxFriends             = 500  // accepted friendships a player has
-	maxPins                = 500  // My Pins entries
-)
+// What one player may write in a game day and hold (PLAN 8.6b part 5): the player limits of store.Limits, which the owner
+// changes on Owner Settings ("Player limits"). They apply in identity modes only: the lab keeps every write. Active players
+// do come near them (200 guestbook entries a day were reached on 2026-12-27). Each count scans the in-memory list it
+// counts, O(n) per write; ponytail: per-player counters if the lists grow. Over a cap the route's own refusal answers, which
+// is the shape the client already handles there. Callers hold store.SocialMu (the counts) or store.AccountsMu (the pins).
 
-// capsOn reports whether the per-player caps apply.
-func capsOn() bool { return config.IdentityMode() }
+// liveLimits is what ApplyLimits made live last, so a check under a lock never waits for the database. nil (the tests'
+// default) means the configured set.
+var liveLimits atomic.Pointer[store.Limits]
+
+// playerCaps is the player limits in effect: all 0 (off) outside the identity modes.
+func playerCaps() store.Limits {
+	if !config.IdentityMode() {
+		return store.Limits{}
+	}
+	if l := liveLimits.Load(); l != nil {
+		return *l
+	}
+	return store.ConfiguredLimits(config.Current())
+}
+
+// reached reports whether n uses up limit; a limit of 0 is off.
+func reached(n, limit int) bool { return limit > 0 && n >= limit }
 
 // onGameDay reports whether the millisecond timestamp ms falls in game day (economy.AttendDayKey, the day starts at 06:00 JST).
 func onGameDay(ms string, day int64) bool {
@@ -104,9 +112,10 @@ const (
 // both sides, a new application room for one more outgoing application. i is the friendship's index (-1 for none). Caller
 // holds SocialMu.
 func friendsFullLocked(actor, other string, accept bool, i int) bool {
+	caps := playerCaps()
 	if accept {
 		return i >= 0 && store.Friendships[i].State == "pending" && store.Friendships[i].B == actor &&
-			(friendCountLocked(actor, "accepted", false) >= maxFriends || friendCountLocked(other, "accepted", false) >= maxFriends)
+			(reached(friendCountLocked(actor, "accepted", false), caps.Friends) || reached(friendCountLocked(other, "accepted", false), caps.Friends))
 	}
-	return (i < 0 || store.Friendships[i].State == "removed") && friendCountLocked(actor, "pending", true) >= maxPendingApplications
+	return (i < 0 || store.Friendships[i].State == "removed") && reached(friendCountLocked(actor, "pending", true), caps.FriendRequests)
 }

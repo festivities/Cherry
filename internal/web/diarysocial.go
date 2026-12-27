@@ -254,7 +254,7 @@ func handleDiaryCommentWrite(w http.ResponseWriter, r *http.Request) {
 		httpx.ServeNotFound(w)
 		return
 	}
-	if capsOn() && commentsToday(actor.Aid, todayKey()) >= maxCommentsPerDay {
+	if reached(commentsToday(actor.Aid, todayKey()), playerCaps().DiaryCommentsPerDay) {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 		return
@@ -439,7 +439,7 @@ func handleDiaryLikeSave(w http.ResponseWriter, r *http.Request) {
 	index := slices.IndexFunc(prev, func(l store.DiaryLike) bool {
 		return l.OwnerAvatarID == owner && l.DiaryNo == diaryNo && l.LikeAvatarID == actor.Aid
 	})
-	if index < 0 && kind > 0 && capsOn() && likesToday(actor.Aid, todayKey()) >= maxLikesPerDay {
+	if index < 0 && kind > 0 && reached(likesToday(actor.Aid, todayKey()), playerCaps().DiaryLikesPerDay) {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 		return

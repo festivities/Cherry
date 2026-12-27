@@ -176,30 +176,32 @@
 </form>{{end}}
 </section>
 
-<section class="card stack">
-<h2>Server limits</h2>
+{{range .Settings.Limits}}<section class="card stack">
+{{if .Player}}<h2>Player limits</h2>
+<p>What one player may write in a day and hold. A change applies at once and removes nothing that players already have. The day starts at 06:00 JST. A count includes what the player did earlier today, and a deleted entry no longer counts. 0 turns a limit off.</p>
+{{else}}<h2>Server limits</h2>
 <p>These take effect while Cherry runs; nothing restarts. Each row shows the value in the server's configuration, the value set in this panel if there is one, and the value in effect now. A new connection cap applies to the next connection; a new request or frame rate applies to the next request or frame, for every player at once. Frame limits reach only connections opened after the change: a connection that is already open keeps the frame limits it started with.</p>
-<p class="small">Open game connections now: <strong>{{.Settings.OpenConns}}</strong> from <strong>{{.Settings.OpenAddrs}}</strong> addresses (every game port together).</p>
-<div class="scroll"><table>
-<thead><tr><th>Limit</th><th>Configured</th><th>Set in this panel</th><th>In effect</th><th>Change</th></tr></thead>
+<p class="small">Open game connections now: <strong>{{$.Settings.OpenConns}}</strong> from <strong>{{$.Settings.OpenAddrs}}</strong> addresses (every game port together).</p>
+{{end}}<div class="scroll"><table>
+<thead><tr><th>Limit</th><th>{{if .Player}}Default{{else}}Configured{{end}}</th><th>Set in this panel</th><th>In effect</th><th>Change</th></tr></thead>
 <tbody>
-{{range .Settings.Limits}}<tr>
+{{$player := .Player}}{{range .Rows}}<tr>
 <td><strong>{{.Label}}</strong><br><small class="muted">{{.Help}}</small></td>
 <td class="mono">{{.Configured}}</td>
 <td class="mono">{{if .FromPanel}}{{.Panel}}{{else}}<span class="muted">none</span>{{end}}</td>
 <td class="mono">{{.Effective}}</td>
 <td>
-<form method="post" action="/settings/limit" class="row-form" data-confirm="Save this server limit? It takes effect now for new requests and connections; frame limits reach only connections opened from now on.">
+<form method="post" action="/settings/limit" class="row-form" data-confirm="{{if $player}}Save this player limit? It applies to every player at once.{{else}}Save this server limit? It takes effect now for new requests and connections; frame limits reach only connections opened from now on.{{end}}">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="key" value="{{.Key}}">
 <input type="text" name="value" value="{{.Effective}}" inputmode="numeric" maxlength="7" required aria-label="{{.Label}}">
 <small class="help">{{.Min}} to {{.Max}}</small>
 <button type="submit">Save</button>
 </form>
-{{if .FromPanel}}<form method="post" action="/settings/limit/reset" class="row-form" data-confirm="Use the server's configured value for this limit again?">
+{{if .FromPanel}}<form method="post" action="/settings/limit/reset" class="row-form" data-confirm="{{if $player}}Use the default for this limit again?{{else}}Use the server's configured value for this limit again?{{end}}">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="key" value="{{.Key}}">
-<button type="submit" class="ghost">Use the server's configured value ({{.Configured}})</button>
+<button type="submit" class="ghost">{{if $player}}Use the default{{else}}Use the server's configured value{{end}} ({{.Configured}})</button>
 </form>{{end}}
 </td>
 </tr>
@@ -207,7 +209,7 @@
 </table></div>
 </section>
 
-<h2>Staff members</h2>
+{{end}}<h2>Staff members</h2>
 <p class="muted">Staff sign in at this panel with Discord (two-factor authentication required). <strong>Owner</strong> has full access (Settings, Operator Documents, Broadcast, All balances, mass mail, avatar move/restore). <strong>Moderator</strong> handles Dashboard, Players (incl. single-player grants and mail), Moderation, Insights, Item names and Audit log. <strong>Helper</strong> has access to <a href="/items">Item names</a> only and lands straight there on sign-in. Changing a role or removing someone ends their open sessions at once.</p>
 {{if .Settings.Allowlist}}<p class="small">A staff allowlist file is also configured: the people listed in it sign in as Moderators. Its contents are not shown here.</p>{{else}}<p class="small muted">No staff allowlist file is configured. Only the owner and the members below can sign in.</p>{{end}}
 <div class="scroll"><table>

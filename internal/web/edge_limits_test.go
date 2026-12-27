@@ -11,13 +11,23 @@ import (
 	"cherry/internal/testutil"
 )
 
+// restoreLimits puts back what ApplyLimits changes for the whole process, except the buckets, when the test ends.
+func restoreLimits(t *testing.T) {
+	t.Helper()
+	perHost, total := httpx.Conns.Caps()
+	live := liveLimits.Load()
+	t.Cleanup(func() {
+		httpx.Conns.Set(perHost, total)
+		liveLimits.Store(live)
+	})
+}
+
 // TestApplyLimitsChangesLiveBuckets: ApplyLimits changes the buckets of a wrapper that is already serving. A lowered burst
 // cuts an address's tokens, a raised burst serves new addresses, a zero rate turns the limit off, and the account bucket
 // starts to count once its rate is above zero.
 func TestApplyLimitsChangesLiveBuckets(t *testing.T) {
 	testutil.InstallAccounts(t, map[string]*store.Account{"live-token": {AccessToken: "live-token", Aid: "51", Name: "Live"}})
-	pConns, tConns := httpx.Conns.Caps()
-	t.Cleanup(func() { httpx.Conns.Set(pConns, tConns) })
+	restoreLimits(t)
 
 	h := newLimited(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }), config.Config{APIRate: 1, APIBurst: 2})
 	get := func(remote, cookie string) int {
@@ -80,8 +90,7 @@ func TestApplyLimitsChangesLiveBuckets(t *testing.T) {
 
 // TestApplyLimitsSetsConnectionCaps: the caps of httpx.Conns are the effective ones.
 func TestApplyLimitsSetsConnectionCaps(t *testing.T) {
-	pConns, tConns := httpx.Conns.Caps()
-	t.Cleanup(func() { httpx.Conns.Set(pConns, tConns) })
+	restoreLimits(t)
 	ApplyLimits(store.Limits{ConnsPerAddress: 200, ConnsTotal: 3000})
 	if perHost, total := httpx.Conns.Caps(); perHost != 200 || total != 3000 {
 		t.Fatalf("caps = %d, %d; want 200, 3000", perHost, total)

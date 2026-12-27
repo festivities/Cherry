@@ -139,3 +139,42 @@ func TestLimitOverrideSurvivesReopen(t *testing.T) {
 		t.Fatalf("after reopen = %d, want 7000", got)
 	}
 }
+
+// TestLimitKeysHaveFieldsAndPlayerDefaults: every key names its own field, and each player limit starts from a default in
+// its range, may be turned off with 0, and goes back to the default on a reset.
+func TestLimitKeysHaveFieldsAndPlayerDefaults(t *testing.T) {
+	docStore(t)
+	cfg := limitsTestConfig()
+	players := 0
+	var l Limits
+	for i, k := range LimitKeys {
+		p := l.field(k.Key)
+		if p == nil || *p != 0 {
+			t.Fatalf("%s has no field of its own", k.Key)
+		}
+		*p = i + 1
+		if !strings.HasPrefix(k.Key, PlayerLimitPrefix) {
+			continue
+		}
+		players++
+		def := ConfiguredLimits(cfg).Value(k.Key)
+		if def <= 0 || def > k.Max || k.Min != 0 {
+			t.Fatalf("%s: default %d, range %d to %d", k.Key, def, k.Min, k.Max)
+		}
+		if err := SetLimit(cfg, k.Key, 0, "dev-owner"); err != nil {
+			t.Fatal(err)
+		}
+		if got := EffectiveLimits(cfg).Value(k.Key); got != 0 {
+			t.Fatalf("%s set to 0 = %d", k.Key, got)
+		}
+		if err := ClearLimit(cfg, k.Key, "dev-owner"); err != nil {
+			t.Fatal(err)
+		}
+		if got := EffectiveLimits(cfg).Value(k.Key); got != def {
+			t.Fatalf("%s after a reset = %d, want %d", k.Key, got, def)
+		}
+	}
+	if players != 7 {
+		t.Fatalf("%d player limits, want 7", players)
+	}
+}

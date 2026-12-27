@@ -18,6 +18,9 @@ import (
 // PLAN 8.6b part 5: the count caps. Protocol caps apply in every mode (the stock client never reaches them); the per-player
 // caps apply in identity modes only, so the lab keeps every write (each subtest runs both modes where it matters).
 
+// defaultCaps are the player limits a server starts with.
+var defaultCaps = store.ConfiguredLimits(config.Config{})
+
 func repeatJSON(n int, one string) string {
 	items := make([]string, n)
 	for i := range items {
@@ -77,7 +80,7 @@ func TestPinCapIsIdentityModeOnly(t *testing.T) {
 	fill := func(t *testing.T) {
 		withAccount(t, "pin-me", func(acc *store.Account) {
 			acc.Pins = nil
-			for i := range maxPins {
+			for i := range defaultCaps.Pins {
 				acc.Pins = append(acc.Pins, strconv.Itoa(2000+i))
 			}
 		})
@@ -91,8 +94,8 @@ func TestPinCapIsIdentityModeOnly(t *testing.T) {
 			t.Fatalf("pin past the cap = %d %s, want the result-false answer", rec.Code, rec.Body.String())
 		}
 		withAccount(t, "pin-me", func(acc *store.Account) {
-			if len(acc.Pins) != maxPins {
-				t.Fatalf("pins = %d after a refused add, want %d", len(acc.Pins), maxPins)
+			if len(acc.Pins) != defaultCaps.Pins {
+				t.Fatalf("pins = %d after a refused add, want %d", len(acc.Pins), defaultCaps.Pins)
 			}
 		})
 	})
@@ -134,14 +137,14 @@ func TestDiaryPostDailyCap(t *testing.T) {
 	}{{"identity", devFakeConfig(), http.StatusBadRequest}, {"lab", config.Config{}, http.StatusOK}} {
 		t.Run(mode.name, func(t *testing.T) {
 			dailyFixture(t, func() {
-				for i := range maxPostsPerDay {
+				for i := range defaultCaps.DiaryPostsPerDay {
 					store.DiaryPosts = append(store.DiaryPosts, store.DiaryPost{DiaryNo: strconv.Itoa(100 + i), AvatarID: "1001", RegDate: nowMillis(), Images: []store.DiaryImage{}})
 				}
 			})
 			useConfig(t, mode.cfg)
 			rec := socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/diary2/ext/write", body)
 			if rec.Code != mode.want {
-				t.Fatalf("post after %d today = %d %s, want %d", maxPostsPerDay, rec.Code, rec.Body.String(), mode.want)
+				t.Fatalf("post after %d today = %d %s, want %d", defaultCaps.DiaryPostsPerDay, rec.Code, rec.Body.String(), mode.want)
 			}
 		})
 	}
@@ -155,14 +158,14 @@ func TestPendingFriendApplicationsCap(t *testing.T) {
 	}{{"identity", devFakeConfig(), http.StatusBadRequest}, {"lab", config.Config{}, http.StatusOK}} {
 		t.Run(mode.name, func(t *testing.T) {
 			dailyFixture(t, func() {
-				for i := range maxPendingApplications {
+				for i := range defaultCaps.FriendRequests {
 					store.Friendships = append(store.Friendships, store.Friendship{A: "1001", B: strconv.Itoa(3000 + i), State: "pending"})
 				}
 			})
 			useConfig(t, mode.cfg)
 			rec := socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/friend/apply/", `{"applyAvatarId":"1002"}`)
 			if rec.Code != mode.want {
-				t.Fatalf("application past %d pending = %d %s, want %d", maxPendingApplications, rec.Code, rec.Body.String(), mode.want)
+				t.Fatalf("application past %d pending = %d %s, want %d", defaultCaps.FriendRequests, rec.Code, rec.Body.String(), mode.want)
 			}
 		})
 	}
@@ -172,15 +175,15 @@ func TestPendingFriendApplicationsCap(t *testing.T) {
 // in place is not a new like.
 func TestDailyLimitsOnGuestbookCommentsAndLikes(t *testing.T) {
 	dailyFixture(t, func() {
-		for i := range maxEntriesPerDay {
+		for i := range defaultCaps.GuestbookEntriesPerDay {
 			store.GuestbookEntries = append(store.GuestbookEntries, store.SavedGuestbookEntry{HostAvtNo: "1002", GuestHistNo: strconv.Itoa(500 + i), GuestAvtNo: "1001", RegYmdt: nowMillis()})
 		}
-		for i := range maxCommentsPerDay {
+		for i := range defaultCaps.DiaryCommentsPerDay {
 			store.DiaryComments = append(store.DiaryComments, store.DiaryComment{CommentNo: strconv.Itoa(500 + i), DiaryNo: "1", OwnerAvatarID: "1002", CommentAvatarID: "1001", Date: nowMillis()})
 		}
 		store.DiaryPosts = append(store.DiaryPosts, store.DiaryPost{DiaryNo: "7", AvatarID: "1002", OpenState: "public", RegDate: nowMillis(), Images: []store.DiaryImage{}})
 		store.DiaryLikes = append(store.DiaryLikes, store.DiaryLike{LikeNo: "1", DiaryNo: "1", OwnerAvatarID: "1002", LikeAvatarID: "1001", LikeType: 1, Date: nowMillis()})
-		for i := 1; i < maxLikesPerDay; i++ {
+		for i := 1; i < defaultCaps.DiaryLikesPerDay; i++ {
 			store.DiaryLikes = append(store.DiaryLikes, store.DiaryLike{LikeNo: strconv.Itoa(1000 + i), DiaryNo: "9", OwnerAvatarID: "1002", LikeAvatarID: "1001", LikeType: 1, Date: nowMillis()})
 		}
 	})
@@ -188,19 +191,71 @@ func TestDailyLimitsOnGuestbookCommentsAndLikes(t *testing.T) {
 
 	if rec := socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/guestbook/write",
 		`{"hostAvtNo":"1002","guestAvtNo":"1001","secret":false,"content":"hi"}`); rec.Code != http.StatusBadRequest {
-		t.Fatalf("guestbook entry past %d today = %d, want 400", maxEntriesPerDay, rec.Code)
+		t.Fatalf("guestbook entry past %d today = %d, want 400", defaultCaps.GuestbookEntriesPerDay, rec.Code)
 	}
 	if rec := socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/diary2/comment/write/1002",
 		`{"diaryNo":1,"avatarID":"1001","content":"hi"}`); rec.Code != http.StatusBadRequest {
-		t.Fatalf("comment past %d today = %d, want 400", maxCommentsPerDay, rec.Code)
+		t.Fatalf("comment past %d today = %d, want 400", defaultCaps.DiaryCommentsPerDay, rec.Code)
 	}
 	if rec := socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/diary2/like/save/1002",
 		`{"diaryNo":7,"likeAvatarId":"1001","likeType":2}`); rec.Code != http.StatusBadRequest {
-		t.Fatalf("new like past %d today = %d, want 400", maxLikesPerDay, rec.Code)
+		t.Fatalf("new like past %d today = %d, want 400", defaultCaps.DiaryLikesPerDay, rec.Code)
 	}
 	if rec := socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/diary2/like/save/1002",
 		`{"diaryNo":1,"likeAvatarId":"1001","likeType":3}`); rec.Code != http.StatusOK {
 		t.Fatalf("changing today's like = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+// TestPlayerLimitsChangeLive: a limit the owner saves (ApplyLimits) decides the next write, and 0 turns it off.
+func TestPlayerLimitsChangeLive(t *testing.T) {
+	restoreLimits(t)
+	dailyFixture(t, func() {})
+	useConfig(t, devFakeConfig())
+	write := func(want int) {
+		t.Helper()
+		rec := socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/guestbook/write", `{"hostAvtNo":"1002","guestAvtNo":"1001","secret":false,"content":"hi"}`)
+		if rec.Code != want {
+			t.Fatalf("entry = %d %s, want %d", rec.Code, rec.Body.String(), want)
+		}
+	}
+	set := func(n int) {
+		l := defaultCaps
+		l.GuestbookEntriesPerDay = n
+		ApplyLimits(l)
+	}
+	set(1)
+	write(http.StatusOK)
+	write(http.StatusBadRequest)
+	set(2)
+	write(http.StatusOK)
+	write(http.StatusBadRequest)
+	set(0)
+	write(http.StatusOK)
+}
+
+// TestFriendLimits: the friend limit holds on both sides of an accept, and 0 turns either limit off.
+func TestFriendLimits(t *testing.T) {
+	restoreLimits(t)
+	useConfig(t, devFakeConfig())
+	dailyFixture(t, func() {
+		store.Friendships = []store.Friendship{
+			{A: "1002", B: "1001", State: "pending"}, {A: "1002", B: "3001", State: "accepted"}, {A: "1001", B: "3002", State: "pending"},
+		}
+	})
+	store.SocialMu.Lock()
+	defer store.SocialMu.Unlock()
+	for _, c := range []struct {
+		friends, requests   int
+		accept, application bool // refused
+	}{{1, 1, true, true}, {2, 2, false, false}, {0, 0, false, false}} {
+		ApplyLimits(store.Limits{Friends: c.friends, FriendRequests: c.requests})
+		if got := friendsFullLocked("1001", "1002", true, 0); got != c.accept {
+			t.Errorf("friends %d: accept refused = %t, want %t", c.friends, got, c.accept)
+		}
+		if got := friendsFullLocked("1001", "3003", false, -1); got != c.application {
+			t.Errorf("requests %d: application refused = %t, want %t", c.requests, got, c.application)
+		}
 	}
 }
 

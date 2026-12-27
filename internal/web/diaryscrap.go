@@ -239,7 +239,7 @@ func handleScrapPost(w http.ResponseWriter, r *http.Request) {
 		FeelingState: -1, Images: []store.DiaryImage{}, ScrapAvatarID: orig.AvatarID, ScrapDiaryNo: orig.DiaryNo,
 	}
 	store.SocialMu.Lock()
-	full := capsOn() && postsToday(actor.Aid, todayKey()) >= maxPostsPerDay
+	full := reached(postsToday(actor.Aid, todayKey()), playerCaps().DiaryPostsPerDay)
 	stored := !full && insertDiaryPostLocked(&post)
 	var detail diaryPostDetail
 	if stored {

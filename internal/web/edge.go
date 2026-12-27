@@ -93,9 +93,10 @@ var limitSets struct {
 	list []requestBuckets
 }
 
-// ApplyLimits makes l live: the connection caps (httpx.Conns, checked at accept and at each admit) and the request buckets
-// of every listener. Connections already open keep their counts; the new rates and bursts apply to the next request.
+// ApplyLimits makes l live: the player limits (caps.go), the connection caps (httpx.Conns, checked at accept and at each
+// admit) and the request buckets of every listener. Connections already open keep their counts; the new rates and bursts apply to the next request.
 func ApplyLimits(l store.Limits) {
+	liveLimits.Store(&l)
 	httpx.Conns.Set(l.ConnsPerAddress, l.ConnsTotal)
 	limitSets.Lock()
 	defer limitSets.Unlock()

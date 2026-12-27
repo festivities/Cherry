@@ -8,11 +8,17 @@ import (
 	"cherry/internal/config"
 )
 
-// The server limits the staff panel changes while Cherry runs (Settings, "Server limits"). Each one is a meta row under its
-// config key; the value in effect is the row when one is stored and in range, else the server's configured value. Every
-// reader takes that answer from EffectiveLimits, so the config file, the panel and the apply step never disagree.
+// The limits the staff panel changes while Cherry runs (Settings, "Server limits" and "Player limits"). Each one is a meta
+// row under its key; the value in effect is the row when one is stored and in range, else the server's configured value.
+// The server limits' keys are config keys; the player limits (PlayerLimitPrefix) have no config key, their configured value
+// is the default in ConfiguredLimits. Every reader takes the answer from EffectiveLimits, so the config file, the panel and
+// the apply step never disagree.
 
-// LimitKey is one limit the panel may change: its config key and the range the panel takes (0 = off for a rate).
+// PlayerLimitPrefix starts the key of every player limit: what one player may write in a game day and hold.
+const PlayerLimitPrefix = "players."
+
+// LimitKey is one limit the panel may change: its key and the range the panel takes (0 = off for a rate and for a player
+// limit).
 type LimitKey struct {
 	Key      string
 	Min, Max int
@@ -31,14 +37,25 @@ var LimitKeys = []LimitKey{
 	{"limits.static-burst", 1, 1000000},
 	{"limits.frame-rate", 0, 100000},
 	{"limits.frame-burst", 1, 1000000},
+	{"players.guestbook-entries-per-day", 0, 100000},
+	{"players.diary-posts-per-day", 0, 100000},
+	{"players.diary-comments-per-day", 0, 100000},
+	{"players.diary-likes-per-day", 0, 100000},
+	{"players.friend-requests", 0, 100000},
+	{"players.friends", 0, 100000},
+	{"players.pins", 0, 100000},
 }
 
-// Limits holds one value per LimitKeys entry, named by its config field.
+// Limits holds one value per LimitKeys entry; a server limit is named by its config field.
 type Limits struct {
 	ConnsPerAddress, ConnsTotal                    int
 	APIRate, APIBurst, AccountRate, AccountBurst   int
 	GuestPerMinute                                 int
 	StaticRate, StaticBurst, FrameRate, FrameBurst int
+
+	// The player limits (web/caps.go checks them); 0 = off.
+	GuestbookEntriesPerDay, DiaryPostsPerDay, DiaryCommentsPerDay, DiaryLikesPerDay int
+	FriendRequests, Friends, Pins                                                   int
 }
 
 // field returns the field of l that key names, nil for a key the panel does not change.
@@ -66,6 +83,20 @@ func (l *Limits) field(key string) *int {
 		return &l.FrameRate
 	case "limits.frame-burst":
 		return &l.FrameBurst
+	case "players.guestbook-entries-per-day":
+		return &l.GuestbookEntriesPerDay
+	case "players.diary-posts-per-day":
+		return &l.DiaryPostsPerDay
+	case "players.diary-comments-per-day":
+		return &l.DiaryCommentsPerDay
+	case "players.diary-likes-per-day":
+		return &l.DiaryLikesPerDay
+	case "players.friend-requests":
+		return &l.FriendRequests
+	case "players.friends":
+		return &l.Friends
+	case "players.pins":
+		return &l.Pins
 	}
 	return nil
 }
@@ -88,13 +119,17 @@ func limitKey(key string) (LimitKey, bool) {
 	return LimitKey{}, false
 }
 
-// ConfiguredLimits is the server's configured value of every panel limit.
+// ConfiguredLimits is the server's configured value of every panel limit, and the default of every player limit.
 func ConfiguredLimits(c config.Config) Limits {
 	return Limits{
 		ConnsPerAddress: c.ConnsPerAddress, ConnsTotal: c.ConnsTotal,
 		APIRate: c.APIRate, APIBurst: c.APIBurst, AccountRate: c.AccountRate, AccountBurst: c.AccountBurst,
 		GuestPerMinute: c.GuestPerMinute,
 		StaticRate:     c.StaticRate, StaticBurst: c.StaticBurst, FrameRate: c.FrameRate, FrameBurst: c.FrameBurst,
+
+		// 200 entries a day until 2026-12-27, when a player reached it by chatting in 24 guestbooks.
+		GuestbookEntriesPerDay: 1000, DiaryPostsPerDay: 50, DiaryCommentsPerDay: 500, DiaryLikesPerDay: 2000,
+		FriendRequests: 100, Friends: 500, Pins: 500,
 	}
 }
 
@@ -156,7 +191,7 @@ func LimitOverrides() (map[string]int, error) {
 func SetLimit(c config.Config, key string, n int, actor string) error {
 	k, ok := limitKey(key)
 	if !ok {
-		return fmt.Errorf("%w: %s is not a server limit", ErrBadInput, key)
+		return fmt.Errorf("%w: %s is not a limit of the panel", ErrBadInput, key)
 	}
 	if n < k.Min || n > k.Max {
 		return fmt.Errorf("%w: %s must be %d to %d", ErrBadInput, key, k.Min, k.Max)
@@ -168,7 +203,7 @@ func SetLimit(c config.Config, key string, n int, actor string) error {
 // pair check as SetLimit applies to the result.
 func ClearLimit(c config.Config, key, actor string) error {
 	if _, ok := limitKey(key); !ok {
-		return fmt.Errorf("%w: %s is not a server limit", ErrBadInput, key)
+		return fmt.Errorf("%w: %s is not a limit of the panel", ErrBadInput, key)
 	}
 	return changeLimit(c, key, "", actor)
 }

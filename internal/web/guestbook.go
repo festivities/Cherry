@@ -73,7 +73,7 @@ func handleGuestbookWrite(w http.ResponseWriter, r *http.Request) {
 
 	look := guestbookLookOf(actor.Aid) // takes AccountsMu, so before SocialMu
 	store.SocialMu.Lock()
-	if capsOn() && entriesToday(actor.Aid, todayKey()) >= maxEntriesPerDay {
+	if reached(entriesToday(actor.Aid, todayKey()), playerCaps().GuestbookEntriesPerDay) {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 		return

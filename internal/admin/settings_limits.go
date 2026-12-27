@@ -10,7 +10,8 @@ import (
 	"cherry/internal/web"
 )
 
-// The Server limits table (owner only): the connection caps and the request and frame buckets, changed while Cherry runs.
+// The Server limits table (owner only): the connection caps and the request and frame buckets, changed while Cherry runs. The
+// Player limits table (what one player may write in a day and hold) has the same rows and routes.
 // A save or a reset writes the audit row (store.SetLimit, store.ClearLimit), then web.ApplyLimits makes the value in effect
 // live. Startup applies the same values (cmd/cherry), so a stored value survives a restart.
 
@@ -21,6 +22,12 @@ type limitRow struct {
 	Configured, Panel int
 	Effective         int
 	FromPanel         bool
+}
+
+// limitTable is one section of the page. Player: the player limits, whose reset value is a default, not a configuration.
+type limitTable struct {
+	Player bool
+	Rows   []limitRow
 }
 
 // limitTexts are the plain-language names of the limits, by config key.
@@ -36,25 +43,48 @@ var limitTexts = map[string]struct{ Label, Help string }{
 	"limits.static-burst":      {"Picture and asset burst, per address", "Static files an address may request at once. At least 1 while the rate is above 0."},
 	"limits.frame-rate":        {"Frames a second, per connection", "Frames a game connection may send a second; frames over it are dropped. The chat's session socket gets four times this. 0 turns the limit off."},
 	"limits.frame-burst":       {"Frame burst, per connection", "Frames a connection may send at once. At least 1 while the rate is above 0."},
+
+	"players.guestbook-entries-per-day": {"Guestbook entries a day", "Entries a player may write a day, in all guestbooks together. Replies do not count. Over it the player sees \"An unexpected error has occurred\"."},
+	"players.diary-posts-per-day":       {"Diary posts a day", "Diary entries a player may post a day, shared posts included."},
+	"players.diary-comments-per-day":    {"Diary comments a day", "Comments a player may write a day."},
+	"players.diary-likes-per-day":       {"Diary likes a day", "New likes a player may give a day. Changing a like does not count again."},
+	"players.friend-requests":           {"Unanswered friend requests", "Requests a player may have sent that nobody has answered yet. An answer frees one."},
+	"players.friends":                   {"Friends", "Friends a player may have. Accepting a request needs room on both sides; an official account that accepts by itself has no limit."},
+	"players.pins":                      {"My Pins", "Avatars a player may pin."},
 }
 
-// limitRows builds the table from the configured values, the stored panel values and the values in effect.
-func (s *Server) limitRows() ([]limitRow, error) {
+// limitTables builds the two tables from the configured values, the stored panel values and the values in effect.
+func (s *Server) limitTables() ([]limitTable, error) {
 	overrides, err := store.LimitOverrides()
 	if err != nil {
 		return nil, err
 	}
 	configured := store.ConfiguredLimits(s.cfg)
 	effective := store.EffectiveLimits(s.cfg)
-	rows := make([]limitRow, 0, len(store.LimitKeys))
+	server, player := limitTable{}, limitTable{Player: true}
 	for _, k := range store.LimitKeys {
 		panel, set := overrides[k.Key]
-		rows = append(rows, limitRow{
+		t := &server
+		if isPlayerLimit(k.Key) {
+			t = &player
+		}
+		t.Rows = append(t.Rows, limitRow{
 			Key: k.Key, Label: limitTexts[k.Key].Label, Help: limitTexts[k.Key].Help, Min: k.Min, Max: k.Max,
 			Configured: configured.Value(k.Key), Panel: panel, Effective: effective.Value(k.Key), FromPanel: set,
 		})
 	}
-	return rows, nil
+	return []limitTable{player, server}, nil
+}
+
+// isPlayerLimit reports whether key names a player limit (else a server limit).
+func isPlayerLimit(key string) bool { return strings.HasPrefix(key, store.PlayerLimitPrefix) }
+
+// limitNotice is the page's notice for a change of key: what is "saved" or "reset".
+func limitNotice(key, what string) string {
+	if isPlayerLimit(key) {
+		return "/settings?notice=player-limit-" + what
+	}
+	return "/settings?notice=limit-" + what
 }
 
 // handleLimit: POST /settings/limit (privileged, owner). Form: key (a store.LimitKeys name), value (a whole number in its range).
@@ -65,7 +95,7 @@ func (s *Server) handleLimit(w http.ResponseWriter, r *http.Request, sess sessio
 	key := r.PostFormValue("key")
 	k, ok := limitKeyOf(key)
 	if !ok {
-		s.fail(w, http.StatusBadRequest, "That is not one of the server limits.")
+		s.fail(w, http.StatusBadRequest, "That is not one of the limits on this page.")
 		return
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("value")))
@@ -78,7 +108,7 @@ func (s *Server) handleLimit(w http.ResponseWriter, r *http.Request, sess sessio
 		return
 	}
 	web.ApplyLimits(store.EffectiveLimits(s.cfg))
-	redirect(w, http.StatusSeeOther, "/settings?notice=limit-saved")
+	redirect(w, http.StatusSeeOther, limitNotice(key, "saved"))
 }
 
 // handleLimitReset: POST /settings/limit/reset (privileged, owner). Form: key. The configured value applies again.
@@ -86,12 +116,13 @@ func (s *Server) handleLimitReset(w http.ResponseWriter, r *http.Request, sess s
 	if !s.settingsOwner(w, sess) {
 		return
 	}
-	if err := store.ClearLimit(s.cfg, r.PostFormValue("key"), sess.identity); err != nil {
+	key := r.PostFormValue("key")
+	if err := store.ClearLimit(s.cfg, key, sess.identity); err != nil {
 		s.storeError(w, err)
 		return
 	}
 	web.ApplyLimits(store.EffectiveLimits(s.cfg))
-	redirect(w, http.StatusSeeOther, "/settings?notice=limit-reset")
+	redirect(w, http.StatusSeeOther, limitNotice(key, "reset"))
 }
 
 // limitKeyOf returns the table entry for key.

@@ -61,7 +61,7 @@ type settingsPage struct {
 	MaxPlayers                int                 // concurrent player cap in effect (0 = unlimited)
 	MaxPlayersFromPanel       bool                // the concurrent player cap is the panel's value
 	MaxPlayersConfig          int                 // server's configured concurrent player cap (0 = unlimited)
-	Limits                    []limitRow          // the Server limits table, in store.LimitKeys order
+	Limits                    []limitTable        // the Player limits and Server limits tables, in store.LimitKeys order
 	OpenConns, OpenAddrs      int                 // the game connections open now and the addresses holding them
 	CanRestart                bool                // the Restart button works here (OnRestart is set)
 }
@@ -187,7 +187,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess ses
 	if !playersSet {
 		players = playersConfig
 	}
-	limits, err := s.limitRows()
+	limits, err := s.limitTables()
 	if err != nil {
 		s.storeError(w, err)
 		return
