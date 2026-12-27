@@ -6291,3 +6291,81 @@ State as in the block above; `main` = `origin/main` at `97d8a3b`, production `57
 
 Context loaded; production is `f391f6c` as described. **An anonymous donation, `lpeyes-backup-20231015` (human eyes), was diffed: it adds nothing**, it is a subset of the Froggie donation. The eye files on the host were checked again (28,002, all as in `froggie-1.tar.plan.tsv`). Report: `%TEMP%\opencode\cherry\lpeyes-diff-20261227\report.md`.
 - **Addition to open item 8 (Froggie leftovers):** 14 of the left-out eyes are complete except for dye masks. By the client's code a missing mask only means "no tint" (colorant-spec 16.A/B), so the "a dye mask" rule in `scrape.go` may be stricter than needed (about 110 Froggie ids). Not changed, not device-tested; the owner decides.
+
+## From PLAN.md — handoff pair 2026-12-27 ~15:02 → 2026-12-27 ~16:05 (accepted; moved verbatim 2026-12-27 ~16:05; the profile buttons "Worn items" and Style Magazine built and live; the human/animal separation built and reverted)
+
+### HANDOFF INITIATED — 2026-12-27 ~15:02 host time (Claude Code, main agent → next session without context)
+
+**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), CONTRACT.md §10 (newest entries) and Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only). Asset work: DATASET.md too. Then verify `git log -1` (this docs commit), `git status` and that `main` = `origin/main`, and append **HANDOFF ACCEPTED**.
+- No subagent, background job, IDA lease or device task is active.
+- The previous pair is in HISTORY: "handoff pair 2026-12-27 ~14:05 → 2026-12-27 ~15:02".
+
+**What this session did: diffed one donation; docs only, no code, asset or production change.**
+- **`lpeyes-backup-20231015`** (anonymous, 27,871 files of human eyes) was byte for byte a subset of the Froggie donation, so nothing was imported. **The owner deleted the folder the same day; it is not missing.** Report and scripts: `%TEMP%\opencode\cherry\lpeyes-diff-20261227\report.md`.
+- The eye files on the host were checked by MD5: 28,002, all as in `froggie-1.tar.plan.tsv`.
+- **`froggie-backup-20240817` holds the only local copy of many eyes, most of the unserved ones included.** It has all 999,112 files.
+
+**State.**
+- **Production:** code `f391f6c` (Guestbook entries keep their outfit, live since 2026-12-27 13:58), schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
+- **The Froggie items** (99,109 clothes and faces on sale) are live since 05:08 the same day. Report and scripts: `%TEMP%\opencode\cherry\froggie-diff-20261227\report.md`; importer `cmd/cherry-assets/scrape.go`, rules in DATASET.md §3. Owner's decision: NPC-only parts are sold like the rest.
+- **Rollback of the code:** `cherry-deploy --rollback` returns to `77a8f8d` and needs nothing else: that build ignores the kept looks, and they work again after the next deploy (except for entries it rewrites, e.g. when their writer changes nickname: those lose the look). Only `8ae1cdd` and older need the database copy `backup-pre-e62a32a-20261208/`.
+- **Rollback of the Froggie items:** `sudo -u cherry python3 -I /var/lib/cherry/backup-pre-froggie-20261227/froggie-host.py rollback`, then restart Cherry (both on the owner's go). Players who bought a new item keep it, but without art.
+- **A restart takes about 30 s** (33 s this time), about 44 s when `.items.json` was deleted (the index is rebuilt over 1.1 million files).
+- **Repo:** CI green for `f391f6c` and `aa0a945`; after `f391f6c` only docs. 10 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference: stage named paths only.
+- **Backups:** the next weekly B2 run is Monday 2026-12-28 06:00.
+- **Local dataset:** the next `cherry-assets export -base` is `%TEMP%\opencode\cherry\froggie-diff-20261227\froggie-1.tar.plan.tsv` (= production). The converted-items tree was rebuilt (966 → 360 ids); the old one is in `generated-pre-froggie\` there.
+
+**Next:**
+1. **The Guestbook crash fix (`77a8f8d`) has no phone confirmation yet.** The drawn whole-body pictures do show: the player who confirmed the kept outfits saw them. To judge the crash from the logs: the guestbook as the last request before the app starts again within 60 s, on Android, against the numbers in REFERENCE "News"; judge each open by the page as it was then.
+2. **A drawing looks wrong:** get the avatar id and compare with the app's own picture. The renderer is `internal/thumbs/avatar.go`; raise `avatarVersion` with every change. Working files: `%TEMP%\opencode\cherry\avatar-render-20261227\`.
+3. The other News reporters have been asked to try again. If one still crashes there, ask for the phone model and the time. Today's Best has no device confirmation. The New Year season (01-01) brings the next News banner; Winter runs to 01-05.
+
+**Closed by the owner, 2026-12-27. Do not bring these up:**
+- **Kept Guestbook outfits (`f391f6c`):** a player confirmed that they work. Older entries follow the current outfit; do not backfill them. Only entries since 2026-12-27 13:58 have a `look`.
+- **Slow shops after the Froggie items:** no complaints. Only if a player reports it: ask for the phone, the avatar type and the seconds, and look at the `itemlist/FACC|MACC|AACC` durations (24,585 rows for humans, 26,862 for animals; 0.3–0.8 s on the server).
+- **Selling incomplete items: refused.** "I refuse to serve anything incomplete." The importer's rules stay as they are, the dye mask rule included (DATASET.md §3).
+- **An automated third-party service** (hosted on Vercel, User-Agent `LINEPLAY/…`) creates and deletes avatars to send Hearts and polls News for a few regular avatars. "Doesn't matter, it doesn't really hurt anyone." Leave it out of statistics (`X-Vercel-Id`).
+
+**Closed by the owner, 2026-12-08: they have both handled. Do not bring them up, do not plan work on them.** The facts are only for a player report or a question:
+- **The image filter's switch to "Block".**
+  - Photos still waiting for their first check at the switch are judged under Block; photos that Watch mode flagged stay.
+  - A refused photo shows "Failed to register photo. Please register again." plus the banner (read from the client's code, not seen on a device).
+  - The client gives up after 15 s (5 s in builds before Raspberry `6226038`), so "Wait for an answer" should stay at 5 s. 429s in the lines `cherry: image filter …` mean that "Photos a minute" is too high.
+- **Raspberry's build `708346a`** (no more endless spinner in the Fashion Shop and Room Edit). An older app keeps the problem, so ask for the build first when a player reports it. To compare the queue delay, if the owner asks: `qdelay.py` and `ssrate.py` in `%TEMP%\opencode\cherry\apiqueue-20261207\` (before: 19.6 % of ticks over 5 s late, 4.5 % over 30 s).
+
+**Open items (ask the owner what comes first):**
+1. **Connection limits:** one address may hold 2,048 connections; the busiest one had 86 at 03:00. Count them on a normal evening (`ss -Htn state established`, grouped by peer address, masked), then propose a lower "connections per address" to the owner: carrier networks share addresses, and new clients open up to 33 connections each.
+2. **Session port limits:** `SESSION hello … i/o timeout` and `SESSION read … i/o timeout` lines are connections they ended. **Normal: a batch 10 minutes after every restart, then one per idle app every 10 minutes.** An app that is left open reconnects after a restart without logging in. The first 7 (04:22) were such connections; none was a logged-in session, and all 7 reconnected within 2 s. Without the limits, 119 silent connections were still open at 02:00, 70 minutes after the restart of 00:50.
+3. **Not device-tested, live:** gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling) and the three changes of `a675a87` (the image filter fixes, the session port limits). `806bc68` changes staff pages only. A player report about one of them is the first device evidence.
+4. **A player says uploads fail:** look at their picture storage first. Deleting photos frees nothing; the owner can raise "Picture storage per player" or delete photos from the Recycle Bin for good. How close the largest accounts are was not measured.
+5. **CPU steal on the host:** 14–18 % in the evening of 2026-12-07, but 7.2 % on average on 2026-12-26 20:00–22:00 (72 % idle). No lag reports tied to it. Only the provider can change it: give the owner the `sar -u` numbers if evenings run short.
+6. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/` (both due since 2026-12-13), `backup-pre-froggie-20261227/` (140 MB, the rollback of the Froggie items; due about 2027-01-03) and `backup-pre-e62a32a-20261208/` (3.2 GB; it was kept for the "lost account" reports of 2026-12-09). 152 GB are free, so nothing is urgent.
+7. **Dyeable garments the server does not know:** `dyeFlagged` (`internal/economy/dye.go`) is a fixed list of 52 from 2026-11-23. The qbe donation brought more garments with part masks (e.g. `dress/235108554`, `CAON006LM`), so their `dp_mask.png` answers 404 (27 times in five hours; the dye cell shows its warning icon, nothing breaks). 64 served garments have part masks, 28 of them no original `dp_mask.png`; `thumbs.ServeDyeMask` composes one for a listed garment. Fix: scan the artsitem flags again and extend the list.
+8. **Froggie leftovers:** 1,973 incomplete ids were left out (1,416 of them new shirts and trousers without `1_0.png`, about 110 dyeable without masks); only a donation that completes them can bring them in (owner, 2026-12-27: nothing incomplete is served). The banners (1,312 event popups in en/ko, 1,932 gacha pictures) are used nowhere.
+9. **Device check of the P2–P6 features on AVD Raspberry.** It signs in aid 10 and ends the owner's iPhone session: ask first. The Circle respawn after a skin change, the tw table in game language 14, the Square theme 12/13 "Invite Friend" quirk, one `diary*` Avatar Pic frame, the 21 completed pets.
+10. **Carried:** offered and not asked for: a Restore button in the Recycle Bin, guestbook entries in it; the player reports of 2026-12-06 (owner undecided; large recycles may be faster with Raspberry's new build); max players 1,500; the earlier backlog in HISTORY (2026-12-03 handoff).
+
+**Practical notes:**
+- **VPS work:** main-agent-only, through the host's own MCP tools (names in the private notes). Read `/home/cherry/AGENTS.md` there first and add a log line after every change:
+  - other light services may share the host: keep Cherry's files in Cherry's own places, nothing in `/root`; job logs and scratch go to `/home/cherry/logs/` and are deleted afterwards;
+  - single-line commands only; upload a script for anything longer; long jobs via `systemd-run` (a call is cut off after two minutes);
+  - **mask player addresses:** `grep -v " REQ "` is not enough. `SESSION`, `OBS`, `refused remote=` and TLS handshake lines carry them too. Add `sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/IP/g'`;
+  - a deploy with a schema change: `cherry-build <commit>` first, then stop, copy `cherry.db`, `cherry-deploy <commit>` in one script, so that only the copy adds to the downtime. Without one, `cherry-deploy` alone: it builds before it stops.
+- **Measure before choosing a limit:** "a few seconds" for the session login would have cut off 18 % of real logins. The logs have the times (connect, hello, first `lo`, bind).
+- **404s are normal in bulk** (client-only routes such as `notice.json2`, `item/composite/multi/list`, `seasonpass/info/icon`): compare with the minutes before instead of counting.
+- **Never run a bare `python -` or feed Python a heredoc in Git Bash** (it hangs; it did twice in the 2026-12-08 session): write the script with the file tool and run it by path.
+- **CI stuck or GitHub down:** githubstatus.com tells; a new push starts a fresh run. The owner wants CI green before a deploy.
+- **Staff page checks without a server:** a temporary test that writes `c.get(path).body` and `staticFiles` to a folder, then headless Edge `--screenshot`; for a script, a small fake server and `--dump-dom`.
+- **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` would write CRLF here (core.autocrlf).
+- **A refusal by the auto-mode classifier** (it refused a commit + push once on 2026-12-10; the owner then allowed it): never work around it. Give the owner the command to run with `!`, or ask.
+- **The host's read-only tool refuses chained commands with `curl` or `systemctl`:** use the run tool for such read-only checks (`cherry.commit`, `/healthz`, `is-active`).
+- **The current hour's log is gzipped when the hour ends:** a check across the full hour must read both the `.log.gz` and the new `.log`.
+- **The whole gate in two minutes:** `bash %TEMP%\opencode\cherry\gate.sh <scratch folder>` runs every part of the gate side by side (big packages in chunks of `-test.list` with prebuilt race binaries) and prints one line per part. Keep checks and measurements to about a minute the same way: split what is independent, never skip it.
+- **A docs or code commit refused by the auto-mode classifier** happened twice on 2026-12-27 (commit plus push in one command); the owner allowed the exact command and it went through on the retry.
+- **A log question over many hours:** each hour's file is large. Run a script with `systemd-run` and `nice -n 19`, and pick sample hours instead of scanning all 14 days (one full scan was stopped after 10 minutes).
+- **Date-driven features** (`calendars.json` seasons) can break without a deploy: when something fails "by itself", compare the start time with the season windows first.
+- **An asset update of any size:** `froggie-diff-20261227\scripts\froggie-host.py` has stage, apply, verify and rollback (580,000 files in about 4 minutes; change its constants), `hosttest.py` beside it rehearses all four on a small fake host. A shell loop per file is far too slow. Send files to `/home/cherry/logs/` (3.2 GB took 3 minutes).
+
+### HANDOFF ACCEPTED — 2026-12-27 (Claude Code, main agent; the owner asked for main-agent-only work this session)
+
+State as handed over. **Built, gate green, NOT deployed (needs the owner's go):** the profile buttons "Worn items" and Style Magazine (REFERENCE "Friends, Diary and photos"). No schema, config or asset change: `cherry-deploy --rollback` alone works (registered styles may be lost then). To check on a phone after the deploy: "Worn items" on a same-sex player's profile, "Buy now" there, and registering a style from the own profile's Style Magazine and opening it as somebody else.
