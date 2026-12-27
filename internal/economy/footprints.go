@@ -11,8 +11,8 @@ import (
 
 // Garden footprints (the footprint pad, GUFS00002): a visitor taps the pad in someone else's Garden and leaves one
 // footprint there, at most once per Garden per game day (06:00 JST). The owner taps their own pad to read the visitor
-// list. The counters feed the profile's footprintCount and the diary's visitor numbers. Wire format and client
-// behaviour: lpn garden_footprint.go.
+// list. The counter feeds the profile's footprintCount; the Diary counts its own visitors (diaryvisits.go). Wire format
+// and client behaviour: lpn garden_footprint.go.
 
 // FootprintResult is what a tap on someone else's pad did.
 type FootprintResult int

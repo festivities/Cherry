@@ -171,6 +171,7 @@ type Account struct {
 	Remodel         *RoomRemodel          // unlocked floors and per-floor tile sizes (economy/remodel.go); replaced, never edited in place
 	GardenStats     GardenStats           // persistent Garden level, visit counters, and planet element
 	HighFive        HighFiveDay           // Square high-five daily targets, count, and reward claim (economy/highfive.go)
+	DiaryVisits     *DiaryVisits          // the Diary's Total and Today visitors (economy/diaryvisits.go); replaced, never edited in place
 	News            *NewsState            // What's NEW read watermarks, seen banners, and personal alerts (news.go); replaced, never edited in place
 	Badges          []OwnedBadge          // avatar badges owned, in grant order (badges.go); replaced, never edited in place
 	BadgeWorn       int                   // grant Seq of the worn badge; 0 = none
@@ -192,6 +193,14 @@ func (h HighFiveDay) clone() HighFiveDay {
 
 func (h HighFiveDay) isZero() bool {
 	return h.Day == 0 && len(h.Targets) == 0 && h.Count == 0 && !h.Claimed
+}
+
+// DiaryVisits counts the players who opened this account's Diary, each at most once per game day (06:00 JST). It is nil
+// until the first visit, which starts Total from GardenStats.Footprints, the number the Diary showed until 2026-12-27.
+type DiaryVisits struct {
+	Total int64    `json:"total"`
+	Day   int64    `json:"day"`
+	Seen  []string `json:"seen"` // aids of Day's visitors; Today is their number
 }
 
 // GardenStats holds an account's persistent Garden level, footprint counters, and planet element. Footprints,

@@ -353,7 +353,7 @@ func TestAvatarInfoProfilePicture(t *testing.T) {
 }
 
 // TestProfileMiniPopupStats verifies friendsCount, heartCount, myGardenAvatarInfo on GET /v4/profile/<aid>,
-// and todayVisitor/totalVisitor on GET /v4/diary2/intro/<aid>.
+// and that todayVisitor/totalVisitor on GET /v4/diary2/intro/<aid> count Diary visits, not footprints.
 func TestProfileMiniPopupStats(t *testing.T) {
 	now := time.Date(2026, time.November, 24, 1, 0, 0, 0, time.UTC)
 	prevNow := economy.NowFunc
@@ -442,14 +442,33 @@ func TestProfileMiniPopupStats(t *testing.T) {
 		t.Fatalf("friendsCount after FriendRemoved = %v, want 2", got)
 	}
 
-	// diary2/intro/<aid> wires todayVisitor and totalVisitor.
-	intro := getMap("/v4/diary2/intro/9822")
-	if intro["todayVisitor"] != float64(4) || intro["totalVisitor"] != float64(12) {
-		t.Fatalf("9822 diary intro visitors = (%v, %v), want (4, 12)", intro["todayVisitor"], intro["totalVisitor"])
+	// Opening a Diary counts one visit per viewer per game day; Total starts from the footprints shown before, and the
+	// footprints themselves stay as they are.
+	visitors := func(when, token, aid string, today, total float64) {
+		t.Helper()
+		var doc struct {
+			Result map[string]any `json:"result"`
+		}
+		rec := decorReq(t, token, http.MethodGet, "/v4/diary2/intro/"+aid, "")
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &doc) != nil {
+			t.Fatalf("%s: intro %s = %d %s", when, aid, rec.Code, rec.Body.String())
+		}
+		if r := doc.Result; r["todayVisitor"] != today || r["totalVisitor"] != total {
+			t.Fatalf("%s: %s visitors = (%v, %v), want (%v, %v)", when, aid, r["todayVisitor"], r["totalVisitor"], today, total)
+		}
 	}
-	staleIntro := getMap("/v4/diary2/intro/9823")
-	if staleIntro["todayVisitor"] != float64(0) || staleIntro["totalVisitor"] != float64(5) {
-		t.Fatalf("9823 stale diary intro visitors = (%v, %v), want (0, 5)", staleIntro["todayVisitor"], staleIntro["totalVisitor"])
+	visitors("owner before any visit", "p-target", "9822", 0, 12)
+	visitors("signed out", "", "9822", 0, 12)
+	visitors("first visit", "p-viewer", "9822", 1, 13)
+	visitors("same visitor again", "p-viewer", "9822", 1, 13)
+	visitors("second visitor", "p-stale", "9822", 2, 14)
+	visitors("owner", "p-target", "9822", 2, 14)
+	visitors("another Diary", "p-viewer", "9823", 1, 6)
+	now = now.Add(24 * time.Hour)
+	visitors("next day, owner", "p-target", "9822", 0, 14)
+	visitors("next day, same visitor", "p-viewer", "9822", 1, 15)
+	if g := getMap("/v4/profile/9822")["myGardenAvatarInfo"].(map[string]any); g["footprintCount"] != float64(12) {
+		t.Fatalf("footprintCount after Diary visits = %v, want 12", g["footprintCount"])
 	}
 }
 

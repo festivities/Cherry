@@ -952,7 +952,7 @@ func TestDiaryIntroSaveAndGet(t *testing.T) {
 		t.Fatalf("POST /v4/diary2/intro = %d %s", saved.Code, saved.Body.String())
 	}
 
-	checkIntro := func(rec *httptest.ResponseRecorder, wantSecret bool) {
+	checkIntro := func(rec *httptest.ResponseRecorder, wantSecret bool, wantVisitors float64) {
 		t.Helper()
 		var out struct {
 			Result map[string]any `json:"result"`
@@ -993,12 +993,12 @@ func TestDiaryIntroSaveAndGet(t *testing.T) {
 				t.Errorf("%s = %#v, want %#v", k, r[k], want)
 			}
 		}
-		if r["todayVisitor"] != float64(0) || r["totalVisitor"] != float64(0) {
-			t.Errorf("visitors = (%v, %v), want (0, 0)", r["todayVisitor"], r["totalVisitor"])
+		if r["todayVisitor"] != wantVisitors || r["totalVisitor"] != wantVisitors {
+			t.Errorf("visitors = (%v, %v), want %v each", r["todayVisitor"], r["totalVisitor"], wantVisitors)
 		}
 	}
 
-	checkIntro(saved, true)
+	checkIntro(saved, true, 0)
 
 	// Reload from DB and confirm persistence + StatusMessage/Location/Photos preserved.
 	if err := store.ReloadAccounts(); err != nil {
@@ -1010,8 +1010,8 @@ func TestDiaryIntroSaveAndGet(t *testing.T) {
 		t.Fatalf("preserved profile fields lost: %+v", acc.DiaryProfile)
 	}
 
-	checkIntro(socialTestRequestAs(t, "owner", http.MethodGet, "/v4/diary2/intro/1", ""), true)
-	checkIntro(socialTestRequestAs(t, "visitor", http.MethodGet, "/v4/diary2/intro/1", ""), false)
+	checkIntro(socialTestRequestAs(t, "owner", http.MethodGet, "/v4/diary2/intro/1", ""), true, 0)
+	checkIntro(socialTestRequestAs(t, "visitor", http.MethodGet, "/v4/diary2/intro/1", ""), false, 1)
 }
 
 func TestDiarySkinList(t *testing.T) {

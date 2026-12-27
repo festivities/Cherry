@@ -31,6 +31,8 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Backups:** the next weekly B2 run is Monday 2026-12-28 06:00.
 - **Local dataset:** the next `cherry-assets export -base` is `%TEMP%\opencode\cherry\froggie-diff-20261227\froggie-1.tar.plan.tsv` (= production). The converted-items tree was rebuilt (966 → 360 ids); the old one is in `generated-pre-froggie\` there.
 
+**Update 2026-12-27 evening (main agent, next session): built, NOT deployed.** The Diary's Total and Today now count Diary visitors, once per viewer per game day, instead of Garden footprints (owner's go for the rule; REFERENCE "Diary visitors"). No schema, config or asset change: `cherry-deploy --rollback` alone works, but an older build drops the counters of every account it saves. The deploy waits for the owner's go. After it, look for `diary visit save` lines (failed saves).
+
 **Next:**
 1. **Boss Fish: no Android catch seen since the deploy yet.** Look at the next ones in the log (`SQUARE fishing boss finish … caught=true`, then `boss leave`): a normal exit has `SQUARE enter … theme=6` right after the leave, a restart has `GARDEN leave` right before it. iPhones always left normally. If Android players still get stuck, the folder theory is wrong or incomplete: start from the decompiles in `%TEMP%\opencode\cherry\boss-exit-20261227\`.
 2. **Fitted Guestbook pictures are a trial.** With a full scene the avatar is less than half its old size. If players or the owner dislike that, offered and not decided: a minimum avatar size (then the rest is cut off as before). To go back entirely, drop `avFit` and raise `avatarVersion`.

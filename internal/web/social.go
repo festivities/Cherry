@@ -914,8 +914,9 @@ func diaryIntroTextOK(s string) bool {
 	return true
 }
 
-// diaryIntroResult builds the SetDiaryIntroduceData result map for aid. Acquires and releases store.SocialMu.
-func diaryIntroResult(aid, nickname string, pi store.ProfileImage, dp store.DiaryProfile, gs store.GardenStats, viewer store.AccountSnapshot, viewerOK bool) map[string]any {
+// diaryIntroResult builds the SetDiaryIntroduceData result map for aid and counts the viewer's visit to that Diary.
+// Acquires and releases store.SocialMu, then store.AccountsMu.
+func diaryIntroResult(aid, nickname string, pi store.ProfileImage, dp store.DiaryProfile, viewer store.AccountSnapshot, viewerOK bool) map[string]any {
 	store.SocialMu.Lock()
 	count := 0
 	for _, post := range store.DiaryPosts {
@@ -935,10 +936,11 @@ func diaryIntroResult(aid, nickname string, pi store.ProfileImage, dp store.Diar
 	if diaryName == "" {
 		diaryName = nickname
 	}
-	var todayVisitor int64
-	if gs.TodayDay == economy.AttendDayKey(economy.NowFunc()) {
-		todayVisitor = gs.TodayVisits
+	visitor := ""
+	if viewerOK {
+		visitor = viewer.Aid
 	}
+	todayVisitor, totalVisitor := economy.DiaryVisitors(visitor, aid, economy.NowFunc())
 	img, _, bg := pi.Fields()
 	return map[string]any{
 		"avatarId": aid, "nickname": nickname, "diaryName": diaryName,
@@ -947,7 +949,7 @@ func diaryIntroResult(aid, nickname string, pi store.ProfileImage, dp store.Diar
 		"sex": shown(dp.Sex, dp.SexSecret), "sexSecret": dp.SexSecret,
 		"bloodType": shown(dp.BloodType, dp.BloodTypeSecret), "bloodTypeSecret": dp.BloodTypeSecret,
 		"job": shown(dp.Job, dp.JobSecret), "jobSecret": dp.JobSecret,
-		"created": true, "diaryCount": count, "todayVisitor": todayVisitor, "totalVisitor": gs.Footprints,
+		"created": true, "diaryCount": count, "todayVisitor": todayVisitor, "totalVisitor": totalVisitor,
 		"profile": img, "bg": bg, "obsProfileImagePath": img,
 		"showGuestBook": true, "showCmt": true, "useCmtTagBrandAvatarOnly": false, "showProfile": true,
 	}
@@ -967,7 +969,6 @@ func handleDiaryIntro(w http.ResponseWriter, r *http.Request) {
 	nickname := "guest"
 	var pi store.ProfileImage
 	var dp store.DiaryProfile
-	var gs store.GardenStats
 	if aid == store.FriendAID {
 		nickname = store.FriendName()
 	} else if acc, ok := store.AccountByAvatarID(aid); ok {
@@ -978,9 +979,8 @@ func handleDiaryIntro(w http.ResponseWriter, r *http.Request) {
 		if acc.DiaryProfile != nil {
 			dp = *acc.DiaryProfile
 		}
-		gs = acc.GardenStats
 	}
-	body, err := json.Marshal(map[string]any{"result": diaryIntroResult(aid, nickname, pi, dp, gs, viewer, viewerOK)})
+	body, err := json.Marshal(map[string]any{"result": diaryIntroResult(aid, nickname, pi, dp, viewer, viewerOK)})
 	if err != nil {
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
 		return
@@ -1059,10 +1059,9 @@ func handleDiaryIntroSave(w http.ResponseWriter, r *http.Request) {
 	}
 	pi := acc.ProfileImage
 	dp := next
-	gs := acc.GardenStats
 	store.AccountsMu.Unlock()
 
-	result := diaryIntroResult(aid, nickname, pi, dp, gs, store.AccountSnapshot{Aid: aid}, true)
+	result := diaryIntroResult(aid, nickname, pi, dp, store.AccountSnapshot{Aid: aid}, true)
 	body, err := json.Marshal(map[string]any{"result": result})
 	if err != nil {
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)

@@ -72,6 +72,7 @@ func TestGardenStatsLevelAndClone(t *testing.T) {
 			TodaySeen:   []string{"9102", "9103"},
 			UserPlanet:  2,
 		},
+		DiaryVisits: &DiaryVisits{Total: 9, Day: 20500, Seen: []string{"9102"}},
 	}
 	stored := StoredFrom(orig)
 	if stored.GardenStats == nil {
@@ -95,6 +96,9 @@ func TestGardenStatsLevelAndClone(t *testing.T) {
 		restored.GardenStats.TodayVisits != 2 || restored.GardenStats.UserPlanet != 2 ||
 		!slices.Equal(restored.GardenStats.TodaySeen, []string{"9102", "9103"}) {
 		t.Fatalf("round-trip GardenStats = %+v", restored.GardenStats)
+	}
+	if v := restored.DiaryVisits; v == nil || v.Total != 9 || v.Day != 20500 || !slices.Equal(v.Seen, []string{"9102"}) {
+		t.Fatalf("round-trip DiaryVisits = %+v", v)
 	}
 	back.GardenStats.TodaySeen[0] = "mutated2"
 	if restored.GardenStats.TodaySeen[0] != "9102" {
