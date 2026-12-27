@@ -260,7 +260,9 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 					logger.Printf("OBS %s pet-heart remote=%s err=%v", addr, remote, err)
 					return
 				}
-				if !r.Sent {
+				if r.Sent {
+					PushPetHeartNoti(r.Owner, strconv.FormatUint(sender, 10), r.Name)
+				} else {
 					logger.Printf("cherry: pet heart refused aid=%d", sender)
 				}
 			}

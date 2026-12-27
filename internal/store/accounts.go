@@ -91,6 +91,7 @@ type StoredAccount struct {
 	Remodel         *RoomRemodel          `json:"remodel,omitempty"`
 	GardenStats     *GardenStats          `json:"gardenStats,omitempty"`
 	HighFive        *HighFiveDay          `json:"highFive,omitempty"`
+	Noti            *NotiConfig           `json:"noti,omitempty"`
 	DiaryVisits     *DiaryVisits          `json:"diaryVisits,omitempty"`
 	News            *NewsState            `json:"news,omitempty"`
 	Badges          []OwnedBadge          `json:"badges,omitempty"`
@@ -540,6 +541,7 @@ func StoredFrom(acc *Account) StoredAccount {
 		StyleSlots: acc.StyleSlots, StyleBought: acc.StyleBought, StyleNextID: acc.StyleNextID, Remodel: acc.Remodel,
 		GardenStats: gs,
 		HighFive:    hf,
+		Noti:        acc.Noti,
 		DiaryVisits: acc.DiaryVisits,
 		News:        CloneNewsState(acc.News),
 		Badges:      slices.Clone(acc.Badges), BadgeWorn: acc.BadgeWorn, BadgeNextSeq: acc.BadgeNextSeq,
@@ -615,6 +617,7 @@ func accountFromStored(saved StoredAccount) *Account {
 		StyleSlots: saved.StyleSlots, StyleBought: max(saved.StyleBought, 0), StyleNextID: saved.StyleNextID, Remodel: saved.Remodel,
 		GardenStats: derefGardenStats(saved.GardenStats),
 		HighFive:    derefHighFive(saved.HighFive),
+		Noti:        saved.Noti,
 		DiaryVisits: saved.DiaryVisits,
 		News:        CloneNewsState(saved.News),
 		Badges:      slices.Clone(saved.Badges), BadgeWorn: saved.BadgeWorn, BadgeNextSeq: saved.BadgeNextSeq,

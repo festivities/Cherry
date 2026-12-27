@@ -43,7 +43,14 @@ func TestPetHeartSend(t *testing.T) {
 		{"same pet, cooldown over", "9860", pet, now.Add(HeartCooldown() + time.Minute), true, 3, 1},
 	} {
 		got := PetHeartSend(c.sender, c.pet, c.at)
-		if want := (PetHeart{Sent: c.sent, Received: c.received, Used: c.used, Base: base}); got != want {
+		want := PetHeart{Sent: c.sent, Received: c.received, Used: c.used, Base: base}
+		if c.sent { // named only when it counted: the owner gets a banner
+			want.Owner, want.Name = "9861", "Pet"
+			if c.pet == own {
+				want.Owner = "9860"
+			}
+		}
+		if got != want {
 			t.Fatalf("%s: %+v, want %+v", c.name, got, want)
 		}
 	}

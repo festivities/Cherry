@@ -57,17 +57,6 @@ func snapshotSessionConnEntries() []sessionConnEntry {
 	return entries
 }
 
-func broadcastLOFrame(frame []byte) (sent, failed int) {
-	for _, entry := range snapshotSessionConnEntries() {
-		if _, err := entry.conn.Write(frame); err != nil {
-			failed++
-		} else {
-			sent++
-		}
-	}
-	return sent, failed
-}
-
 // BannerMaxRunes is the longest banner text the staff UI and Cherry's own banners use. The client draws the banner's text in
 // ONE line of TX_MSG (UIResource/PushAlarm.plist: 265 of the banner's 320 layout units, font LP_SYSTEM_B = the device's bold
 // system font, size 12) and cuts anything longer with "..." (ShowPushMessage 0x1c897b0 -> arts::CText::CheckAutoEllipsisText
@@ -77,30 +66,27 @@ func broadcastLOFrame(frame []byte) (sent, failed int) {
 // glyphs). 34 keeps mixed-case text whole on every font measured, with room for the rounding of small screens.
 const BannerMaxRunes = 34
 
-// BroadcastBanner sends a non-blocking in-game top notification banner and chime
-// (catg "postbox" -> PushNotiType=4, params.pType "PBO" is a no-op on tap, ShowPushMessage)
-// to every live :10123 session.
+// BroadcastBanner sends a non-blocking in-game top notification banner and chime to every live :10123 session, also to
+// players who switched notifications off (noticeRoute).
 func BroadcastBanner(message string) (sent, failed int) {
 	if strings.TrimSpace(message) == "" {
 		return 0, 0
 	}
-	payload, err := json.Marshal(pushNotiPayload{
-		Catg:          "postbox",
-		MsgID:         strconv.FormatInt(economy.NowFunc().UnixMilli(), 10),
-		Sender:        "0",
-		Content:       message,
-		Badge:         0,
-		SID:           "",
-		CustomContent: false,
-		Params: pushNotiParams{
-			PType:     "PBO",
-			BadgeInfo: PushBadgeInfo{},
-		},
-	})
-	if err != nil {
-		return 0, 0
+	msgID := strconv.FormatInt(economy.NowFunc().UnixMilli(), 10)
+	frames := map[string][]byte{} // by catg: the same bytes for every player of one route
+	for _, entry := range snapshotSessionConnEntries() {
+		catg, pType := noticeRoute(strconv.FormatUint(entry.aid, 10))
+		if frames[catg] == nil {
+			payload, _ := json.Marshal(pushNotiPayload{Catg: catg, MsgID: msgID, Sender: "0", Content: message,
+				Params: pushNotiParams{PType: pType}}) // plain values: cannot fail
+			frames[catg] = buildLOFrame(loOpPush, 0, payload)
+		}
+		if _, err := entry.conn.Write(frames[catg]); err != nil {
+			failed++
+		} else {
+			sent++
+		}
 	}
-	sent, failed = broadcastLOFrame(buildLOFrame(loOpPush, 0, payload))
 	log.Printf("cherry: broadcast banner sent=%d failed=%d", sent, failed)
 	return sent, failed
 }

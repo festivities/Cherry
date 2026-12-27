@@ -154,7 +154,6 @@ func TestEventReddotAndSettingMain(t *testing.T) {
 		"/v4/noti/event/reddot/count/ja/10.1.0/iPhone/1763700000000.nhn": eventReddotBody,
 		"/v4/setting/Android/0":            settingMainBody,
 		"/v4/setting/iPhone/1763700000000": settingMainBody,
-		"/v4/setting/all":                  settingAllBody,
 	} {
 		if rec := serve(t, http.MethodGet, path); rec.Code != http.StatusOK || rec.Body.String() != want {
 			t.Fatalf("%s: status %d body %s", path, rec.Code, rec.Body)

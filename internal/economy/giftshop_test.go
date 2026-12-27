@@ -245,8 +245,12 @@ func TestGiftSendHappy(t *testing.T) {
 	dir := giftFixture(t, 1000, "accepted")
 	const code = "CUTO00001"
 	want := giftPrice(code, dealsOn(NowFunc()))
+	banners := testutil.CaptureBanners(t)
 	rec := giftPost("gs-send", giftBody("9602", code, want, "GEM", "enjoy"))
 	res := giftReply(t, rec)
+	if !slices.Equal(*banners, []string{"9602 POSTBOX_RECEIVE "}) {
+		t.Errorf("banners %q, want one for the receiver", *banners)
+	}
 	if rec.Code != http.StatusOK || res["balance"] != float64(1000-want) || res["balanceUnit"] != "GEM" {
 		t.Fatalf("send = %d %v, want 200 balance %d GEM", rec.Code, res, 1000-want)
 	}
@@ -354,6 +358,14 @@ func TestGiftSendStrangerDeliveredAndBlockHidesMessage(t *testing.T) {
 	setBlocked(nil)
 	if got, from := postbox(); got != "hello stranger" || from {
 		t.Fatalf("unblocked content = %q fromBlocked = %v, want the message again", got, from)
+	}
+	setBlocked([]string{"9601"})
+	banners := testutil.CaptureBanners(t)
+	if giftPost("gs-send", giftBody("9602", code, want, "GEM", "hi")); len(*banners) != 0 {
+		t.Fatalf("a blocked sender's gift showed %q", *banners)
+	}
+	if _, mail := giftState("9602"); len(mail) != 2 {
+		t.Fatalf("%d mails, want the second gift delivered", len(mail))
 	}
 }
 

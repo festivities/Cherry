@@ -3,6 +3,7 @@
 package testutil
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"os"
@@ -46,6 +47,17 @@ func UseDatabase(t *testing.T) *store.DB {
 		d.Close()
 	})
 	return d
+}
+
+// CaptureBanners records the banners of the News alerts ("<target> <type> <entry a tap opens>") instead of sending them.
+func CaptureBanners(t *testing.T) *[]string {
+	t.Helper()
+	got, prev := &[]string{}, store.OnNewsAlert
+	store.OnNewsAlert = func(target string, a store.NewsAlert) {
+		*got = append(*got, target+" "+a.Type+" "+cmp.Or(a.Tap, a.Ref))
+	}
+	t.Cleanup(func() { store.OnNewsAlert = prev })
+	return got
 }
 
 // SetLab marks or unmarks aid as a lab account for the test.

@@ -302,6 +302,7 @@ func TestDiaryLikesCountsAndPerViewerType(t *testing.T) {
 
 func TestGuestbookRepliesWriteListErase(t *testing.T) {
 	diarySocialAccounts(t)
+	banners := testutil.CaptureBanners(t)
 	rec := diaryCall(t, "friend-token", dsPost, "/v4/guestbook/write", `{"hostAvtNo":"1","guestAvtNo":"3","content":"hello","secret":false}`)
 	var entry struct {
 		Result struct {
@@ -342,6 +343,10 @@ func TestGuestbookRepliesWriteListErase(t *testing.T) {
 		t.Fatalf("guest reply = %d %s", followRec.Code, followRec.Body.String())
 	}
 	followNo := followOut.Result.ReplyHistNo
+	// The host's answer opens the reply in the host's guestbook; the guest's opens the entry in the host's own.
+	if want := []string{"1 GUESTBOOK_WRITE_SAVE " + parent, "3 GUESTBOOK_COMMENT_SAVE " + hostNo, "1 GUESTBOOK_COMMENT_SAVE " + parent}; !slices.Equal(*banners, want) {
+		t.Fatalf("banners %q, want %q", *banners, want)
+	}
 
 	// The replies show on the entry in the list, oldest first.
 	list := diaryCall(t, "", dsGet, "/v4/guestbook3/list/1/?lastSeq=-1&size=10", "")

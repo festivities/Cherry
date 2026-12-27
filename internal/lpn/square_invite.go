@@ -118,6 +118,9 @@ func (s *squareSession) squareInvite(frame []byte, data []byte) error {
 
 // squareInvitePush sends an LO push (op 0x1B, pType "FIR") on the invitee's :10123 session so popup 33 opens.
 func (s *squareSession) squareInvitePush(to uint64) {
+	if !store.NotiOn(strconv.FormatUint(to, 10), store.NotiSquare) {
+		return // the invitation still waits in News
+	}
 	inviter := strconv.FormatUint(s.aid, 10)
 	squareName := s.square.Name
 	if squareName == "" {

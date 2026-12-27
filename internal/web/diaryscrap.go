@@ -258,6 +258,7 @@ func handleScrapPost(w http.ResponseWriter, r *http.Request) {
 	log.Printf("cherry: diary scrap aid=%s diary=%s orig=%s/%s", actor.Aid, post.DiaryNo, orig.AvatarID, orig.DiaryNo)
 	store.AddNewsAlert(orig.AvatarID, store.NewsAlert{
 		Type: "DIARY_SCRAP", At: time.Now().UnixMilli(), Actor: actor.Aid, ActorName: nickname, Ref: orig.DiaryNo,
+		Tap: post.DiaryNo,
 	})
 	markDiaryQuest(actor.Aid)
 	data, err := json.Marshal(map[string]any{"result": diaryPostDetailMap(detail)})

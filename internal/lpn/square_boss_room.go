@@ -480,6 +480,9 @@ func (s *squareSession) bossInvite(data []byte) {
 // 1j): op 0x1B, txn 0, UTF-8 JSON. sendInit named the invitee's account, so the session is found by its aid. An
 // invitee with no session gets no popup; the line says so.
 func (s *squareSession) bossInvitePush(to uint64) {
+	if !store.NotiOn(strconv.FormatUint(to, 10), store.NotiSquare) {
+		return // the invitation still waits in News
+	}
 	master := strconv.FormatUint(s.aid, 10)
 	body, err := json.Marshal(map[string]any{
 		"catg":     "square",

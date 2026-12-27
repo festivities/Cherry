@@ -319,6 +319,12 @@ func HandleGiftSend(w http.ResponseWriter, r *http.Request) {
 		codes = append(codes, item.Code)
 	}
 
+	var banner store.NewsAlert
+	defer func() { // runs after the unlock below
+		if banner.Type != "" {
+			store.PushNewsAlert(aid, banner)
+		}
+	}()
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
 	acc := store.SessionAccountLocked(r)
@@ -359,6 +365,9 @@ func HandleGiftSend(w http.ResponseWriter, r *http.Request) {
 		*acc, *recv = prevSender, prevRecv
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
 		return
+	}
+	if !store.BlockedBetweenLocked(acc.Aid, recv.Aid) { // a blocked sender's gift arrives without a word, as its message does
+		banner = store.NewsAlert{Type: "POSTBOX_RECEIVE", Actor: acc.Aid, ActorName: acc.Name}
 	}
 	httpx.WriteJSON(w, http.StatusOK, fmt.Sprintf(`{"result":{"balance":%d,"balanceUnit":"GEM"}}`, acc.Gems))
 }

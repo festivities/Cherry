@@ -722,11 +722,13 @@ func avatarChatPush(roomID int64, to, sender uint64, sn int64, banner string) lo
 			"payload": map[string]any{"msgSn": sn, "sndr": strconv.FormatUint(sender, 10)},
 		},
 	}
-	if banner != "" {
-		push["content"] = banner
+	quiet, _ := json.Marshal(push) // plain values: cannot fail
+	if banner == "" {
+		return loungePush{to: to, body: quiet}
 	}
-	body, _ := json.Marshal(push) // plain values: cannot fail
-	return loungePush{to: to, body: body}
+	push["content"] = banner
+	body, _ := json.Marshal(push)
+	return loungePush{to: to, body: body, quiet: quiet}
 }
 
 // avatarChatListRows is aid's talk list before the response is built: the rooms aid is in that have a message, that aid

@@ -252,3 +252,97 @@ func TestTLUPHeartGatewayPush(t *testing.T) {
 	sendTLUPHeart(99, uint64(9763+base-1), false)
 	expectNoSessionPush(t, recvConn)
 }
+
+// TestNewsAlertBanners: every alert the server stores for another player's action shows its banner, with the entry a tap
+// opens; a category the player switched off sends the push without text (no banner, badges still refresh).
+func TestNewsAlertBanners(t *testing.T) {
+	inviteAccounts(t, map[string]*store.Account{
+		"na-9971": {AccessToken: "na-9971", SessionKey: "sk-na-9971", Aid: "9971", Name: "Alice"},
+		"na-9972": {AccessToken: "na-9972", SessionKey: "sk-na-9972", Aid: "9972", Name: "Bob"},
+	})
+	conn := inviteeSession(t, "sk-na-9972")
+	read := func() (catg, pType, ref, content string) {
+		t.Helper()
+		_, _, payload := readLOPush(t, conn)
+		var got struct {
+			Catg, Content string
+			Params        struct{ PType, GiftBoxID string }
+		}
+		if err := json.Unmarshal(payload, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.Catg, got.Params.PType, got.Params.GiftBoxID, got.Content
+	}
+	for _, tc := range []struct{ typ, tap, catg, pType, ref, content string }{
+		{"DIARY_COMMENT_SAVE", "", "diary", "DCS", "77", "Alice left a comment in your Diary."},
+		{"DIARY_STICKER_SAVE", "", "diary", "DSS", "77", "Alice left a sticker on your Diary."},
+		{"DIARY_SCRAP", "88", "diary", "DSC", "88", "Alice shared your post."},
+		{"GUESTBOOK_WRITE_SAVE", "", "guestbook", "GWS", "77", "Alice left a message in your Guestbook."},
+		{"GUESTBOOK_COMMENT_SAVE", "", "guestbook", "GCS", "77", "Alice commented on your guestbook message."},
+		{"GUESTBOOK_COMMENT_SAVE", "66", "guestbook", "GWS", "66", "Alice commented on a message in your Guestbook."},
+		{"POSTBOX_RECEIVE", "", "postbox", "PBR", "", "Alice sent you a gift."},
+		{"POSTBOX_OPEN", "", "postbox", "PBO", "", "Alice opened your gift."},
+		{"CIRCLE_APPLY_JOIN", "", "circle", "CAJ", "", "Alice wants to join your Circle."},
+		{"CIRCLE_INVITE_AVATAR", "", "circle", "CIA", "", "Alice invited you to a Circle."},
+		{"CIRCLE_MEMBER_JOIN", "", "circle", "CMJ", "", "You're now a member of this Circle!"},
+		{"CIRCLE_ACCEPT_INVITATION", "", "circle", "CAI", "", "Alice joined your Circle."},
+		{"CIRCLE_CHANGE_MASTER", "", "circle", "CCM", "", "You are now the new Circle leader."},
+	} {
+		store.AddNewsAlert("9972", store.NewsAlert{Type: tc.typ, Actor: "9971", ActorName: "Alice", Ref: "77", Tap: tc.tap})
+		if catg, pType, ref, content := read(); catg != tc.catg || pType != tc.pType || ref != tc.ref || content != tc.content {
+			t.Errorf("%s: %s %s %q %q, want %s %s %q %q", tc.typ, catg, pType, ref, content, tc.catg, tc.pType, tc.ref, tc.content)
+		}
+	}
+
+	store.AccountsMu.Lock()
+	store.AccountByAidLocked("9972").Noti = &store.NotiConfig{On: map[string]bool{store.NotiNews: false}}
+	store.AccountsMu.Unlock()
+	store.AddNewsAlert("9972", store.NewsAlert{Type: "DIARY_COMMENT_SAVE", Actor: "9971", ActorName: "Alice", Ref: "77"})
+	if _, _, _, content := read(); content != "" {
+		t.Errorf("News is off, yet the banner says %q", content)
+	}
+	PushPetHeartNoti("9972", "9971", "Rex")
+	if _, _, _, content := read(); content != "" {
+		t.Errorf("News is off, yet the pet heart banner says %q", content)
+	}
+	PushNotice("9972", "Server news") // a staff notice has no switch
+	if _, _, _, content := read(); content != "Server news" {
+		t.Errorf("staff notice = %q", content)
+	}
+	store.AddNewsAlert("9972", store.NewsAlert{Type: "HEART_RECEIVE", Actor: "9971"}) // hearts send their own push
+	expectNoSessionPush(t, conn)
+}
+
+// TestStaffNoticesReachMutedPlayers: a broadcast and a staff notice reach a player who switched notifications off, on the
+// push type the client shows without asking the switch; the others keep "postbox".
+func TestStaffNoticesReachMutedPlayers(t *testing.T) {
+	inviteAccounts(t, map[string]*store.Account{
+		"sn-9973": {AccessToken: "sn-9973", SessionKey: "sk-sn-9973", Aid: "9973", Name: "Off",
+			Noti: &store.NotiConfig{On: map[string]bool{store.NotiOnline: false}}},
+		"sn-9974": {AccessToken: "sn-9974", SessionKey: "sk-sn-9974", Aid: "9974", Name: "On"},
+	})
+	off, on := inviteeSession(t, "sk-sn-9973"), inviteeSession(t, "sk-sn-9974")
+	check := func(conn net.Conn, catg, pType string) {
+		t.Helper()
+		_, _, payload := readLOPush(t, conn)
+		var got struct {
+			Catg, Content string
+			Params        struct{ PType string }
+		}
+		if err := json.Unmarshal(payload, &got); err != nil || got.Catg != catg || got.Params.PType != pType || got.Content != "Hello" {
+			t.Fatalf("push %s, want %s/%s", payload, catg, pType)
+		}
+	}
+	done := make(chan int, 1)
+	go func() { sent, _ := BroadcastBanner("Hello"); done <- sent }()
+	// The two writes come in map order and a test pipe blocks its writer until it is read.
+	other := make(chan struct{})
+	go func() { defer close(other); check(on, "postbox", "PBO") }()
+	check(off, "treasure_world", "IPC")
+	<-other
+	if sent := <-done; sent != 2 {
+		t.Fatalf("sent = %d, want 2", sent)
+	}
+	go PushNotice("9973", "Hello")
+	check(off, "treasure_world", "IPC")
+}

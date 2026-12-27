@@ -406,12 +406,17 @@ func handleGuestbookReplyWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if targetAid != "" && targetAid != actor.Aid {
+		tap := "" // a guest's answer: the banner opens the entry in the host's own guestbook
+		if targetAid == req.HostAvtNo {
+			tap = req.ParentHistNo
+		}
 		store.AddNewsAlert(targetAid, store.NewsAlert{
 			Type:      "GUESTBOOK_COMMENT_SAVE",
 			At:        economy.NowFunc().UnixMilli(),
 			Actor:     actor.Aid,
 			ActorName: nickname,
 			Ref:       reply.ReplyHistNo,
+			Tap:       tap,
 			Message:   req.Content,
 		})
 	}

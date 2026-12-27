@@ -28,6 +28,20 @@ type NewsAlert struct {
 	CircleBg    string `json:"circleBg,omitempty"`
 	PetName     string `json:"petName,omitempty"`
 	PetCategory string `json:"petCat,omitempty"`
+
+	// Tap is the entry the banner opens when it is not Ref (lpn pushAlert). Never stored.
+	Tap string `json:"-"`
+}
+
+// OnNewsAlert sends the in-game banner of an alert to targetAid (set by lpn). Call it through PushNewsAlert.
+var OnNewsAlert func(targetAid string, alert NewsAlert)
+
+// PushNewsAlert shows alert as a banner to targetAid, if online. AddNewsAlert calls it; the code that stores its alert
+// inside a larger save (AppendNewsAlertLocked) calls it after that save, without holding a lock.
+func PushNewsAlert(targetAid string, alert NewsAlert) {
+	if OnNewsAlert != nil && targetAid != alert.Actor {
+		OnNewsAlert(targetAid, alert)
+	}
 }
 
 // NewsState holds an account's What's NEW read watermarks, seen banner IDs, and personal alerts.
@@ -83,7 +97,7 @@ func AppendNewsAlertLocked(acc *Account, alert NewsAlert) {
 	}
 	ns.NextSn++
 	alert.Sn = strconv.FormatInt(ns.NextSn, 10)
-	alert.Message = truncateNewsRunes(alert.Message, 200)
+	alert.Message, alert.Tap = truncateNewsRunes(alert.Message, 200), ""
 	alerts := make([]NewsAlert, 0, min(len(ns.Alerts)+1, MaxNewsAlerts))
 	alerts = append(alerts, alert)
 	alerts = append(alerts, ns.Alerts...)
@@ -94,24 +108,32 @@ func AppendNewsAlertLocked(acc *Account, alert NewsAlert) {
 	acc.News = ns
 }
 
-// AddNewsAlert records alert on targetAid's account and saves it. Safe no-op for unknown, invalid,
+// AddNewsAlert records alert on targetAid's account, saves it and shows its banner. Safe no-op for unknown, invalid,
 // synthetic, or self-targeted alerts. Must never be called while holding AccountsMu, SocialMu,
 // CirclesMu, or lpn room locks.
 func AddNewsAlert(targetAid string, alert NewsAlert) {
 	if targetAid == "" || targetAid == "0" || targetAid == FriendAID || (alert.Actor != "" && alert.Actor == targetAid) {
 		return
 	}
+	if saveNewsAlert(targetAid, alert) {
+		PushNewsAlert(targetAid, alert)
+	}
+}
+
+func saveNewsAlert(targetAid string, alert NewsAlert) bool {
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
 	acc := AccountByAidLocked(targetAid)
 	if acc == nil {
-		return
+		return false
 	}
 	prev := *acc
 	AppendNewsAlertLocked(acc, alert)
 	if err := SaveLocked(nil, acc); err != nil {
 		*acc = prev
+		return false
 	}
+	return true
 }
 
 // MarkNewsReadLocked advances NewsReadAt ("NEWS") or AlertReadAt ("ALERT") on a cloned NewsState

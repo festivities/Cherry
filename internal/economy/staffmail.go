@@ -168,5 +168,14 @@ func SendStaffMail(m StaffMail, now time.Time) (rec store.MailSend, sent bool, e
 		restoreAccounts(targets, prevs)
 		return store.MailSend{}, false, err
 	}
+	aids := make([]string, len(targets))
+	for i, a := range targets {
+		aids[i] = a.Aid
+	}
+	go func() { // after the unlock; a mail to everyone writes to every player online
+		for _, aid := range aids {
+			store.PushNewsAlert(aid, store.NewsAlert{Type: "POSTBOX_RECEIVE", ActorName: MailSender()})
+		}
+	}()
 	return rec, true, nil
 }

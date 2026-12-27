@@ -85,10 +85,6 @@ const termAllBody = `{"result":{"1":true}}`
 
 const profileBody = `{"result":{"name":"guest","newbie":true}}`
 
-// settingAllBody: notiConfig.onlineNotiYn must be true, or the client drops every session push silently
-// (GetIsEnableOnlinePush 0x1933b84 in IsValidShowPushBannerPopup 0x20eb178; boss-mp-addendum 7), e.g. a boss invite.
-const settingAllBody = `{"result":{"notiFlag":false,"changeCountry":false,"countryName":"","soundConfig":false,"notiConfig":{"onlineNotiYn":true,"ingameNotiYn":true,"squareInvtNotiYn":true},"privacyConfig":{},"roomSize":{"max":0,"cur":0}}}`
-
 const (
 	inviteMissionBody = `{"result":{"inviteCount":0,"achievementList":[]}}`
 	inviteListBody    = `{"result":{"items":[]}}`
@@ -420,7 +416,8 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/v4/eventFlag/flagList", httpx.HandleJSONBody(eventFlagListBody))
 	mux.HandleFunc("/v4/social/terms/sns", handleSnsTerms)
 	mux.HandleFunc("/v4/setting/term/all", httpx.HandleJSONBody(termAllBody))
-	mux.HandleFunc("/v4/setting/all", httpx.HandleJSONBody(settingAllBody))
+	mux.HandleFunc("/v4/setting/all", handleSettingAll)
+	mux.HandleFunc("/v4/setting/notification", handleSettingNotification)
 	mux.HandleFunc("/v4/setting/{platform}/{n}", handleSettingMain)
 	mux.HandleFunc("/v4/sync/friends/", handleFriendSync)
 	mux.HandleFunc("/v4/buddy/list/type/0", handleFriendSync)

@@ -119,6 +119,7 @@ func HeartSend(sender, target string, now time.Time) (sent, questDone bool) {
 // lifetime hearts, and the sender's day as quest/status shows it (Used of Base).
 type PetHeart struct {
 	Sent, QuestDone      bool
+	Owner, Name          string // the pet's owner and the pet's name, when Sent
 	Received, Used, Base int64
 }
 
@@ -143,6 +144,9 @@ func PetHeartSend(sender string, petID int64, now time.Time) PetHeart {
 				owner.Pets = slices.Clone(owner.Pets)
 				owner.Pets[i].Hearts++
 			})
+		}
+		if r.Sent {
+			r.Owner, r.Name = owner.Aid, owner.Pets[i].Name
 		}
 		r.Received = owner.Pets[i].Hearts
 		break

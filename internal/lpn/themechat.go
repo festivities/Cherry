@@ -93,8 +93,9 @@ var (
 
 // loungePush is one 0x1B push: the JSON for one member's session.
 type loungePush struct {
-	to   uint64
-	body []byte
+	to    uint64
+	body  []byte
+	quiet []byte // body without its banner, for a player who switched chat notifications off; nil = no banner in body
 }
 
 // tcReply is a command's answer: the result code, the payload object and the pushes to send once the reply is written.
@@ -355,6 +356,9 @@ func loungePushesLocked(roomID int64, r *loungeRoom, actor uint64, sn int64, msg
 // reports it unsent), and a failed write is logged while the other members still get theirs.
 func sendLoungePushes(pushes []loungePush, logger *log.Logger) {
 	for _, p := range pushes {
+		if p.quiet != nil && !store.NotiOn(strconv.FormatUint(p.to, 10), store.NotiMessage) {
+			p.body = p.quiet
+		}
 		if _, err := sessionPush(p.to, loOpPush, p.body); err != nil {
 			logger.Printf("SESSION themechat push to=%d err=%v", p.to, err)
 		}
