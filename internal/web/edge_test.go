@@ -47,6 +47,8 @@ func TestPlainListenerAnswersOnlyTheClientPaths(t *testing.T) {
 		"/img/read/cherry/popup/9350-0a1b2c3d.png":      true,
 		"/img/read/cherry/news/1970000001-abcd1234.png": true,
 		"/img/read/cherry/circle/logo.png":              true,
+		"/img/read/fishing/cherry_boss_4901.png":        true,
+		"/fishing/cherry_boss_4901.png":                 false,
 		"/img/read/cherry/popupx/9350-0a1b2c3d.png":     false,
 		"/img/read/photozone/x.png":                     false,
 		"/img/read/gardenx/a.mworldpack":                false,

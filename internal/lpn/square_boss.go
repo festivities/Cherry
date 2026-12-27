@@ -166,12 +166,12 @@ func squareBossTry(started bool, boss *economy.FishBoss, left int64) []byte {
 	return pbVar(b, 6, uint64(boss.Reward.CoinsCatch))
 }
 
-// squareBossInfo is FishBossInfo at full HP (rc59 Boss2, rc71 GameData Fish1). The picture is a
-// Cherry-made fish picture (economy.FishImageURL serves the boss id too).
+// squareBossInfo is FishBossInfo at full HP (rc59 Boss2, rc71 GameData Fish1). The picture path must stay
+// economy.BossImageURL: loading it in the lobby creates the folder the catch page needs to close.
 func squareBossInfo(boss *economy.FishBoss) []byte {
 	b := pbVar(nil, 1, uint64(boss.Boss.ID))
 	b = pbLen(b, 2, []byte(boss.Boss.Name))
-	b = pbLen(b, 3, []byte(economy.FishImageURL(boss.Boss.ID)))
+	b = pbLen(b, 3, []byte(economy.BossImageURL(boss.Boss.ID)))
 	b = pbVar(b, 4, uint64(boss.Boss.MaxHp))
 	b = pbVar(b, 5, uint64(boss.Boss.MaxHp)) // CurrentHp: whole in the lobby and at the start
 	return pbLen(b, 6, []byte(boss.Boss.Explain))

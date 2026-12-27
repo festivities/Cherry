@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"cherry/internal/economy"
 	"cherry/internal/httpx"
 	"cherry/internal/lpn"
 	"cherry/internal/store"
@@ -1716,6 +1717,36 @@ func TestPlayDetailLPRmchatBody(t *testing.T) {
 	}
 	if g := b.Result.GameInfo; g.GameID != "lp_rmchat" || !g.Executable || g.UnderMaintenance || g.MinVersion != "" {
 		t.Fatalf("gameInfo = %+v", g)
+	}
+}
+
+// TestBossLobbyPictureServed: the boss lobby's picture is a relative path under fishing/ (the client then creates
+// cache/fishing, without which the catch page never closes on Android) and is served at the static base, with the iOS
+// prefix too, as a static read. Nothing else is served under /fishing/.
+func TestBossLobbyPictureServed(t *testing.T) {
+	testutil.RequireArchive(t)
+	pic := economy.BossImageURL(economy.ActiveFishBoss().Boss.ID)
+	if !strings.HasPrefix(pic, "fishing/") {
+		t.Fatalf("boss lobby picture = %q, want a relative path under fishing/", pic)
+	}
+	for name, c := range map[string]struct {
+		h    http.Handler
+		path string
+	}{"https": {NewGameMux(nil), "/" + pic}, "https ios": {NewGameMux(nil), "/img/read/" + pic}, "plain ios": {NewPlainMux(), "/img/read/" + pic}} {
+		req := httptest.NewRequest(http.MethodGet, c.path, nil)
+		if !httpx.IsStaticGET(req) {
+			t.Errorf("%s: %s is not a static read", name, c.path)
+		}
+		rec := httptest.NewRecorder()
+		c.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" {
+			t.Errorf("%s: %s = %d %q, want 200 image/png", name, c.path, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+	rec := httptest.NewRecorder()
+	NewMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/fishing/fishing_boss.png", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("/fishing/fishing_boss.png = %d, want 404", rec.Code)
 	}
 }
 

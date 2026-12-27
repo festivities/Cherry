@@ -45,9 +45,9 @@ func plainPathAllowed(path string) bool {
 	if strings.HasPrefix(rest, "arts_") || strings.HasPrefix(rest, "notice/") {
 		return true
 	}
-	// The season, operator popup, quest, news, and circle pictures (relative paths under the static base). GET only: the handlers 404 the rest.
+	// The season, operator popup, quest, news, circle and boss lobby pictures (relative paths under the static base). GET only: the handlers 404 the rest.
 	if strings.HasPrefix(rest, "cherry/event/") || strings.HasPrefix(rest, "cherry/popup/") || strings.HasPrefix(rest, "cherry/quest/") ||
-		strings.HasPrefix(rest, "cherry/news/") || strings.HasPrefix(rest, "cherry/circle/") || strings.HasPrefix(rest, "cherry/badge/") || strings.HasPrefix(rest, "cherry/avatar/") {
+		strings.HasPrefix(rest, "cherry/news/") || strings.HasPrefix(rest, "cherry/circle/") || strings.HasPrefix(rest, "cherry/badge/") || strings.HasPrefix(rest, "cherry/avatar/") || strings.HasPrefix(rest, "fishing/") {
 		return true
 	}
 	if pic, ok := strings.CutPrefix(rest, "lineplay/pr/"); ok && pic != "upload.nhn" {

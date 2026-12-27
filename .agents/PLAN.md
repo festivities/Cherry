@@ -32,6 +32,8 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Backups:** the next weekly B2 run is Monday 2026-12-28 06:00.
 - **Local dataset:** the next `cherry-assets export -base` is `%TEMP%\opencode\cherry\froggie-diff-20261227\froggie-1.tar.plan.tsv` (= production). The converted-items tree was rebuilt (966 → 360 ids); the old one is in `generated-pre-froggie\` there.
 
+**Since the handoff (2026-12-27 ~17:00): the Boss Fish catch page never closed on Android** (player report, avatar 15731). Fixed in the repo, gate green, **not deployed: needs the owner's go**. No schema, config or asset change, so `cherry-deploy --rollback` alone works; players need no new app. Cause and rule: REFERENCE "Square boss fishing, solo". Not device-tested. To check after the deploy: Android catches in the log should show `SQUARE enter … theme=6` right after `boss leave` (a restart shows `GARDEN leave` first).
+
 **Next:**
 1. **"Worn items" and Style Magazine have no word from a player yet.** Not seen on a phone: how the two pages look, "Buy now" in the list, registering a style and opening it as somebody else. The client's own limits are in REFERENCE (same sex only, not on official accounts; a face says "not for sale").
 2. **The Guestbook crash fix (`77a8f8d`) has no phone confirmation yet.** The drawn whole-body pictures do show. To judge the crash from the logs: the guestbook as the last request before the app starts again within 60 s, on Android, against the numbers in REFERENCE "News"; judge each open by the page as it was then.
@@ -79,7 +81,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **A refusal by the auto-mode classifier** (it refused a commit + push once on 2026-12-10; the owner then allowed it): never work around it. Give the owner the command to run with `!`, or ask.
 - **The host's read-only tool refuses chained commands with `curl` or `systemctl`:** use the run tool for such read-only checks (`cherry.commit`, `/healthz`, `is-active`).
 - **The current hour's log is gzipped when the hour ends:** a check across the full hour must read both the `.log.gz` and the new `.log`.
-- **The whole gate in two minutes:** `bash %TEMP%\opencode\cherry\gate.sh <scratch folder>` runs every part of the gate side by side (big packages in chunks of `-test.list` with prebuilt race binaries) and prints one line per part. Keep checks and measurements to about a minute the same way: split what is independent, never skip it.
+- **The whole gate in two minutes:** `bash %TEMP%\opencode\cherry\gate.sh <scratch folder>` runs every part of the gate side by side (about 85 s since 2026-12-27) (big packages in chunks of `-test.list` with prebuilt race binaries) and prints one line per part. Keep checks and measurements to about a minute the same way: split what is independent, never skip it.
 - **A docs or code commit refused by the auto-mode classifier** happened twice on 2026-12-27 (commit plus push in one command); the owner allowed the exact command and it went through on the retry.
 - **A log question over many hours:** each hour's file is large. Run a script with `systemd-run` and `nice -n 19`, and pick sample hours instead of scanning all 14 days (one full scan was stopped after 10 minutes).
 - **Date-driven features** (`calendars.json` seasons) can break without a deploy: when something fails "by itself", compare the start time with the season windows first.

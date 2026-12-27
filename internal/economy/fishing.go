@@ -414,6 +414,18 @@ func FishImageURL(id int64) string {
 	return "https://play-static.line-scdn.net/cherry/fish/" + strconv.FormatInt(id, 10) + ".png"
 }
 
+// bossPicturePrefix is the route of the boss lobby's picture (BossImageURL).
+const bossPicturePrefix = "/fishing/cherry_boss_"
+
+// BossImageURL is the picture of boss id in the boss lobby (served by HandleFishImage). It is RELATIVE and under fishing/
+// on purpose: the client stores a relative picture in its cache folder under the same path and creates the folder for it.
+// The catch page ("You caught the Boss Fish!") saves a photo as cache/fishing/fishing_boss.png and goes on only when that
+// worked; Android does not create the folder there, so without this picture the page never closes (REFERENCE "Square
+// boss fishing").
+func BossImageURL(id int64) string {
+	return strings.TrimPrefix(bossPicturePrefix, "/") + strconv.FormatInt(id, 10) + ".png"
+}
+
 // fishPictureTint is the colour of the picture with id: a fish of the book, or the boss.
 func fishPictureTint(id int64) (color.NRGBA, bool) {
 	for _, fd := range ActiveFishing().Fish {
@@ -425,7 +437,7 @@ func fishPictureTint(id int64) (color.NRGBA, bool) {
 }
 
 // HandleFishImage serves GET /cherry/fish/orig/<name> (allowlisted original PNGs from cache/fishing)
-// and GET /cherry/fish/<id>.png (the tinted silhouette for Porcupinefish and boss fish).
+// and GET /cherry/fish/<id>.png (the tinted silhouette for Porcupinefish and boss fish), the latter also at BossImageURL's path.
 func HandleFishImage(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.NotFound(w, r)
@@ -445,7 +457,8 @@ func HandleFishImage(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(b)
 		return
 	}
-	id, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/cherry/fish/"), ".png"), 10, 64)
+	name := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/cherry/fish/"), bossPicturePrefix)
+	id, err := strconv.ParseInt(strings.TrimSuffix(name, ".png"), 10, 64)
 	tint, found := fishPictureTint(id)
 	if err != nil || !found {
 		http.NotFound(w, r)

@@ -27,6 +27,8 @@ func bossBattle(t *testing.T, c *sqClient, aid uint64) []byte {
 	c.send(46, nil)
 	if id, lobby := c.read(); id != 59 || squareUint(t, lobby, 1) != squareBossRoomState {
 		t.Fatalf("lobby = %d/%x", id, lobby)
+	} else if pic, _, _ := pbBytesField(squareNested(t, lobby, 2), 3); string(pic) != economy.BossImageURL(economy.ActiveFishBoss().Boss.ID) {
+		t.Fatalf("lobby boss picture = %q, want the relative fishing/ path", pic)
 	}
 	c.send(47, pbVar(nil, 1, squareBossStateStart))
 	id, battle := c.read()

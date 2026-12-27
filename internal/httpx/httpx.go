@@ -164,7 +164,7 @@ func IsItemNameLookup(r *http.Request) bool {
 
 // staticPrefixes are the GET paths that serve files: the asset store, the Cherry pictures, the butler voice packs and the
 // profile and diary pictures. Everything else is a game request.
-var staticPrefixes = []string{"/arts_", "/img/read/", "/notice/", "/cherry/", "/web/", "/lineplay/", "/r/lineplay/", "/v4/resource/splash/", "/butler_voice_master/"}
+var staticPrefixes = []string{"/arts_", "/img/read/", "/notice/", "/cherry/", "/fishing/", "/web/", "/lineplay/", "/r/lineplay/", "/v4/resource/splash/", "/butler_voice_master/"}
 
 // IsStaticGET reports whether r is a file read the limits exempt: a GET or HEAD of a static prefix, or a map pack ("/../").
 func IsStaticGET(r *http.Request) bool {

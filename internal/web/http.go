@@ -391,6 +391,7 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/v4/create/complete", handleCreateComplete)
 	mux.HandleFunc("/arts_session/sckey.enc", lpn.HandleSckeyEnc)
 	mux.HandleFunc("/cherry/fish/", economy.HandleFishImage)
+	mux.HandleFunc("/fishing/", economy.HandleFishImage) // the boss lobby's picture (economy.BossImageURL)
 	mux.HandleFunc("/cherry/fishing/", economy.HandleFishingItemImage)
 	mux.HandleFunc("/cherry/butler/", economy.HandleButlerImage)
 	mux.HandleFunc("/butler_voice_master/", economy.HandleButlerVoiceZip) // a voice pack zip (butler-robo-spec 1.4)
