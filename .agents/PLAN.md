@@ -78,6 +78,12 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Date-driven features** (`calendars.json` seasons) can break without a deploy: when something fails "by itself", compare the start time with the season windows first.
 - **An asset update of any size:** `froggie-diff-20261227\scripts\froggie-host.py` has stage, apply, verify and rollback (580,000 files in about 4 minutes; change its constants), `hosttest.py` beside it rehearses all four on a small fake host. A shell loop per file is far too slow. Send files to `/home/cherry/logs/` (3.2 GB took 3 minutes).
 
+### HANDOFF ACCEPTED — 2026-12-27 (Claude Code, main agent; the owner asked for all work as the main agent this session)
+
+- `main` = `origin/main` = `1a99cb6`; the 10 files without a content difference are still in the tree. Production was not checked.
+- **Guestbook entries keep the outfit they were written in (owner's decision). Built, gate green, NOT deployed: needs the owner's go.** REFERENCE "Guestbook whole-body pictures". Older entries have no recorded outfit and keep following the current one (owner's choice). No schema, config or asset change: `cherry-deploy --rollback` alone works, and entries written meanwhile keep their look for the next deploy.
+- **After the deploy:** write an entry, change clothes, open the Guestbook again: the entry keeps the first outfit, the write cell shows the new one. Not device-tested.
+
 ## Status (revised 2026-11-30)
 
 Milestones M0–M4 (boot configuration, guest login, avatar creation, Garden, Closet) were runtime-confirmed between 2026-09-21 and 2026-09-30. Every feature described in REFERENCE.md "Feature reference" is built and live in production unless its section says otherwise (device-unproven parts are marked there); open device checks and open work are in the handoff block above and in Roadmap 6–7 below. The per-feature verification table (2026-10-05 → 2026-11-28: each feature with its device runs and commits) moved verbatim to HISTORY "Docs revision 2026-11-30".

@@ -34,6 +34,16 @@ type SavedGuestbookEntry struct {
 	IsPenalty                    bool             `json:"isPenalty"`
 	GuestIsExist                 bool             `json:"guestIsExist"`
 	Reply                        []GuestbookReply `json:"reply"`
+	// Look is what the guest wore when they wrote the entry; nil for entries older than 2026-12-27. Never edited in place.
+	Look *GuestbookLook `json:"look,omitempty"`
+}
+
+// GuestbookLook is an avatar's appearance at one moment: the AccountSnapshot fields its picture is drawn from.
+type GuestbookLook struct {
+	Gender    string                `json:"gender"`
+	Skin      string                `json:"skin"`
+	ItemCodes []string              `json:"items"`
+	DyeColors map[string][]DyeColor `json:"dyes,omitempty"` // worn items only
 }
 
 type GuestbookRow struct {

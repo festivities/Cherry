@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"cherry/internal/assets"
 	"cherry/internal/itemcode"
@@ -69,11 +70,14 @@ func (l AvatarLook) Key() string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// avatarKeep bounds the cached pictures of one avatar (about 45 KB each).
+const avatarKeep = 20
+
 // avatarSlots bounds the pictures drawn at once in the process.
 var avatarSlots = make(chan struct{}, 2)
 
 // AvatarPNG is look's picture for avatar aid (digits), drawn once and cached as dp-cache/avatar/<aid>/<key>.png. An
-// avatar keeps one picture: a new look replaces the old file.
+// avatar keeps its newest avatarKeep pictures; an older one is drawn again when a Guestbook entry needs it.
 func AvatarPNG(aid string, look AvatarLook) ([]byte, bool) {
 	dir := filepath.Join(DpCacheDir, "avatar", aid)
 	path := filepath.Join(dir, look.Key()+".png")
@@ -101,13 +105,28 @@ func AvatarPNG(aid string, look AvatarLook) ([]byte, bool) {
 		return nil, false
 	}
 	if DpCacheDir != "" && os.MkdirAll(dir, 0o755) == nil {
-		old, _ := os.ReadDir(dir)
 		dpAtomicWrite(path, buf.Bytes())
-		for _, f := range old {
-			_ = os.Remove(filepath.Join(dir, f.Name()))
-		}
+		avatarPrune(dir)
 	}
 	return buf.Bytes(), true
+}
+
+// avatarPrune deletes all but the newest avatarKeep files of dir.
+func avatarPrune(dir string) {
+	files, _ := os.ReadDir(dir)
+	if len(files) <= avatarKeep {
+		return
+	}
+	drawn := func(f os.DirEntry) time.Time {
+		if info, err := f.Info(); err == nil {
+			return info.ModTime()
+		}
+		return time.Time{}
+	}
+	sort.SliceStable(files, func(i, j int) bool { return drawn(files[i]).After(drawn(files[j])) })
+	for _, f := range files[avatarKeep:] {
+		_ = os.Remove(filepath.Join(dir, f.Name()))
+	}
 }
 
 // avSkinColors is g_akHBC (0x3c11950), the human body colours by skin index.

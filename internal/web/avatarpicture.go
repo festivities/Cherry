@@ -14,9 +14,10 @@ import (
 	"cherry/internal/thumbs"
 )
 
-// The Guestbook's whole-body pictures, drawn by Cherry in the outfit the avatar wears now (player request and owner's
-// decision, 2026-12-27). The Guestbook is the one screen that shows a whole-body picture file; the client only uploads one
-// when the player takes a profile picture. Its cells download guestWholeProfile (entries) or the viewer's own wholeProfile
+// The Guestbook's whole-body pictures, drawn by Cherry (player request and owner's decision, 2026-12-27): an entry shows
+// what its writer wore when they wrote it (store.GuestbookLook), an entry from before that was kept what they wear now.
+// The Guestbook is the one screen that shows a whole-body picture file; the client only uploads one when the player takes a
+// profile picture. Its cells download guestWholeProfile (entries) or the viewer's own wholeProfile
 // (write cell) from the static base when the obsWholeBody… field beside it is empty, and keep it by path. Every other
 // screen shows the head picture the player chose.
 
@@ -72,9 +73,55 @@ func avatarPicturePath(acc store.AccountSnapshot) string {
 	return strings.TrimPrefix(avatarPictureRoute, "/") + acc.Aid + "-" + avatarLookOf(acc).Key() + ".png"
 }
 
-// handleAvatarPicture is GET /cherry/avatar/<aid>-<key>.png. A key of an earlier outfit (a list the client loaded before
-// the change) gets the current picture. What Cherry cannot draw falls back to the player's own whole-body picture, then
-// to the client's silhouette.
+// guestbookLookOf is what avatar aid wears now, to be kept with a new Guestbook entry. It reads the account itself:
+// AccountForRequest's snapshot has no dyes.
+func guestbookLookOf(aid string) *store.GuestbookLook {
+	acc, ok := store.AccountByAvatarID(aid)
+	if !ok {
+		return nil
+	}
+	look := &store.GuestbookLook{Gender: acc.Gender, Skin: acc.Skin, ItemCodes: acc.ItemCodes}
+	for _, code := range acc.ItemCodes {
+		if dyes := acc.DyeColors[code]; len(dyes) > 0 {
+			if look.DyeColors == nil {
+				look.DyeColors = map[string][]store.DyeColor{}
+			}
+			look.DyeColors[code] = slices.Clone(dyes)
+		}
+	}
+	return look
+}
+
+// wearing is acc in look; a nil look leaves what it wears now.
+func wearing(acc store.AccountSnapshot, look *store.GuestbookLook) store.AccountSnapshot {
+	if look != nil {
+		acc.Gender, acc.Skin, acc.ItemCodes, acc.DyeColors = look.Gender, look.Skin, look.ItemCodes, look.DyeColors
+	}
+	return acc
+}
+
+// guestbookLookByKey finds the look with key among the Guestbook entries acc wrote.
+// ponytail: scans every entry, as the list route does; index the looks by avatar if the Guestbook grows tenfold.
+func guestbookLookByKey(acc store.AccountSnapshot, key string) (thumbs.AvatarLook, bool) {
+	var looks []*store.GuestbookLook
+	store.SocialMu.Lock()
+	for i := range store.GuestbookEntries {
+		if e := &store.GuestbookEntries[i]; e.Look != nil && e.GuestAvtNo == acc.Aid {
+			looks = append(looks, e.Look)
+		}
+	}
+	store.SocialMu.Unlock()
+	for _, l := range looks {
+		if look := avatarLookOf(wearing(acc, l)); look.Key() == key {
+			return look, true
+		}
+	}
+	return thumbs.AvatarLook{}, false
+}
+
+// handleAvatarPicture is GET /cherry/avatar/<aid>-<key>.png: the outfit worn now or one kept with a Guestbook entry. Any
+// other key (a list the client loaded before a change) gets the current picture. What Cherry cannot draw falls
+// back to the player's own whole-body picture, then to the client's silhouette.
 func handleAvatarPicture(w http.ResponseWriter, r *http.Request) {
 	name, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, avatarPictureRoute), ".png")
 	aid, key, dash := strings.Cut(name, "-")
@@ -88,6 +135,11 @@ func handleAvatarPicture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	look := avatarLookOf(acc)
+	if key != look.Key() {
+		if kept, ok := guestbookLookByKey(acc, key); ok {
+			look = kept
+		}
+	}
 	if b, ok := thumbs.AvatarPNG(acc.Aid, look); ok {
 		w.Header().Set("Content-Type", "image/png")
 		if key == look.Key() {

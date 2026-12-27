@@ -22,8 +22,8 @@ import (
 // economy.newsDefaultIcon (player report 2026-12-27).
 const noWholeBodyPicture = "cherry/quest/diary_guestbook_blind_avatar.png"
 
-// guestbookRowOf builds a guestbook response row with the guest's live profile picture and drawn whole body
-// (avatarpicture.go). Never call under SocialMu because AccountByAvatarID acquires AccountsMu.
+// guestbookRowOf builds a guestbook response row with the guest's live profile picture and their whole body
+// drawn in the outfit of the entry (avatarpicture.go). Never call under SocialMu because AccountByAvatarID acquires AccountsMu.
 func guestbookRowOf(entry store.SavedGuestbookEntry) store.GuestbookRow {
 	row := entry.Row()
 	row.GuestWholeProfile, row.ObsWholeBodyProfilePath = noWholeBodyPicture, ""
@@ -31,7 +31,7 @@ func guestbookRowOf(entry store.SavedGuestbookEntry) store.GuestbookRow {
 		if img, _, bg := acc.ProfileImage.Fields(); img != "" {
 			row.GuestProfile, row.GuestBg, row.ObsProfileImagePath = img, bg, img
 		}
-		row.GuestWholeProfile = avatarPicturePath(acc)
+		row.GuestWholeProfile = avatarPicturePath(wearing(acc, entry.Look))
 	}
 	return row
 }
@@ -71,6 +71,7 @@ func handleGuestbookWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	look := guestbookLookOf(actor.Aid) // takes AccountsMu, so before SocialMu
 	store.SocialMu.Lock()
 	if capsOn() && entriesToday(actor.Aid, todayKey()) >= maxEntriesPerDay {
 		store.SocialMu.Unlock()
@@ -98,7 +99,7 @@ func handleGuestbookWrite(w http.ResponseWriter, r *http.Request) {
 		GuestProfile: "", GuestBg: "", GuestWholeProfile: "", ObsProfileImagePath: "",
 		ObsWholeBodyProfileImagePath: "", Content: req.Content,
 		RegYmdt: strconv.FormatInt(time.Now().UnixMilli(), 10), Secret: *req.Secret,
-		Blind: false, IsPenalty: false, GuestIsExist: true, Reply: []store.GuestbookReply{},
+		Blind: false, IsPenalty: false, GuestIsExist: true, Reply: []store.GuestbookReply{}, Look: look,
 	}
 	store.GuestbookEntries = append([]store.SavedGuestbookEntry{entry}, store.GuestbookEntries...)
 	err = store.SaveSocialLocked(store.SocialChange{Entries: []string{entry.GuestHistNo}, Scalars: true})
