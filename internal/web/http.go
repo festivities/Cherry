@@ -95,8 +95,8 @@ const (
 const badgeInfosBody = `{"result":{"NEWS":0,"CHAT":0,"NFRD":0,"IFRD":0,"GIFT":0,"POSTBOX":0,"CSET":0,"FACE":0,"ROOM":0,"ALERT":0}}`
 
 // menuLinks is the home menu in display order: the original MENU (the owner's screenshots, 2026-12-28) without the cells the
-// owner left out (Charge, VIP, Cherry's Special Lesson, Notices, LINE Official Account), then the five screens no other
-// button of the client opens. The link type selects the client's screen and the row id is its position, so both stay in
+// owner left out (Charge, VIP, Cherry's Special Lesson, Notices, LINE Official Account), then four screens no other button
+// of the client opens (a fifth, the VIP Lounge, is an empty room here: dropped by the owner). The link type selects the client's screen and the row id is its position, so both stay in
 // code; labels and pictures are operator data (data/menu.json). The client puts its own Profile cell first.
 var menuLinks = []string{
 	"goSomewhere(diary)",
@@ -120,7 +120,6 @@ var menuLinks = []string{
 	"goSomewhere(jackpotspin)",
 	"goSomewhere(loungeChat)",
 	"goSomewhere(randomRoom)",
-	"goSomewhere(viplounge)",
 }
 
 // homeLinks are the screens Cherry can open by link type: the MENU, SHOP and EVENT cells and the staff Garden buttons
