@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"cherry/internal/httpx"
-	"cherry/internal/itemcode"
 )
 
 // InitAvatarBaseItem @0x29a7f84 (called from AvActorManager::Initialize): three lists, one per AvActor::GetSex
@@ -50,12 +49,10 @@ func IsSkinItemCode(code string) bool {
 	return len(code) == 6 && strings.HasPrefix(code, "SKN") && httpx.IsAllDigits(code[3:])
 }
 
-// AvatarOutfitSkips reports whether save/v2 keeps code out of the saved outfit: a skin code (the skin stays as it is), a base
-// item of the account's gender (every account skips the human bases; an ANIMAL also its animal base, see IsAvatarBaseItem) or
-// an item of the other species (itemcode.Fits). Those are dropped, not refused: players bought some while Cherry allowed it, and
-// a refusal would fail the save of the whole outfit.
+// AvatarOutfitSkips reports whether save/v2 keeps code out of the saved outfit: a skin code (the skin stays as it is) or a base
+// item of the account's gender (every account skips the human bases; an ANIMAL also its animal base, see IsAvatarBaseItem).
 func AvatarOutfitSkips(gender, code string) bool {
-	return IsSkinItemCode(code) || IsAvatarBaseItem(gender, code) || !itemcode.Fits(gender == "ANIMAL", code)
+	return IsSkinItemCode(code) || IsAvatarBaseItem(gender, code)
 }
 
 // SetAvatarOutfitLocked replaces acc's equipped codes with outfit under save/v2's rules: the skipped codes (AvatarOutfitSkips)
@@ -77,10 +74,7 @@ func SetAvatarOutfitLocked(acc *Account, outfit []string) error {
 	return nil
 }
 
-// AppearanceItemCodes is what an avatar shows: its equipped items without those of the other species (outfits saved before
-// 2026-12-27 can hold some), and the base clothes in the slots left empty.
 func AppearanceItemCodes(gender string, equipped []string) []string {
-	equipped = slices.DeleteFunc(slices.Clone(equipped), func(c string) bool { return !itemcode.Fits(gender == "ANIMAL", c) })
 	have := map[string]bool{}
 	for _, c := range equipped {
 		s := ItemSlot(c)
@@ -93,7 +87,7 @@ func AppearanceItemCodes(gender string, equipped []string) []string {
 	if base == nil {
 		base = AvatarBaseItems["FEMALE"]
 	}
-	out := equipped
+	out := append([]string(nil), equipped...)
 	for _, c := range base {
 		if have[ItemSlot(c)] {
 			continue

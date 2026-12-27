@@ -1027,7 +1027,8 @@ func TestCreateAvatarNumericItemCodes(t *testing.T) {
 }
 
 // TestCreateAvatarDropsCodesOfTheOtherSpecies: creation keeps the sex's own parts and drops the others instead of failing.
-// (itemcode.Fits).
+// An ANIMAL keeps no hair or human face (itemcode.HumanOnly); a human keeps no animal face, ear or tail part
+// (itemcode.AnimalOnly). Clothes stay for both.
 func TestCreateAvatarDropsCodesOfTheOtherSpecies(t *testing.T) {
 	accessToken := guestGenerate(t)
 	token := avAuthValue(t, createSession(t, accessToken))
@@ -1037,7 +1038,7 @@ func TestCreateAvatarDropsCodesOfTheOtherSpecies(t *testing.T) {
 	}{
 		{"ANIMAL", "ANIMAL", []string{"CUHA00001", "CUHE0000M", "CUEY0000Q", "CAFA0000S", "CATO000GR"}, []string{"CAFA0000S", "CATO000GR"}},
 		{"FEMALE", "FEMALE", []string{"CUHA0003L", "CAEY0000D", "CATL00006", "CUON001CH"}, []string{"CUHA0003L", "CUON001CH"}},
-		{"MALE", "MALE", []string{"CUEY0000Q", "CAMO00002", "CANO00001", "CATO000IU"}, []string{"CUEY0000Q"}},
+		{"MALE", "MALE", []string{"CUEY0000Q", "CAMO00002", "CANO00001", "CATO000IU"}, []string{"CUEY0000Q", "CATO000IU"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			payload, err := json.Marshal(map[string]any{"name": "Fit", "avatarType": c.avatarType, "nationCode": "JP", "skinColor": 1, "itemCodes": c.sent, "useMid": true})

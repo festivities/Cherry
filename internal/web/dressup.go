@@ -274,7 +274,7 @@ func unlistedCreationCodes(codes []string) int {
 		// CUEY00002, CUHE0000L, CUMO00002, CUNO00001). Creation items recycle for nothing in identity mode, so a face code
 		// gains nothing to sell. ponytail: any human or animal face/ear/tail code passes; narrow to the client's own face
 		// list once it is extracted.
-		if !allowed[code] && !store.IsBasicFaceItemCode(code) && !itemcode.AnimalPart(code) {
+		if !allowed[code] && !store.IsBasicFaceItemCode(code) && !itemcode.AnimalOnly(code) {
 			n++
 		}
 	}

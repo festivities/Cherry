@@ -2,18 +2,25 @@ package itemcode
 
 import "testing"
 
-// TestSpeciesRule: worn items fit one species only, everything else fits both.
+// TestSpeciesRule: hair and human faces are human-only, animal face, ear and tail parts are animal-only, clothes are
+// neither, and a code of the wrong shape is neither.
 func TestSpeciesRule(t *testing.T) {
 	for _, c := range []struct {
-		code                string
-		human, animal, part bool
+		code          string
+		human, animal bool
 	}{
-		{"CUHA00001", true, false, false}, {"CUEY0000Q", true, false, false}, {"CUTO00001", true, false, false}, {"CUAH004JH", true, false, false},
-		{"CAFA0000S", false, true, true}, {"CATL00006", false, true, true}, {"CATO000GR", false, true, false}, {"CASH00001", false, true, false},
-		{"RUCH00001", true, true, false}, {"PUPE0000G", true, true, false}, {"SKN001", true, true, false}, {"", true, true, false},
+		{"CUHA00001", true, false}, {"CUHE0000M", true, false}, {"CUEY0000Q", true, false}, {"CUMO0000C", true, false},
+		{"CUNO00006", true, false}, {"CUEB0000A", true, false},
+		{"CAFA0000S", false, true}, {"CAEY0000D", false, true}, {"CAMO00002", false, true}, {"CAEA0000E", false, true},
+		{"CATL00006", false, true}, {"CANO00001", false, true},
+		{"CUTO00001", false, false}, {"CATO000GR", false, false}, {"CUAH004JH", false, false}, {"CAPA000BP", false, false},
+		{"CASH00001", false, false}, {"RUCH00001", false, false}, {"", false, false}, {"CUHA0000", false, false},
 	} {
-		if Fits(false, c.code) != c.human || Fits(true, c.code) != c.animal || AnimalPart(c.code) != c.part {
-			t.Errorf("%q: human %v, animal %v, part %v", c.code, Fits(false, c.code), Fits(true, c.code), AnimalPart(c.code))
+		if got := HumanOnly(c.code); got != c.human {
+			t.Errorf("HumanOnly(%q) = %v, want %v", c.code, got, c.human)
+		}
+		if got := AnimalOnly(c.code); got != c.animal {
+			t.Errorf("AnimalOnly(%q) = %v, want %v", c.code, got, c.animal)
 		}
 	}
 }

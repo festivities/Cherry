@@ -722,8 +722,8 @@ func checkTreasureData(t *TreasureData) error {
 			switch {
 			case !treasureNPCItemCode(code):
 				return fmt.Errorf("npcs[%d].items[%d] %q is not a clothing or face item code", i, j, code)
-			case !itemcode.Fits(false, code):
-				return fmt.Errorf("npcs[%d].items[%d] %q is an animal item; a human portrait cannot wear it", i, j, code)
+			case itemcode.AnimalOnly(code): // a human portrait cannot wear an animal part (the species rule of internal/itemcode)
+				return fmt.Errorf("npcs[%d].items[%d] %q is an animal part; a human portrait cannot wear it", i, j, code)
 			}
 		}
 	}

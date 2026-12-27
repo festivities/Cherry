@@ -673,8 +673,8 @@ func TestGachaOddsPage(t *testing.T) {
 	}
 }
 
-// An animal never draws a human item (itemcode.Fits): 200 pulls see only the three furniture items, while a human with the
-// same seed draws CUHA00001 (hair). With the furniture excluded, an animal's pull is refused unpaid.
+// An animal never draws the hair or human-face item (itemcode.HumanOnly): 200 pulls see only the other five items, while a
+// human with the same seed draws CUHA00001 (hair). With every non-hair item excluded, an animal's pull is refused unpaid.
 func TestGachaAnimalNeverDrawsHumanOnly(t *testing.T) {
 	gachaFixture(t)
 	acc := gachaAccount(t, 30000, nil)
@@ -700,18 +700,18 @@ func TestGachaAnimalNeverDrawsHumanOnly(t *testing.T) {
 		}
 		return seen
 	}
-	if seen := pulls("ANIMAL"); len(seen) != 3 || seen["RUTD00005"] == 0 || seen["RUWA000HR"] == 0 || seen["RUGO00002"] == 0 {
-		t.Errorf("animal pulls = %v, want the three furniture items only", seen)
+	if seen := pulls("ANIMAL"); seen["CUHA00001"] != 0 || len(seen) != 5 {
+		t.Errorf("animal pulls = %v, want the five non-hair items only", seen)
 	}
 	if seen := pulls("FEMALE"); seen["CUHA00001"] == 0 {
 		t.Errorf("human pulls = %v, want CUHA00001 drawn", seen)
 	}
 
-	// All the furniture excluded: the animal's pool is empty, so the pull is refused and nothing is charged.
+	// Every non-hair item excluded: the animal's pool is empty, so the pull is refused and nothing is charged.
 	g := ActiveGacha()
 	oldExclude := g.Exclude
 	t.Cleanup(func() { g.Exclude = oldExclude })
-	g.Exclude = []string{"RUTD00005", "RUWA000HR", "RUGO00002"}
+	g.Exclude = []string{"CUTO00001", "RUTD00005", "RUWA000HR", "CUON004TV", "RUGO00002"}
 	store.AccountsMu.Lock()
 	acc.Gender = "ANIMAL"
 	store.AccountsMu.Unlock()
@@ -725,7 +725,7 @@ func TestGachaAnimalNeverDrawsHumanOnly(t *testing.T) {
 }
 
 // TestGachaListsHideHumanOnlyFromAnimal: the gacha detail and odds page are built per request. An animal's pool has no
-// hair (itemcode.Fits): its collection drops CUHA00001 (a human's keeps it) and its odds page counts one normal item
+// hair (itemcode.HumanOnly): its collection drops CUHA00001 (a human's keeps it) and its odds page counts one normal item
 // fewer. The list row shows a RARE item first, so it is the same for both.
 func TestGachaListsHideHumanOnlyFromAnimal(t *testing.T) {
 	gachaFixture(t)

@@ -14,7 +14,6 @@ import (
 
 	"cherry/data"
 	"cherry/internal/httpx"
-	"cherry/internal/itemcode"
 	"cherry/internal/opdata"
 	"cherry/internal/store"
 )
@@ -134,9 +133,6 @@ func (v styleView) has(code string) bool {
 func (v styleView) slot(s store.StyleSlot) styleSlotOut {
 	out := styleSlotOut{SlotID: s.ID, BookmarkYn: s.Bookmark, StyleName: s.Name, StyleSlotItems: make([]styleItemOut, 0, len(s.Items))}
 	for _, it := range s.Items {
-		if !itemcode.Fits(v.acc.Gender == "ANIMAL", it.ItemCode) {
-			continue // saved before 2026-12-27, when the Closet took the other species' items
-		}
 		row := styleItemOut{ItemCode: it.ItemCode, InventorySeq: strconv.FormatInt(it.InventorySeq, 10),
 			ColorAndTransparencies: []store.DyeColor{}, ChangedColorAndTransparencies: []store.DyeColor{}}
 		if serial, owned := v.serials[it.ItemCode]; owned {

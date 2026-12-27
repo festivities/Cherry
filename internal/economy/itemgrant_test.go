@@ -9,8 +9,7 @@ import (
 )
 
 // TestItemGrantHumanOnlyPaysSellBackForAnimal: an item an ANIMAL cannot wear is not granted. Its sell-back Gems come back
-// in the grant's own ledger line, which names the code; a human gets the hair. A player's gift sent before the
-// rule is granted all the same: it pays nothing, so refusing it would lose it.
+// in the grant's own ledger line, which names the code; a human gets the hair, and an animal still gets a top.
 func TestItemGrantHumanOnlyPaysSellBackForAnimal(t *testing.T) {
 	shopFixture(t, map[string][]string{"dress/225000001": {"dp.png"}, "custom/224400001": {"dp.png"}})
 	for _, c := range []struct {
@@ -19,7 +18,7 @@ func TestItemGrantHumanOnlyPaysSellBackForAnimal(t *testing.T) {
 	}{
 		{"hair, human", "FEMALE", "CUHA00001", true},
 		{"hair, animal", "ANIMAL", "CUHA00001", false},
-		{"top, animal", "ANIMAL", "CUTO00001", false},
+		{"top, animal", "ANIMAL", "CUTO00001", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			acc := &store.Account{Aid: "9951", Name: "Grant", Gender: c.gender}
@@ -41,15 +40,6 @@ func TestItemGrantHumanOnlyPaysSellBackForAnimal(t *testing.T) {
 				t.Fatalf("sell-back lines %+v, gems %d: want one gems line of %d naming %s", lines, acc.Gems, want, c.code)
 			}
 		})
-	}
-}
-
-// TestOldGiftOfOtherSpecies: see TestItemGrantHumanOnlyPaysSellBackForAnimal.
-func TestOldGiftOfOtherSpecies(t *testing.T) {
-	shopFixture(t, map[string][]string{"dress/225000001": {"dp.png"}})
-	acc := &store.Account{Aid: "9951", Name: "Grant", Gender: "ANIMAL"}
-	if lines, err := grantItemLocked(acc, "CUTO00001", "mail", true); err != nil || len(lines) != 0 || !slices.Contains(acc.InventoryCodes, "CUTO00001") {
-		t.Fatalf("lines %v, err %v, owned %v", lines, err, acc.InventoryCodes)
 	}
 }
 

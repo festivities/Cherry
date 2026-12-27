@@ -84,7 +84,7 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 
 ### HANDOFF ACCEPTED — 2026-12-27 (Claude Code, main agent; the owner asked for main-agent-only work this session)
 
-State as handed over. **Built, gate green, NOT deployed (needs the owner's go):** the profile buttons "Worn items" and Style Magazine (REFERENCE "Friends, Diary and photos"). No schema, config or asset change: `cherry-deploy --rollback` alone works (registered styles may be lost then). The same goes for the species rule (humans wear human items, animals animal items; REFERENCE "Closet and appearance"): at the deploy, avatars lose the wrong items from view, nothing is deleted. If `pets.json` or `treasure.json` is published in the database, it lacks the new animal picks (check at the deploy). To check on a phone after the deploy: "Worn items" on a same-sex player's profile, "Buy now" there, and registering a style from the own profile's Style Magazine and opening it as somebody else.
+State as handed over. **Built, gate green, NOT deployed (needs the owner's go):** the profile buttons "Worn items" and Style Magazine (REFERENCE "Friends, Diary and photos"). No schema, config or asset change: `cherry-deploy --rollback` alone works (registered styles may be lost then). To check on a phone after the deploy: "Worn items" on a same-sex player's profile, "Buy now" there, and registering a style from the own profile's Style Magazine and opening it as somebody else.
 
 ## Status (revised 2026-11-30)
 

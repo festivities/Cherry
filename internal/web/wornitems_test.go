@@ -76,8 +76,8 @@ func TestWornItems(t *testing.T) {
 		t.Errorf("bought top = %v, want existInven", top)
 	}
 
-	viewer.Gender = "ANIMAL" // cannot buy human items: as handleShopBuy
-	if rows = wornRows(t, target); len(rows) != 3 || rows[0]["selling"] != false {
+	viewer.Gender = "ANIMAL" // cannot wear a human face or hair, may wear the rest: as handleShopBuy
+	if rows = wornRows(t, target); rows[0]["selling"] != true {
 		t.Errorf("animal viewer: top = %v", rows[0])
 	}
 	for _, c := range []struct {

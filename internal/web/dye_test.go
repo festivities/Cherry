@@ -529,7 +529,7 @@ func TestDyeBaseShopListsWhatTheBuyWouldSell(t *testing.T) {
 	dyeSetup(t, 0, []string{dyeCodeOf(t, 225409234)}, nil, nil)
 	rows := dyeBaseRows(t, "/v4/shop/dye/baseitem/list/DRESS/all")
 	want := map[string]int64{dyeCodeOf(t, 224406975): 224406975, dyeCodeOf(t, 224407224): 224407224,
-		dyeCodeOf(t, 225001650): 225001650}
+		dyeCodeOf(t, 225001650): 225001650, dyeCodeOf(t, 235411996): 235411996}
 	if len(rows) != len(want) {
 		t.Fatalf("%d rows, want %d: %+v", len(rows), len(want), rows)
 	}
@@ -550,7 +550,7 @@ func TestDyeBaseShopListsWhatTheBuyWouldSell(t *testing.T) {
 	}
 }
 
-// TestDyeBaseShopAnimalsAndBuy: an animal is offered the animal garment only; the base body buys a listed garment through
+// TestDyeBaseShopAnimalsAndBuy: an animal is not offered the human hair; the base body buys a listed garment through
 // purchase/dress/buy (balance, resultCode and buyItems as the client reads them), a second buy is refused as owned, a
 // stale price is refused, and every refusal leaves the Gems alone.
 func TestDyeBaseShopAnimalsAndBuy(t *testing.T) {
@@ -560,8 +560,13 @@ func TestDyeBaseShopAnimalsAndBuy(t *testing.T) {
 	acc.Gender = "ANIMAL"
 	store.AccountsMu.Unlock()
 	rows := dyeBaseRows(t, "/v4/shop/dye/baseitem/list/DRESS/all")
-	if len(rows) != 1 || rows[0].ItemCode != dyeCodeOf(t, 235411996) {
-		t.Fatalf("animal rows = %+v, want the CA accessory", rows)
+	for _, row := range rows {
+		if row.ItemCode == dyeCodeOf(t, 224406975) || row.ItemCode == dyeCodeOf(t, 224407224) {
+			t.Fatalf("an animal is offered human hair: %+v", row)
+		}
+	}
+	if len(rows) != 3 {
+		t.Fatalf("animal rows = %d, want 3 (top, accessory, CA accessory)", len(rows))
 	}
 	hair := dyeCodeOf(t, 224406975)
 	if rec := decorReq(t, dyeToken, http.MethodPost, "/v4/purchase/dress/buy", dyeBaseBuyBody(hair, 200)); rec.Code != http.StatusBadRequest {

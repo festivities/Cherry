@@ -39,8 +39,8 @@ func TestTreasureNPCItemRefusals(t *testing.T) {
 		name, code, want string
 		art              bool // refused by the art check (verifyTreasure), not the shape check
 	}{
-		{"animal face on a human", "CAFA0005O", "animal item", false},
-		{"animal ear on a human", "CAEA0000E", "animal item", false},
+		{"animal face on a human", "CAFA0005O", "animal part", false},
+		{"animal ear on a human", "CAEA0000E", "animal part", false},
 		{"room item", "RUAB00002", "not a clothing or face item code", false},
 		{"unknown category", "CUZZ00001", "not a clothing or face item code", false},
 		{"lower case", "cuhe0000m", "not a clothing or face item code", false},

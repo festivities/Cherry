@@ -459,8 +459,8 @@ func hasCode(list []string, s string) bool {
 }
 
 // TestAnimalSaveSkipsBase: an animal client's save/v2 carries its base clothes and skin (CATO000L8, CAPA000BP,
-// CASH00001, CAFA0005O) with its starter faces. The base codes are skipped and the faces saved (200). A human save
-// leaves an animal code out (store.AvatarOutfitSkips).
+// CASH00001, CAFA0005O) with its starter faces. The base codes are skipped and the faces saved (200). A human save of
+// an animal base code is still refused (400), as before the animal list existed.
 func TestAnimalSaveSkipsBase(t *testing.T) {
 	starters := []string{"CAEY00002", "CANO00001", "CAMO00002"}
 	acc := faceShopSetup(t, "ANIMAL", starters, starters)
@@ -474,11 +474,11 @@ func TestAnimalSaveSkipsBase(t *testing.T) {
 	}
 
 	human := faceShopSetup(t, "FEMALE", nil, nil)
-	if code, body := faceShopReq(t, "ftok", http.MethodPut, "/v4/avatar/save/v2", `[{"itemCode":"CATO000L8"}]`); code != http.StatusOK {
-		t.Fatalf("human save of animal base CATO000L8: status %d %s, want 200", code, body)
+	if code, body := faceShopReq(t, "ftok", http.MethodPut, "/v4/avatar/save/v2", `[{"itemCode":"CATO000L8"}]`); code != http.StatusBadRequest {
+		t.Fatalf("human save of animal base CATO000L8: status %d %s, want 400", code, body)
 	}
 	if len(human.ItemCodes) != 0 {
-		t.Errorf("human save stored %v, want nothing", human.ItemCodes)
+		t.Errorf("refused human save changed items to %v", human.ItemCodes)
 	}
 }
 

@@ -482,8 +482,8 @@ func TestGiftClaimPaysNothing(t *testing.T) {
 	})
 }
 
-// TestGiftSendRefusesHumanOnlyToAnimal: an animal friend cannot wear human items, so a gift of one is refused before
-// any Gem moves (the receiver gets nothing); hair to a human goes through.
+// TestGiftSendRefusesHumanOnlyToAnimal: an animal friend cannot wear hair, so a gift of it is refused before any Gem
+// moves (the receiver gets nothing); a top to the same animal friend goes through, and hair to a human does too.
 func TestGiftSendRefusesHumanOnlyToAnimal(t *testing.T) {
 	phaseEClock(t, time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC))
 	for _, c := range []struct {
@@ -492,7 +492,7 @@ func TestGiftSendRefusesHumanOnlyToAnimal(t *testing.T) {
 	}{
 		{"hair to a human friend", "MALE", "CUHA00001", true},
 		{"hair to an animal friend", "ANIMAL", "CUHA00001", false},
-		{"top to an animal friend", "ANIMAL", "CUTO00001", false},
+		{"top to an animal friend", "ANIMAL", "CUTO00001", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			giftFixture(t, 1000, "accepted")

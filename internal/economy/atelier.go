@@ -447,9 +447,6 @@ func AtelierOpenDesign(aid string, design int64, now time.Time) (int64, AtelierS
 	if snap.Unlocked(d) {
 		return AtelierAlreadyOpen, snap
 	}
-	if !itemcode.Fits(acc.Gender == "ANIMAL", d.ProductClothes) { // AtelierMakeClothes would refuse it: no Smiles for nothing
-		return AtelierInvalid, snap
-	}
 	if acc.Smiles < d.Price {
 		return AtelierNotSmiles, snap
 	}
@@ -506,7 +503,7 @@ func AtelierMakeMaterial(aid string, design, count int64, now time.Time) (int64,
 }
 
 // AtelierMakeClothes makes one clothing item of a clothes design (ch 35) into the Closet, for the
-// stamina and inputs. Clothing the account already owns or its species cannot wear (itemcode.Fits) is
+// stamina and inputs. Clothing the account already owns, or hair and a human face for an ANIMAL, is
 // refused: no re-craft, no Gem payout, and no inputs spent.
 func AtelierMakeClothes(aid string, design int64, now time.Time) (int64, AtelierSnap) {
 	store.AccountsMu.Lock()
@@ -521,7 +518,7 @@ func AtelierMakeClothes(aid string, design int64, now time.Time) (int64, Atelier
 	switch {
 	case !snap.Unlocked(d):
 		return AtelierLockDesign, snap
-	case itemOwnedLocked(acc, d.ProductClothes) || !itemcode.Fits(acc.Gender == "ANIMAL", d.ProductClothes):
+	case itemOwnedLocked(acc, d.ProductClothes) || acc.Gender == "ANIMAL" && itemcode.HumanOnly(d.ProductClothes):
 		return AtelierInvalid, snap
 	case snap.Stamina < d.Stamina:
 		return AtelierStamina, snap

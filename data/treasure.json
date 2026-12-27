@@ -195,10 +195,7 @@
     "items": [
       {"code": "CUAH006FG", "percent": 10},
       {"code": "CUSH003EY", "percent": 15},
-      {"code": "CUAH008A9", "percent": 20},
-      {"code": "CAAH003II", "percent": 10},
-      {"code": "CASH000BZ", "percent": 15},
-      {"code": "CAAH004KB", "percent": 20}
+      {"code": "CUAH008A9", "percent": 20}
     ],
     "cap": 40
   },

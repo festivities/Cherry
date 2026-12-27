@@ -177,12 +177,12 @@ func (p gachaPool) pick(rare bool) gachaEntry {
 	return tier[gachaRoll(len(tier))]
 }
 
-// fitting is the pool an avatar draws from: both tiers without the other species' items (itemcode.Fits).
-func (p gachaPool) fitting(animal bool) gachaPool {
+// animalPool is the pool an animal avatar draws from: both tiers without the hair and human-face items (itemcode.HumanOnly).
+func (p gachaPool) animalPool() gachaPool {
 	keep := func(es []gachaEntry) []gachaEntry {
 		var out []gachaEntry
 		for _, e := range es {
-			if itemcode.Fits(animal, e.code) {
+			if !itemcode.HumanOnly(e.code) {
 				out = append(out, e)
 			}
 		}
@@ -244,9 +244,13 @@ func gachaRowFor(p gachaPool, off birthdayOffer) gachaRow {
 	return row
 }
 
-// gachaPoolFor is the pool a request sees: the items its species can wear.
+// gachaPoolFor is the pool a request sees: an animal requester gets animalPool, anyone else the whole pool.
 func gachaPoolFor(r *http.Request) gachaPool {
-	return gachaPoolNow().fitting(requesterAnimal(r))
+	p := gachaPoolNow()
+	if requesterAnimal(r) {
+		p = p.animalPool()
+	}
+	return p
 }
 
 // gachaCollectionFor lists the RARE tier, then a normal sample, up to collection_max rows.
@@ -720,10 +724,12 @@ func handleGachaPurchase(bundle bool) http.HandlerFunc {
 			httpx.WriteJSON(w, http.StatusNotFound, httpx.UnknownSessionBody)
 			return
 		}
-		pool = pool.fitting(acc.Gender == "ANIMAL") // refused before any charge if nothing is left
-		if len(pool.normal)+len(pool.rare) == 0 {
-			shopError(w, r, raw, errUpdated, "shop updated")
-			return
+		if acc.Gender == "ANIMAL" { // an animal never draws hair or a human face; refused before any charge if none is left
+			pool = pool.animalPool()
+			if len(pool.normal)+len(pool.rare) == 0 {
+				shopError(w, r, raw, errUpdated, "shop updated")
+				return
+			}
 		}
 		if acc.Gems < cost {
 			shopError(w, r, raw, errNoMoney, "insufficient balance")

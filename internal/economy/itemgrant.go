@@ -84,8 +84,8 @@ func seasonItemAvailable(code string) bool {
 }
 
 // itemGrantLocked gives one item to acc. An item already owned grants nothing: its sell-back Gems
-// (the table price, 100%) are returned for the caller to credit in its own save. An item of the
-// other species (itemcode.Fits) is paid the same way. It moves no currency itself, so callers can
+// (the table price, 100%) are returned for the caller to credit in its own save. An item an ANIMAL
+// cannot wear (itemcode.HumanOnly) is paid the same way. It moves no currency itself, so callers can
 // add the Gems to other credits in one ledger line.
 func itemGrantLocked(acc *store.Account, code string) (sellBack int64, err error) {
 	granted, err := grantNewItemLocked(acc, code, false)
@@ -100,9 +100,8 @@ func itemGrantLocked(acc *store.Account, code string) (sellBack int64, err error
 // (store.GiftPaid) so the room and web packages, which economy imports, can mark kit items the same way.
 const giftPaid = store.GiftPaid
 
-// grantNewItemLocked grants code unless acc already has it or its species cannot wear it (itemcode.Fits), and reports
-// whether it granted. gift marks a granted item as a player's gift (giftPaid). A gift of the other species is granted all the
-// same: it pays nothing, so refusing one sent before 2026-12-27 would lose it (a new one is refused when it is sent).
+// grantNewItemLocked grants code unless acc already has it or an ANIMAL cannot wear it (itemcode.HumanOnly),
+// and reports whether it granted. gift marks a granted item as a player's gift (giftPaid).
 func grantNewItemLocked(acc *store.Account, code string, gift bool) (bool, error) {
 	if !itemAvailable(code) {
 		return false, errItemUnknown
@@ -123,7 +122,7 @@ func grantNewItemLocked(acc *store.Account, code string, gift bool) (bool, error
 			}
 		}
 	}
-	if itemOwnedLocked(acc, code) || !gift && !itemcode.Fits(acc.Gender == "ANIMAL", code) {
+	if itemOwnedLocked(acc, code) || acc.Gender == "ANIMAL" && itemcode.HumanOnly(code) {
 		return false, nil
 	}
 	switch kind {
