@@ -80,6 +80,11 @@ Earlier handoffs are in [HISTORY.md](HISTORY.md); the latest pair covers 2026-12
 - **Date-driven features** (`calendars.json` seasons) can break without a deploy: when something fails "by itself", compare the start time with the season windows first.
 - **An asset update of any size:** `froggie-diff-20261227\scripts\froggie-host.py` has stage, apply, verify and rollback (580,000 files in about 4 minutes; change its constants), `hosttest.py` beside it rehearses all four on a small fake host. A shell loop per file is far too slow. Send files to `/home/cherry/logs/` (3.2 GB took 3 minutes).
 
+### HANDOFF ACCEPTED — 2026-12-27 (Claude Code, main agent)
+
+Context loaded; production is `f391f6c` as described. **An anonymous donation, `lpeyes-backup-20231015` (human eyes), was diffed: it adds nothing**, it is a subset of the Froggie donation. The eye files on the host were checked again (28,002, all as in `froggie-1.tar.plan.tsv`). Report: `%TEMP%\opencode\cherry\lpeyes-diff-20261227\report.md`.
+- **Addition to open item 8 (Froggie leftovers):** 14 of the left-out eyes are complete except for dye masks. By the client's code a missing mask only means "no tint" (colorant-spec 16.A/B), so the "a dye mask" rule in `scrape.go` may be stricter than needed (about 110 Froggie ids). Not changed, not device-tested; the owner decides.
+
 ## Status (revised 2026-11-30)
 
 Milestones M0–M4 (boot configuration, guest login, avatar creation, Garden, Closet) were runtime-confirmed between 2026-09-21 and 2026-09-30. Every feature described in REFERENCE.md "Feature reference" is built and live in production unless its section says otherwise (device-unproven parts are marked there); open device checks and open work are in the handoff block above and in Roadmap 6–7 below. The per-feature verification table (2026-10-05 → 2026-11-28: each feature with its device runs and commits) moved verbatim to HISTORY "Docs revision 2026-11-30".
