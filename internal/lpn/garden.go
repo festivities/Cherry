@@ -12,6 +12,11 @@ import (
 	"cherry/internal/store"
 )
 
+// gardenEnterRefused is the hc_room_enter_res result that sends a visitor (scene 27/2702) back to their own Garden without a
+// text (NaGardenScene::OnConnectFail, result type 3; the others say "unexpected error", "was deleted" or "too many visiting").
+// In the own Garden (scene 2701) the client would ask again without end: never send it to the owner.
+const gardenEnterRefused = 197416
+
 // Garden visit presence: players in the same Garden see each other at
 // server-chosen tiles. This client never sends walk/chat, so positions are
 // static until leave/join. A slow wander ticker (idx12) keeps remote avatars

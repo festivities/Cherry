@@ -429,6 +429,23 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 					logger.Printf("OBS %s garden-room-enter remote=%s invalid owner aid", addr, remote)
 					continue
 				}
+				if viewer, owner := strconv.FormatUint(gardenLoginAid, 10), strconv.FormatUint(ownerAid, 10); !store.MayVisit(viewer, owner) {
+					// Only friends may visit. The client goes back to its own Garden without a text (gardenEnterRefused), so a
+					// banner says why. Its profile card stops the visit before this (friendOnlyVisit).
+					body := pbVar(nil, 1, gardenEnterRefused)
+					reply := make([]byte, 16+len(body))
+					binary.BigEndian.PutUint32(reply, uint32(12+len(body)))
+					reply[4], reply[5] = 'G', frame[1]
+					copy(reply[6:14], frame[2:10])
+					binary.BigEndian.PutUint16(reply[14:16], 1)
+					copy(reply[16:], body)
+					if _, err := conn.Write(reply); err != nil {
+						return
+					}
+					logger.Printf("OBS %s garden-room-enter refused aid=%d owner=%d: friends only", addr, gardenLoginAid, ownerAid)
+					PushNotice(viewer, "This Garden is for friends only.")
+					continue
+				}
 				mapStem := economy.GardenMap(strconv.FormatUint(ownerAid, 10)) // the owner's map: visitors see it
 				body := []byte{0x08, 0x81, 0x86, 0x0c, 0x22, byte(len(mapStem))}
 				body = append(body, mapStem...)

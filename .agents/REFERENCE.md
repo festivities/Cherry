@@ -237,14 +237,36 @@ Static (`[S]`, main agent in IDA 2026-11-28, private copy deleted afterwards); c
 - From alerts: Diary comment, like and share; Guestbook entry and answer; gift opened; Circle application, invitation, approval, accepted invitation, new leader. After their own save: player gift, staff mail (one player or everyone).
 - With their own push: heart, pet heart (`PHR`, to the pet's owner), friend request and accept, footprint, 1:1 chat, Square and Boss Raid invitation (popup), Room Party invitation (`rc9`, a popup over agent 4), staff notices.
 - **Tap** (`ProcPushCommand` 0x20f0950): `params.giftBoxId` names the entry. `diary` opens the own post, for `DSC`/`DWS` the sender's (so a share names the NEW post); `guestbook` opens the own guestbook, for `GCS` the sender's; `postbox` opens the Mailbox except `PBO`; `circle` and `treasure_world` do nothing.
-- Not sent: a banner for each friend's new Diary post (`DWS`; the client could, the owner has not asked), mentions (`DCT`; Cherry has none), rewards a player claims into the Mailbox themselves.
+- A friend's new public Diary post (`DWS`, `web.notifyFriendsOfPost`): to friends online, under the Diary switches of Settings > Privacy; no News alert, the feed lists the posts itself.
+- Not sent: mentions (`DCT`; Cherry has none), rewards a player claims into the Mailbox themselves.
 
 **Settings > Notifications.** `GET setting/all` `result.notiConfig` sets every switch at each start. **A switch missing from the reply counts as off** (`SetData` 0x1a8b3b0): until 2026-12-27 Cherry sent three of 24, so all others showed as off, and `PUT setting/notification` (sent on leaving the screen) had no route, so no change was ever kept. Now `store/noticonfig.go` holds the defaults and `Account.Noti` what the player saved. The client itself checks only `onlineNotiYn` and `ingameNotiYn` for banners; Cherry obeys `online{Message,Friend,News,Circle,Footstep}NotiYn` and `squareInvtNotiYn`. A muted push goes out with empty `content`: no banner, badges still refresh.
 - **Staff notices reach everyone:** Broadcast, the restart banner and `PushNotice` go to a player with `onlineNotiYn` off as `treasure_world`/`IPC` (type 54), the one type that skips that switch (`IsValidShowPushBannerPopup` 0x20eb178); all others keep the live-proven `postbox`/`PBO`. The maintenance popup is not subject to the switch.
 
 **Notices the phone schedules itself** (`NaLocalPushManager`; shown when the app is closed). Group 4 (pet visits, strings 6026/6027) needs `pushNotiYn` and `petNotiYn`: off until 2026-12-27 through the missing switches, on now. Groups 1 to 3 need `pushNotiYn` and `gameNotiYn`, which **stays off by default on purpose**: it also gates "Your account will be deleted soon!" (strings 1579 to 1584, after 335, 358 and 1,088 days away; `RegistDormantUserDeleteNoti` 0x1b2f190), and Cherry deletes no idle account. Android uses inexact alarms (`MiniGameJni.registerAlarm`, `AlarmManager.set`, a mutable PendingIntent from API 31 on, exceptions caught), so no exact-alarm permission is needed. The birthday notice (`nextPushYear`) stays "0": the client's pet list wipes its group again, and no avatar has a birthday before 2027-11.
 
-**A push from the server to a closed app is impossible with this client:** it registers through NAVER's NPush with LINE's own Firebase sender (`OfflinePushManager`, id 929481432445), and only the owner of that project can send to it. It would take a Firebase project of the operator's own, a client change by Raspberry, and for iOS an Apple push certificate.
+**A push from the server to a closed app: deferred by the owner (2026-12-27).** Impossible with today's client: it registers through NAVER's NPush with LINE's own Firebase sender (`OfflinePushManager`, id 929481432445).
+- **Android is feasible:** the receiving half is complete (`FcmService` → `FcmIntentService.onMessage` → `PushController` → `SystemNotificationManager`, only while the game is not running; data messages, `content` needed, `badge` a string), and the token arrives as `PUT /v4/push/regist/…` `{"deviceToken"}` (no route in Cherry yet). Needed: a Firebase project of the operator's own, Raspberry pointing the app at it, Cherry storing tokens and sending. First test whether the old Firebase library still registers with a new project.
+- **iPhone is not, with sideloaded installs:** every copy is signed by the player's own Apple account. A Discord bot message, opt-in, was suggested instead.
+
+### Settings > Privacy (2026-12-27, main agent in IDA; `[S]`, device-unproven)
+
+Until 2026-12-27 Cherry sent an empty `privacyConfig` (every switch then counts as off in the client) and had no `PUT setting/privacy`, so nothing on this screen was kept or obeyed. `store/privacy.go` holds the fifteen switches: all on by default except `nearbyFriendsYn`, so nobody lost anything. `Account.Privacy` keeps what the player saved.
+
+| Switch (screen text) | What Cherry does when it is off |
+| --- | --- |
+| `searchYn` (Allow Search) | not found by name or Avatar Code, except by friends; not in Suggested |
+| `friendApplyYn` (Allow Friend Requests) | `friend/apply` answers 19500 (string 4042), the profile's `friendApplyYn` is false, not in Suggested; asking back someone who asked still accepts |
+| `friendNotOnlyVisit` (Allow everyone to visit) | only friends enter the room and the Garden; out of random visits |
+| `globalSearchYn` / `myGlobalSearchYn` (Region: Search Others Globally / Display on Global Search) | no players from other countries in the own search / not shown to them |
+| `globalVisitYn` / `myGlobalVisitYn` (Visit Others Globally / Allow Random Global Visits) | the same for random rooms and Gardens |
+| `myDiaryScrapYn` (Allow your posts to be shared) | `scrap/check` false, a share is refused, shares made before show string 3291 |
+| `frndDiaryRcvYn`, `brndDiaryRcvYn`, `myDiaryNotiYn` (Posts from Friends / from Official Avatars / When You Post) | no banner for a friend's new public post |
+
+- **Country** is the one the phone sends (`Account.Country`); a player without one counts as the same country (`store.MayMeetGlobally`).
+- **Refused visits:** the profile's `friendOnlyVisit` stops a stranger on the card (string 4037). `room/enter`: any `errorCode` but 10001 and 77005 → string 4047 and back to the own Garden (`ErrRoomInfoWithAvatarID` 0x1a5778c). Garden: `hc_room_enter_res` result 197416 sends a visitor (scene 27/2702) home without a text (`NaGardenScene::OnConnectFail`), so Cherry adds a banner. **Never send a refusal for a player's own Garden:** in scene 2701 the client asks again without end. Random room with nobody left and "Visit Others Globally" off: 140001 → string 10084.
+- **Kept but without effect:** `notOnlyLineYn` (nobody signs in with LINE), `nearbyFriendsYn` (the original ended the feature, string 10627), `gameApplyYn` and `foafSearchYn` (not on the screen).
+- A client that was running before the deploy still shows its switches off until it restarts, and a save then stores what it shows.
 
 ### In-game push banner (staff Broadcast banner, restart banner, push notifications; 2026-11-28)
 

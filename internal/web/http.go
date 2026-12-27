@@ -418,6 +418,7 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/v4/setting/term/all", httpx.HandleJSONBody(termAllBody))
 	mux.HandleFunc("/v4/setting/all", handleSettingAll)
 	mux.HandleFunc("/v4/setting/notification", handleSettingNotification)
+	mux.HandleFunc("/v4/setting/privacy", handleSettingPrivacy)
 	mux.HandleFunc("/v4/setting/{platform}/{n}", handleSettingMain)
 	mux.HandleFunc("/v4/sync/friends/", handleFriendSync)
 	mux.HandleFunc("/v4/buddy/list/type/0", handleFriendSync)

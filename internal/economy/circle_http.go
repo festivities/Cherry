@@ -554,7 +554,7 @@ func circleSearch(w http.ResponseWriter, r *http.Request, token string, byIntere
 			return false
 		}
 		if req.CircleCode != "" {
-			return c.Code == req.CircleCode
+			return CircleHasCode(c.ID, req.CircleCode)
 		}
 		return strings.Contains(strings.ToLower(c.Name), strings.ToLower(req.CircleName))
 	}
@@ -619,7 +619,7 @@ func circleInfoView(c *store.Circle) circleInfoJSON {
 	bg := circleArtPath(d.Backgrounds, c.LogoBgID)
 	created := strconv.FormatInt(c.Created, 10)
 	return circleInfoJSON{
-		CircleID: circleIDText(c.ID), CircleCode: c.Code, CircleName: c.Name,
+		CircleID: circleIDText(c.ID), CircleCode: CircleCodeOf(c.ID), CircleName: c.Name,
 		LogoID: c.LogoID, LogoImgPath: logo, LogoDpImgPath: logo,
 		LogoBgID: c.LogoBgID, LogoBgImgPath: bg,
 		CircleIntroduce: c.Intro, MemberCount: len(c.Members), MaxMemberCount: circleCapOf(c),

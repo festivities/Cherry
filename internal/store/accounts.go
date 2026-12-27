@@ -92,6 +92,7 @@ type StoredAccount struct {
 	GardenStats     *GardenStats          `json:"gardenStats,omitempty"`
 	HighFive        *HighFiveDay          `json:"highFive,omitempty"`
 	Noti            *NotiConfig           `json:"noti,omitempty"`
+	Privacy         map[string]bool       `json:"privacy,omitempty"`
 	DiaryVisits     *DiaryVisits          `json:"diaryVisits,omitempty"`
 	News            *NewsState            `json:"news,omitempty"`
 	Badges          []OwnedBadge          `json:"badges,omitempty"`
@@ -542,6 +543,7 @@ func StoredFrom(acc *Account) StoredAccount {
 		GardenStats: gs,
 		HighFive:    hf,
 		Noti:        acc.Noti,
+		Privacy:     acc.Privacy,
 		DiaryVisits: acc.DiaryVisits,
 		News:        CloneNewsState(acc.News),
 		Badges:      slices.Clone(acc.Badges), BadgeWorn: acc.BadgeWorn, BadgeNextSeq: acc.BadgeNextSeq,
@@ -618,6 +620,7 @@ func accountFromStored(saved StoredAccount) *Account {
 		GardenStats: derefGardenStats(saved.GardenStats),
 		HighFive:    derefHighFive(saved.HighFive),
 		Noti:        saved.Noti,
+		Privacy:     saved.Privacy,
 		DiaryVisits: saved.DiaryVisits,
 		News:        CloneNewsState(saved.News),
 		Badges:      slices.Clone(saved.Badges), BadgeWorn: saved.BadgeWorn, BadgeNextSeq: saved.BadgeNextSeq,

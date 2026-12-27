@@ -121,6 +121,7 @@ func PushPetHeartNoti(ownerAid, senderAid, petName string) bool {
 var alertBanners = map[string]struct{ catg, pType, text, wants string }{
 	"DIARY_COMMENT_SAVE":       {"diary", "DCS", "%s left a comment in your Diary.", store.NotiNews},            // 6033
 	"DIARY_STICKER_SAVE":       {"diary", "DSS", "%s left a sticker on your Diary.", store.NotiNews},            // 6034
+	"DIARY_WRITE_SAVE":         {"diary", "DWS", "%s posted a new Diary entry.", store.NotiNews},                // no News row: the feed lists friends' posts itself; opens the actor's post
 	"DIARY_SCRAP":              {"diary", "DSC", "%s shared your post.", store.NotiNews},                        // 3294; opens the actor's post
 	"GUESTBOOK_WRITE_SAVE":     {"guestbook", "GWS", "%s left a message in your Guestbook.", store.NotiNews},    // 6035
 	"GUESTBOOK_COMMENT_SAVE":   {"guestbook", "GCS", "%s commented on your guestbook message.", store.NotiNews}, // opens the actor's guestbook
@@ -138,8 +139,8 @@ func init() { store.OnNewsAlert = pushAlert }
 // pushAlert shows a News alert as a banner (store.OnNewsAlert).
 func pushAlert(targetAid string, a store.NewsAlert) {
 	b, ok := alertBanners[a.Type]
-	if !ok {
-		return
+	if target, err := strconv.ParseUint(targetAid, 10, 64); !ok || err != nil || !SessionOnline(target) {
+		return // most targets of a mail to everyone or of a post are offline: no log line for each
 	}
 	ref, text := a.Ref, b.text
 	if a.Type == "GUESTBOOK_COMMENT_SAVE" && a.Tap != "" { // a guest answered in the target's own guestbook: open that entry

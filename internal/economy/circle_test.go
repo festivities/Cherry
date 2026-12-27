@@ -169,7 +169,7 @@ func TestCreateCircleChargesGemsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if c.ID != 1940000001 || c.Code != "000001" || leaderAid(&c) != "1101" || c.JoinType != "OPEN" {
+	if c.ID != 1940000001 || c.Code != CircleCodeOf(1940000001) || leaderAid(&c) != "1101" || c.JoinType != "OPEN" {
 		t.Fatalf("circle = %+v", c)
 	}
 	if !slices.Equal(c.Interests, []int64{101, 301}) {
@@ -410,7 +410,7 @@ func TestRecruitAndSearchSkipInviteOnly(t *testing.T) {
 		t.Fatalf("search by name = %+v", page)
 	}
 	byCode := func(code string) func(*store.Circle) bool {
-		return func(c *store.Circle) bool { return c.Code == code }
+		return func(c *store.Circle) bool { return CircleHasCode(c.ID, code) }
 	}
 	if page := searchView(&b, byCode("000002"), 1, 10); page.TotalCount != "0" || len(page.Items) != 0 {
 		t.Fatalf("invite-only found by code: %+v", page)

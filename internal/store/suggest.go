@@ -19,14 +19,14 @@ type SuggestCandidate struct {
 	Profile   ProfileImage
 }
 
-// SuggestPool returns every live account (a real avatar, not banned) in account table order.
+// SuggestPool returns every live account (a real avatar, not banned) that may be suggested, in account table order.
 func SuggestPool() []SuggestCandidate {
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
 	out := make([]SuggestCandidate, 0, len(accountList))
 	for _, acc := range accountList {
-		if acc.Aid == "0" || acc.Aid == "" || acc.Ban != nil {
-			continue
+		if acc.Aid == "0" || acc.Aid == "" || acc.Ban != nil || !PrivacyOnLocked(acc, PrivacySearch) || !PrivacyOnLocked(acc, PrivacyFriendApply) {
+			continue // also anyone who does not want to be found or asked
 		}
 		var connected time.Time
 		if rs := accountRows[acc]; rs != nil {

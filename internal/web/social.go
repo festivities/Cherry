@@ -319,8 +319,9 @@ func profileBodyFor(aid, name string, hasGarden bool, viewer store.AccountSnapsh
 	body := map[string]any{
 		"avatarId": aid, "name": name, "nickname": name, "diaryName": name,
 		"bot": bot, "newbie": false, "online": online, "busy": false,
-		"friendStatus": friendStatus, "friendApplyYn": !blockedByViewer && !blockedByTarget, "hasGarden": hasGarden,
-		"showGuestBook": true, "showCmt": true, "showProfile": true,
+		"friendStatus": friendStatus, "friendApplyYn": !blockedByViewer && !blockedByTarget && store.PrivacyOn(aid, store.PrivacyFriendApply), "hasGarden": hasGarden,
+		"friendOnlyVisit": !store.PrivacyOn(aid, store.PrivacyVisit), // the profile then stops a stranger's visit with string 4037
+		"showGuestBook":   true, "showCmt": true, "showProfile": true,
 		"diaryCount": diaryCount, "guestBookCount": guestbookCount, "friendsCount": friendsCount,
 		"myGardenAvatarInfo": map[string]any{"level": 1, "footprintCount": int64(0), "userPlanet": 0},
 	}
@@ -1452,8 +1453,41 @@ func handleDiaryWrite(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
 		return
 	}
+	notifyFriendsOfPost(post)
 	markDiaryQuest(actor.Aid)
 	httpx.WriteJSON(w, http.StatusOK, string(body))
+}
+
+// notifyFriendsOfPost shows a banner to the author's friends who are online, for a public post, when the author's "When You
+// Post" and the friend's "Posts from Friends" (for an official account "Posts from Official Avatars") are on. Call it
+// without a lock.
+func notifyFriendsOfPost(post store.DiaryPost) {
+	if post.OpenState != "public" || !store.PrivacyOn(post.AvatarID, store.PrivacyMyPosts) {
+		return
+	}
+	receive := store.PrivacyFriendPosts
+	if _, official := economy.OfficialAccountByAid(post.AvatarID); official {
+		receive = store.PrivacyOfficialPosts
+	}
+	var friends []string
+	store.SocialMu.Lock()
+	for _, f := range store.Friendships {
+		if f.State == "accepted" && f.A == post.AvatarID {
+			friends = append(friends, f.B)
+		} else if f.State == "accepted" && f.B == post.AvatarID {
+			friends = append(friends, f.A)
+		}
+	}
+	store.SocialMu.Unlock()
+	for _, aid := range friends {
+		// Someone whose post this shares gets their own banner (DIARY_SCRAP).
+		if n, err := strconv.ParseUint(aid, 10, 64); err != nil || !lpn.SessionOnline(n) || aid == post.ScrapAvatarID {
+			continue
+		}
+		if store.PrivacyOn(aid, receive) && !store.BlockedBetween(aid, post.AvatarID) {
+			store.PushNewsAlert(aid, store.NewsAlert{Type: "DIARY_WRITE_SAVE", Actor: post.AvatarID, ActorName: post.Nickname, Ref: post.DiaryNo})
+		}
+	}
 }
 
 // insertDiaryPostLocked numbers post, puts it first and saves. A failed save restores the list and the
@@ -1571,6 +1605,7 @@ func handleAchieveWrite(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
 		return
 	}
+	notifyFriendsOfPost(post)
 	body, err := json.Marshal(map[string]any{"result": map[string]string{"diaryNo": post.DiaryNo}})
 	if err != nil {
 		httpx.WriteJSON(w, http.StatusInternalServerError, httpx.SaveFailedBody)
@@ -1670,6 +1705,21 @@ func handleFriendSearch(w http.ResponseWriter, r *http.Request) {
 		return false
 	}
 
+	// Allow Search and the Global switches hide a player from everyone but their friends.
+	searcher, searcherOK := store.AccountForRequest(r)
+	friends := map[string]bool{}
+	if searcherOK {
+		store.SocialMu.Lock()
+		for _, f := range store.Friendships {
+			if f.State == "accepted" && f.A == searcher.Aid {
+				friends[f.B] = true
+			} else if f.State == "accepted" && f.B == searcher.Aid {
+				friends[f.A] = true
+			}
+		}
+		store.SocialMu.Unlock()
+	}
+
 	// Filter matching accounts before touching SocialMu so a search only computes
 	// friendRelation for the <=size items on the returned page instead of every account.
 	var matches []friendSearchItem
@@ -1682,11 +1732,16 @@ func handleFriendSearch(w http.ResponseWriter, r *http.Request) {
 	sortStart := len(matches)
 	store.AccountsMu.Lock()
 	byID := make(map[string]friendSearchItem)
+	searcherAcc := store.AccountByAidLocked(searcher.Aid)
 	for _, acc := range store.AllAccountsLocked() {
 		if acc == nil || !store.ValidAvatarID(acc.Aid) || acc.Aid == "0" || acc.Aid == store.FriendAID {
 			continue
 		}
 		if !matchesAccount(acc.Aid, acc.Name) {
+			continue
+		}
+		if acc.Aid != searcher.Aid && !friends[acc.Aid] && (!store.PrivacyOnLocked(acc, store.PrivacySearch) ||
+			!store.MayMeetGlobally(searcherAcc, acc, store.PrivacyGlobalSearch, store.PrivacyOnGlobalSearch)) {
 			continue
 		}
 		img, wb, bg := acc.ProfileImage.Fields()
@@ -1721,7 +1776,6 @@ func handleFriendSearch(w http.ResponseWriter, r *http.Request) {
 		pageItems = []friendSearchItem{}
 	}
 	if len(pageItems) > 0 {
-		searcher, searcherOK := store.AccountForRequest(r)
 		store.SocialMu.Lock()
 		for i := range pageItems {
 			if pageItems[i].AvatarID == store.FriendAID {
@@ -1858,6 +1912,17 @@ func handleFriendApply(w http.ResponseWriter, r *http.Request) {
 	if off, ok := economy.OfficialAccountByAid(aid); ok && off.AutoAccept {
 		autoAcceptOfficialFriendship(w, actor.Aid, actor.Name, aid)
 		return
+	}
+	if !store.PrivacyOn(aid, store.PrivacyFriendApply) {
+		// Asking someone who has already asked us accepts their request, so that still works.
+		store.SocialMu.Lock()
+		i := store.FriendshipIndex(actor.Aid, aid, "")
+		asked := i >= 0 && store.Friendships[i].State != "removed"
+		store.SocialMu.Unlock()
+		if !asked {
+			httpx.WriteJSON(w, http.StatusBadRequest, `{"errorCode":"19500"}`) // string 4042
+			return
+		}
 	}
 	setFriendship(w, actor.Aid, actor.Name, aid, false)
 }

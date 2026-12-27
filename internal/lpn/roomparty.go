@@ -1726,6 +1726,10 @@ const (
 	vipLoungeName    = "Cherry VIP Lounge"
 )
 
+// roomVisitRefusedBody refuses a visit to a room that is open to friends only: any errorCode but 10001 and 77005 shows
+// "You cannot visit this room." (string 4047) and goes back to the own Garden (ErrRoomInfoWithAvatarID 0x1a5778c).
+const roomVisitRefusedBody = `{"errorCode":"403","errorMessage":"cherry: friends only"}`
+
 // HandleRoom serves GET /v4/room/myroom/<LEVEL> and /v4/room/enter/<aid>/<LEVEL>:
 // an empty room with a floor and wall whose assets exist in the full-client dataset.
 func HandleRoom(w http.ResponseWriter, r *http.Request) {
@@ -1763,7 +1767,12 @@ func HandleRoom(w http.ResponseWriter, r *http.Request) {
 		httpx.ServeNotFound(w)
 		return
 	}
-	if viewer, ok := store.AccountForRequest(r); ok {
+	viewer, viewerOK := store.AccountForRequest(r)
+	if decorAID != "" && !store.MayVisit(viewer.Aid, decorAID) {
+		httpx.WriteJSON(w, http.StatusBadRequest, roomVisitRefusedBody)
+		return
+	}
+	if viewerOK {
 		if v, err := strconv.ParseUint(viewer.Aid, 10, 64); err == nil {
 			if parts[0] == "myroom" || lounge {
 				ClearRoomVisit(v)
@@ -1814,6 +1823,10 @@ const randomRoomLevel = "LEVEL_1"
 // is used here as the explicit error body. [I] for the 500 status: the client only tests status 504.
 const noOtherRoomBody = `{"errorCode":"500","errorMessage":"cherry: no other room"}`
 
+// noRoomInCountryBody answers a random visit of a player with "Visit Others Globally" off when nobody in their country can be
+// visited: code 140001 shows string 10084, which says how to switch it on (ErrRandomRoomInfoWithCachePolicy 0x1b950d8).
+const noRoomInCountryBody = `{"errorCode":"140001","errorMessage":"cherry: nobody to visit in this country"}`
+
 // HandleRoomRandom serves GET /v4/room/random (Other Room): the My Room of a random account other
 // than the requester. The reply is the room/enter layout under "room" (ResRandomRoomInfoWithCachePolicy
 // @0x1bb178c reads result.room, hostAvatarId, ownMaxGroundLevel and availMaxGroundLevel). The client asks
@@ -1826,6 +1839,10 @@ func HandleRoomRandom(w http.ResponseWriter, r *http.Request) {
 	viewer, _ := store.AccountForRequest(r) // no session: Aid "" excludes nobody
 	host, ok := randomRoomHost(viewer.Aid)
 	if !ok {
+		if !store.PrivacyOn(viewer.Aid, store.PrivacyGlobalVisit) {
+			httpx.WriteJSON(w, http.StatusBadRequest, noRoomInCountryBody)
+			return
+		}
 		httpx.WriteJSON(w, http.StatusInternalServerError, noOtherRoomBody)
 		return
 	}
@@ -1858,11 +1875,12 @@ func HandleRandomGardenHost(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteObj(w, map[string]any{"result": map[string]any{"hostAvatarId": host}})
 }
 
-// randomRoomHost picks a random account other than exclude, once per aid (an account may hold several
-// token aliases). ok is false when there is no such account.
+// randomRoomHost picks a random account other than exclude that lets everyone visit and that the Global switches allow, once
+// per aid (an account may hold several token aliases). ok is false when there is no such account.
 func randomRoomHost(exclude string) (string, bool) {
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
+	viewer := store.AccountByAidLocked(exclude)
 	seen := map[string]bool{}
 	var aids []string
 	for _, acc := range store.AllAccountsLocked() {
@@ -1870,6 +1888,9 @@ func randomRoomHost(exclude string) (string, bool) {
 			continue
 		}
 		seen[acc.Aid] = true
+		if !store.PrivacyOnLocked(acc, store.PrivacyVisit) || !store.MayMeetGlobally(viewer, acc, store.PrivacyGlobalVisit, store.PrivacyOnGlobalVisit) {
+			continue
+		}
 		aids = append(aids, acc.Aid)
 	}
 	if len(aids) == 0 {

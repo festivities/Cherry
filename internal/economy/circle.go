@@ -590,8 +590,18 @@ func cooldownActive(b *store.CircleBook, aid string, now time.Time) bool {
 	return ok && now.UnixMilli()-left < circleLeaveCooldown.Milliseconds()
 }
 
-// circleCodeOf is the short code a player searches by (Cherry's numbering from the first circle).
-func circleCodeOf(id int64) string { return fmt.Sprintf("%06d", id-CherryCircleFirst) }
+// CircleCodeOf is the Unique Circle Code a player searches by, "ZA-1234-5678" as on the client's own page
+// (Circle_Setting_code.plist). It is the Avatar Code of the circle's id: no avatar id lies in the circle block, so no two
+// codes are ever the same. It is worked out from the id, never read from Circle.Code, which holds the old number in circles
+// made before 2026-12-27.
+func CircleCodeOf(id int64) string { return store.AvatarCodeForID(strconv.FormatInt(id, 10)) }
+
+// CircleHasCode reports whether typed is circle id's code (case, hyphens and spaces do not matter) or its number from before
+// 2026-12-27 ("000001"), which players may have shared.
+func CircleHasCode(id int64, typed string) bool {
+	n := store.NormalizeAvatarCode(typed)
+	return n != "" && (n == store.NormalizeAvatarCode(CircleCodeOf(id)) || n == fmt.Sprintf("%06d", id-CherryCircleFirst))
+}
 
 // circleCapOf is the member cap of c: its own cap once it was upgraded, else the product's base cap.
 func circleCapOf(c *store.Circle) int {
@@ -687,7 +697,7 @@ func CreateCircle(token string, req CircleCreateRequest, now time.Time) (store.C
 		}
 		ms := now.UnixMilli()
 		made = store.Circle{
-			ID: id, Code: circleCodeOf(id), Name: MaskBannedWords(req.CircleName), Intro: MaskBannedWords(req.CircleIntroduce), JoinType: req.JoinType,
+			ID: id, Code: CircleCodeOf(id), Name: MaskBannedWords(req.CircleName), Intro: MaskBannedWords(req.CircleIntroduce), JoinType: req.JoinType,
 			LogoID: req.LogoID, LogoBgID: req.LogoBgID, Interests: sortedInterests(req.InterestCodeList),
 			Created: ms, Modified: ms,
 			Members: []store.CircleMember{{Aid: acc.Aid, Role: roleLeader, Joined: ms}},

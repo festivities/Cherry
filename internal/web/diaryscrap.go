@@ -107,6 +107,12 @@ func scrapPrepLocked(items []store.DiaryPost) (origs []scrapOrig, counts []int) 
 	return origs, counts
 }
 
+// mayShare reports whether aid may share orig, and whether aid's share still shows it: the owner allows sharing and neither
+// has blocked the other. It reads accounts: never call it under SocialMu.
+func mayShare(aid string, orig store.DiaryPost) bool {
+	return store.PrivacyOn(orig.AvatarID, store.PrivacyShare) && !store.BlockedBetween(aid, orig.AvatarID)
+}
+
 // scrapView is the diaryScrap object of shared post p. It reads accounts: never call it under SocialMu.
 func scrapView(p store.DiaryPost, o scrapOrig) *diaryScrapView {
 	if p.ScrapDiaryNo == "" {
@@ -118,7 +124,7 @@ func scrapView(p store.DiaryPost, o scrapOrig) *diaryScrapView {
 		img, _, bg := snap.ProfileImage.Fields()
 		v.ProfileImageURL, v.ProfileBackgroundImageURL, v.ObsProfileImagePath = img, bg, img
 	}
-	if !o.ok || store.BlockedBetween(p.AvatarID, o.post.AvatarID) {
+	if !o.ok || !mayShare(p.AvatarID, o.post) {
 		return v
 	}
 	orig := o.post
@@ -179,7 +185,7 @@ func handleScrapCheck(w http.ResponseWriter, r *http.Request) {
 	store.SocialMu.Lock()
 	orig, found := shareableLocked(req.ScrapDiaryAvatarID, req.ScrapDiaryNo)
 	store.SocialMu.Unlock()
-	if found && !store.BlockedBetween(actor.Aid, orig.AvatarID) {
+	if found && mayShare(actor.Aid, orig) {
 		httpx.WriteJSON(w, http.StatusOK, `{"result":true}`)
 		return
 	}
@@ -224,7 +230,7 @@ func handleScrapPost(w http.ResponseWriter, r *http.Request) {
 	store.SocialMu.Lock()
 	orig, found := shareableLocked(req.DiaryScrap.AvatarID, req.DiaryScrap.DiaryNo)
 	store.SocialMu.Unlock()
-	if !found || orig.AvatarID == actor.Aid || store.BlockedBetween(actor.Aid, orig.AvatarID) {
+	if !found || orig.AvatarID == actor.Aid || !mayShare(actor.Aid, orig) {
 		log.Printf("cherry: diary scrap refused aid=%s orig=%s/%s found=%v", actor.Aid, req.DiaryScrap.AvatarID, req.DiaryScrap.DiaryNo, found)
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 		return
@@ -260,6 +266,7 @@ func handleScrapPost(w http.ResponseWriter, r *http.Request) {
 		Type: "DIARY_SCRAP", At: time.Now().UnixMilli(), Actor: actor.Aid, ActorName: nickname, Ref: orig.DiaryNo,
 		Tap: post.DiaryNo,
 	})
+	notifyFriendsOfPost(post)
 	markDiaryQuest(actor.Aid)
 	data, err := json.Marshal(map[string]any{"result": diaryPostDetailMap(detail)})
 	if err != nil {

@@ -105,7 +105,7 @@ func circleMatches(c store.Circle, needle string, players map[string]store.Playe
 		return true
 	}
 	if strings.Contains(strconv.FormatInt(c.ID, 10), needle) ||
-		strings.Contains(strings.ToLower(c.Code), needle) ||
+		strings.Contains(strings.ToLower(economy.CircleCodeOf(c.ID)), needle) || economy.CircleHasCode(c.ID, needle) ||
 		strings.Contains(strings.ToLower(c.Name), needle) ||
 		strings.Contains(strings.ToLower(c.Intro), needle) {
 		return true
@@ -180,7 +180,7 @@ func (s *Server) handleCircles(w http.ResponseWriter, r *http.Request, sess sess
 			ID:         c.ID,
 			Href:       circlePath(c.ID),
 			ChatHref:   circleChatHref(c.ID),
-			Code:       c.Code,
+			Code:       economy.CircleCodeOf(c.ID),
 			Name:       c.Name,
 			Intro:      c.Intro,
 			JoinType:   c.JoinType,
@@ -250,7 +250,7 @@ func (s *Server) handleCircle(w http.ResponseWriter, r *http.Request, sess sessi
 	v.Crumbs = []link{{Href: "/circles", Label: "Circles"}, {Label: c.Name}}
 	v.Circle = circleDetailPage{
 		ID:          c.ID,
-		Code:        c.Code,
+		Code:        economy.CircleCodeOf(c.ID),
 		Name:        c.Name,
 		Intro:       c.Intro,
 		JoinType:    c.JoinType,

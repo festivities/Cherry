@@ -172,6 +172,7 @@ type Account struct {
 	GardenStats     GardenStats           // persistent Garden level, visit counters, and planet element
 	HighFive        HighFiveDay           // Square high-five daily targets, count, and reward claim (economy/highfive.go)
 	Noti            *NotiConfig           // the notification settings the player saved (noticonfig.go), nil = the defaults; replaced, never edited in place
+	Privacy         map[string]bool       // the privacy switches the player saved (privacy.go), nil = the defaults; replaced, never edited in place
 	DiaryVisits     *DiaryVisits          // the Diary's Total and Today visitors (economy/diaryvisits.go); replaced, never edited in place
 	News            *NewsState            // What's NEW read watermarks, seen banners, and personal alerts (news.go); replaced, never edited in place
 	Badges          []OwnedBadge          // avatar badges owned, in grant order (badges.go); replaced, never edited in place

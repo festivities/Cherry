@@ -36,6 +36,11 @@ When the user says they are **moving to another conversation whose agent has no 
 - **First device check after a deploy:** Settings > Notifications shows the switches on, one switched off is still off after a restart; a comment's banner opens the post; a Broadcast reaches a player with notifications off (`treasure_world`/`IPC` is unproven on a device). Log: `SESSION push <catg> pType=<code> … sent=`.
 - `PUT setting/sound/<true|false>` has no route either (404): the sound switch is probably not kept. Not looked into.
 
+**Privacy, friends' Diary posts, Circle codes (2026-12-27 night, main agent; asked for by the owner). Committed, NOT deployed.** REFERENCE "Settings > Privacy".
+- Circle codes read `ZA-1234-5678` now (the client's own sample): `economy.CircleCodeOf` works them out from the circle's id, nothing is migrated; the old numbers (`000012`) still find their circle.
+- **First device check after a deploy:** Settings > Privacy keeps a change over a restart; a stranger's visit to a closed Garden ends in their own Garden with the banner and does not loop (`garden-room-enter refused` once, not again and again).
+- **Deferred by the owner:** pushes to a closed app (REFERENCE "Notifications", last part).
+
 **Next:**
 1. **Raise two player limits? The owner's decision, on Owner Settings, no deploy needed.** Unanswered friend requests: four players are at 100, and because requests never expire and the sender cannot cancel them, they stay stuck; 300 was suggested. Friends: one player has 499 of 500; 1,000 was suggested. Offered, not asked for: at the friend limit Cherry could answer `errorCode` 19503 or 19504, for which the client has real texts (REFERENCE "Friend request refusals"); today the player reads "Network Error".
 2. **No phone has confirmed the three changes of today yet.** Pet hearts: `heart sent aid=… to=pet:…` and `pet heart refused` lines; a refusal shows "Please try again later." Diary: `diary visit save` lines would be failed saves.
