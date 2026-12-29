@@ -2,42 +2,34 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-29 ~21:35 (Antigravity, main agent; HANDOFF INITIATED; `68ef59c` live in production — other-species items removed and refunded)
+Last revision: 2026-12-30 ~04:20 (Claude Code, main agent; HANDOFF INITIATED; `e1c4724` live in production — web players' real addresses and countries)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
 When the user says they are **moving to another conversation whose agent has no context at all**, the outgoing agent MUST record it here as **HANDOFF INITIATED** with a self-sufficient state snapshot, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with any state corrections) once it has loaded context. Older INITIATED/ACCEPTED pairs move to HISTORY.md once accepted; find them with `grep -n "handoff pair" .agents/HISTORY.md` (newest last, one line per pair says what it was about).
 
-### HANDOFF INITIATED — 2026-12-29 ~21:35 host time (Antigravity, main agent → next session without context)
+### HANDOFF INITIATED — 2026-12-30 ~04:20 host time (Claude Code, main agent → next session without context)
 
 **Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), the table "State of the requests" in CONTRACT.md §10 and anything newer in Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only; nothing new since 2026-12-07). Asset work: DATASET.md too. Then verify `git log -1` (this docs commit), `git status`, `main` = `origin/main`, CI green, and append **HANDOFF ACCEPTED**.
 - No subagent, background job, IDA lease or device task is active.
-- The previous pair is in HISTORY: "handoff pair 2026-12-29 ~16:20 → ~21:30".
+- The previous pair is in HISTORY: "handoff pair 2026-12-29 ~21:35 → 2026-12-30 ~04:20".
 
-**What this session did (live since 2026-12-29 21:28 as `68ef59c`, on the owner's go):**
-- Owner replaced the earlier hidden-only species separation (`d31e6fe`) with full removal + direct Gems refund under standard recycle rules (`soldPrice`: 100 % table price incl. animated 2.5×, deal price for deals, 0 for `GiftPaid` gifts and unpriced items; unclaimed cross-species player gift mails no longer add items back to inventories).
-- Implemented `economy.MigrateSpeciesItems` (`internal/economy/species_refund.go`, called once at startup in `cmd/cherry/main.go` after `WarmArchive`, idempotent on later starts, skipped when no asset store is loaded) and updated `grantNewItemLocked` in `internal/economy/itemgrant.go`. Full local gate and CI (`52529395752`) passed green.
-- **Rollout & verified results (`21:27:20` → `21:28:43`):** built while live (`cherry-build 68ef59c`), restart banner to 634 sessions (0 failed), clean shutdown `21:27:30`, cold backup of `cherry.db` (5.2 GB) to `/var/lib/cherry/backup-pre-68ef59c-20261229/cherry.db`, started `68ef59c`, listening `21:28:42`, `healthz` ok `21:28:43` (82 s from banner; 23.8 s atomic SQLite write).
-  - Migration updated **8,997** accounts: **8,503** refunded **278,177,030 Gems** (`species:refund:<count>`), **1,605,185** items removed (including **24,208** gifts at 0 Gems), and cleaned `ItemCodes`, `PaidPrices`, `DyeColors`, `StyleSlots` and `Wishes`.
-  - Post-deploy read-only DB check confirmed **0** remaining other-species codes across all six fields and **8,503** `species:refund:%` ledger rows summing to **278,177,030 Gems**. `cherry` and `cherry-backup.timer` active, `NRestarts=0`, 0 5xx / 429 / panics / frame limits / connection refusals (`checkSession` 346×200 / 3×404, `inven/closet` 44×200, `avatar/save/v2` 37×200, `coin/balance` 1,111×200).
-- **A player says "my items are gone / why did I get Gems?":** every player who held other-species items received 100 % sell-back Gems directly to their balance (`species:refund:<n>` in their ledger on `/players/{id}`); gifted items (`GiftPaid`) were removed at 0 Gems per recycle rules.
+**What this session did (live since 2026-12-30 04:09 as `e1c4724`, on the owner's go; a request of Strawberry's agent, the web client in `D:\Dev\projects\Strawberry`):**
+- **Web players have a country and a real network on the staff pages** (`281f082`, `e1c4724`). They were "Unknown" because Cherry recorded the loopback address of Strawberry's bridge. Now `createSession` and `checkSession` take the browser's address from `X-Strawberry`, believed only from the new setting `server.web-bridge` (default `127.77.0.0/24`, Strawberry on the same host). The bridge's own address is never recorded, and Online now shows the network of the recorded address. Facts: AGENTS "Country lookup & last connected IP".
+- **Result in production:** before, 248 of the 370 players of the last 15 minutes had the bridge's address; since the restart 0 of 492, and 473 of them have a country. Banner to 425 sessions (0 failed), 40 s from banner to listening, 0 5xx/429/panics/frame limits/refused connections in the first five minutes.
+- **Strawberry needs no change** and must keep the format of `X-Strawberry` and its 127.77.0.x source addresses. The owner has the reply for its agent. Its production setup was looked at read-only with the owner's permission (host notes).
 
 **State.**
-- **Production:** code `68ef59c`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go. Waiting to deploy: the country of web players (ACCEPTED block below).
-- **Rollback:** `68ef59c` rewrote 8,997 accounts; code rollback alone cannot undo the refund. To revert, stop Cherry, restore `/var/lib/cherry/backup-pre-68ef59c-20261229/cherry.db` (dropping `-wal`/`-shm`; loses everything since 21:27), then `cherry-deploy --rollback` (to `35f4833`). Earlier rollbacks: AGENTS "Going back".
+- **Production:** code `e1c4724`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go. Nothing is waiting to deploy.
+- **Rollback:** `cherry-deploy --rollback` alone returns to `68ef59c` (web players are Unknown again), as long as `server.web-bridge` is not in `cherry.json`: an older build refuses the unknown key. Going behind the refund of `68ef59c` needs its database copy: AGENTS "Going back".
+- **A player says "my items are gone / why did I get Gems?":** the species refund of 2026-12-29 (`68ef59c`): items of the other species were removed and paid back in Gems (`species:refund:<n>` in the ledger on `/players/{id}`); gifts were removed at 0 Gems.
 - **Repo:** `main` = `origin/main`, CI green. 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference (line endings): stage named paths only.
 - **Backups:** the next weekly B2 run is Monday 2027-01-04.
 - **Asset export base:** AGENTS "Production", last line.
 
-### HANDOFF ACCEPTED — 2026-12-30 (Claude Code, main agent)
-
-State as described above, no corrections. Work since then, on the owner's request (from Strawberry's agent):
-- **Built, gate green, NOT DEPLOYED: the country of web players.** Strawberry players were "Unknown" on Geography and Online now, because their recorded address was the bridge's loopback one. Online now also shows their real network instead of 127.77.0.0/24 (owner). Facts: AGENTS "Country lookup & last connected IP". New setting `server.web-bridge`; its default fits production, so `cherry.json` stays as it is and `cherry-deploy --rollback` alone undoes the deploy (with the key in `cherry.json`, an older build refuses to start).
-- **Strawberry needs no change:** the header `X-Strawberry` stays as it is. Checked in production's log (two hours, counts only): all 4,475 session requests from the bridge carry it once with a public address (two thirds IPv6), none a Cloudflare one; no direct peer sends it.
-- **After the deploy, look at:** Unknown on Online now falling within the 5-minute lookup rounds; `player_ips` rows in 127.77.0.x going away as those players' browsers run `checkSession` again.
-
 **Next:**
-0. **No phone has confirmed `68ef59c`, `35f4833` or `d31e6fe`:**
+0. **Web players' addresses (`e1c4724`):** nothing to do unless something looks wrong. Online now shows "—" for a web player only until the browser's next `checkSession` (page load or return to the tab). Old `player_ips` rows in 127.77.0.x (about 2,400 at 04:14) count as unknown and go away as those players return.
+   **No phone has confirmed `68ef59c`, `35f4833` or `d31e6fe`:**
    - **Species separation & refund (`d31e6fe` + `68ef59c`):** Closet of a refunded player (clean inventory, updated Gems balance), outfit save there, Gift Shop as a human and as an animal, gacha pull as an animal. **Offered, not decided:** animal clothes for the Boss Coin office, Ride Point shop, spins and Atelier (animals find no clothes of their own there; the Atelier lists its four human garments to them and refuses to make them).
    - **Shared links, Diary profile pictures & staff search (`35f4833` + `d0d0c50`, live since 16:22 with `links.web-url` set):** watch for `POST /lineplay/p/upload.nhn` 200 → `POST /v4/profile/image` 200, square big/thumbnail Diary profile pictures on a phone, `avatar/generatelink` 200, and staff header search / Chat page "Search older messages" (`chat.js`) in a browser.
 1. **No phone has confirmed the new MENU.** Look at these first: the MENU labels and pictures; the SHOP cells and that each opens its shop; the Event row's banner and that it opens Treasure World; the hire button in the Butler Book (the card of a butler not hired is new on the wire; three hires within three minutes of the deploy are a good sign); the Fashionistas message. A player who cannot find a screen: REFERENCE "Home menu", last bullet, says where each one is now.
@@ -70,7 +62,7 @@ State as described above, no corrections. Work since then, on the owner's reques
 
 **Open items (ask the owner what comes first):**
 1. **Connection limits:** one address may hold 2,048 connections; the busiest one had 86 at 03:00. Count them on a normal evening (`ss -Htn state established`, grouped by peer address, masked), then propose a lower value: carrier networks share addresses, and a client opens up to 33 connections.
-2. **Not device-tested, live:** the changes of 20:15 and 23:05 on 2026-12-27, of 01:28 and 03:31 on 2026-12-28 and of 14:18, 16:22 and 21:28 on 2026-12-29, "Worn items" and Style Magazine, gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling), the image filter fixes and session port limits of `a675a87`.
+2. **Not device-tested, live:** the changes of 20:15 and 23:05 on 2026-12-27, of 01:28 and 03:31 on 2026-12-28 and of 14:18, 16:22 and 21:28 on 2026-12-29 (the staff pages of `e1c4724` were checked through the database and the log, not in a browser), "Worn items" and Style Magazine, gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling), the image filter fixes and session port limits of `a675a87`.
 3. **A player says uploads fail:** look at their picture storage first (100 MiB each). Deleting photos frees nothing; the owner can raise "Picture storage per player" or delete photos from the Recycle Bin for good.
 4. **CPU steal on the host:** 14–18 % in the evening of 2026-12-07, 7.2 % on 2026-12-26 20:00–22:00 (72 % idle). No lag reports tied to it. Only the provider can change it: give the owner the `sar -u` numbers if evenings run short.
 5. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/` (both due since 2026-12-13), `backup-pre-froggie-20261227/` (140 MB, the rollback of the Froggie items; due about 2027-01-03), `backup-pre-e62a32a-20261208/` (3.2 GB), `backup-pre-68ef59c-20261229/` (5.2 GB, cold pre-refund DB backup; due after a few good days). ~144 GB are free, so nothing is urgent.
