@@ -29,7 +29,7 @@ import (
 
 // Picture kinds: the folder is the kind plus "-media" under the data directory.
 const (
-	MediaDiary   = "diary"   // diary photos (/lineplay/d/)
+	MediaDiary   = "diary"   // diary photos (/lineplay/d/) and the pictures of the Diary's Profile tab (/lineplay/p/)
 	MediaRoom    = "room"    // My Room preset thumbnails (/lineplay/r/)
 	MediaProfile = "profile" // profile head and whole-body pictures (/lineplay/pr/)
 )
@@ -171,7 +171,7 @@ func mediaRow(q Querier, column string, arg any) (f MediaFile, found bool, err e
 	return f, err == nil, err
 }
 
-// MediaRefFile is the stored file that a picture URL names: a diary or My Room download (userid, ctime and oid in the query)
+// MediaRefFile is the stored file that a picture URL names: a diary, Profile tab or My Room download (userid, ctime and oid in the query)
 // or a profile download (oid = userid_ctime in the path), relative or absolute. ok is false for any other URL.
 func MediaRefFile(raw string) (file string, ok bool) {
 	if len(raw) == 0 || len(raw) > 1024 {
@@ -186,7 +186,7 @@ func MediaRefFile(raw string) (file string, ok bool) {
 		p = "/" + p
 	}
 	switch {
-	case p == DiaryDownloadPath || p == roomDownloadPath:
+	case p == DiaryDownloadPath || p == PhotoDownloadPath || p == roomDownloadPath:
 		q := u.Query()
 		userID, okUser := OneDiaryMediaQueryValue(q, "userid")
 		ctime, okTime := OneDiaryMediaQueryValue(q, "ctime")

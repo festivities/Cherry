@@ -9,6 +9,10 @@ import (
 
 const DiaryDownloadPath = "/lineplay/d/download.nhn"
 
+// PhotoDownloadPath serves the pictures of a Diary's Profile tab (Account.DiaryProfile.Photos). The app uploads them to
+// /lineplay/p/ (eOBSTYPE 3, NaDispatcherDiary::ReqObsDiaryImageUploadURL 0x1bbc71c); Cherry keeps them as diary pictures.
+const PhotoDownloadPath = "/lineplay/p/download.nhn"
+
 func ValidDiaryMediaTuple(userID, ctime, oid string) bool {
 	if !ValidDiaryMediaUserID(userID) || !ValidDiaryMediaCTime(ctime) {
 		return false
@@ -65,7 +69,7 @@ func OptionalDiaryMediaQueryValue(query url.Values, key string) (string, bool) {
 }
 
 func ValidDiaryMediaVariant(path, tid string) bool {
-	if path != DiaryDownloadPath {
+	if path != DiaryDownloadPath && path != PhotoDownloadPath {
 		return false
 	}
 	return tid == "" || ValidDiaryMediaTID(tid)
@@ -76,8 +80,21 @@ func ValidDiaryMediaTID(tid string) bool {
 	case "306x0.r", "460x0.r", "612x0.r", "790x0.r", "320x480", "480x720", "640x960", "800x1200":
 		return true
 	default:
-		return false
+		return SquareTID(tid) > 0
 	}
+}
+
+// SquareTID is the side of the square crop a tid asks for, 0 for any other tid. The Profile tab asks for its big picture and its
+// thumbnails this way (ReqObsProfileAsyncImageDownload) and relies on the crop: it scales the big one by its width alone and
+// stretches the thumbnails to a square.
+func SquareTID(tid string) int {
+	switch tid {
+	case "f640x640":
+		return 640
+	case "f150x150":
+		return 150
+	}
+	return 0
 }
 
 func DiaryImageLocationType(images []DiaryImage) string {

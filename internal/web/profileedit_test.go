@@ -1,14 +1,20 @@
 package web
 
 import (
-	"cherry/internal/testutil"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"cherry/internal/config"
 	"cherry/internal/store"
+	"cherry/internal/testutil"
 )
 
 // profileEditFixture: dp-owner (1201, "Yuki") has a saved profile with mixed secret flags and dp-visitor
@@ -225,7 +231,7 @@ func TestProfilePhotoSaveRoundTrip(t *testing.T) {
 	}
 	got := diaryProfileResult(t, socialTestRequestAs(t, "dp-visitor", http.MethodGet, "/v4/diary/profile/image/1201", ""))
 	list, _ := got["imageList"].([]any)
-	if len(list) != 1 || list[0].(map[string]any)["imageId"] != "7" || list[0].(map[string]any)["mainImage"] != true {
+	if len(list) != 1 || list[0].(map[string]any)["imageId"] != "1760000000" || list[0].(map[string]any)["mainImage"] != true {
 		t.Fatalf("imageList = %v", got["imageList"])
 	}
 	if rec := socialTestRequestAs(t, "dp-owner", http.MethodPost, "/v4/profile/image", `{"imageId":"7"}`); rec.Code != http.StatusBadRequest {
@@ -233,6 +239,122 @@ func TestProfilePhotoSaveRoundTrip(t *testing.T) {
 	}
 	if rec := socialTestRequestAs(t, "", http.MethodPost, "/v4/profile/image", `[]`); rec.Code != http.StatusNotFound {
 		t.Errorf("no session = %d, want 404", rec.Code)
+	}
+}
+
+// TestProfilePhotosAsTheAppSendsThem follows the Diary's Profile tab: the app uploads to /lineplay/p/, saves the URL without a
+// leading slash and with an empty imageId, and asks for the pictures back with the two square tids.
+func TestProfilePhotosAsTheAppSendsThem(t *testing.T) {
+	testutil.UseDatabase(t)
+	uploadConfig(t, config.Config{DataDir: t.TempDir()})
+	profileEditFixture(t)
+	url := func(ctime string) string {
+		return "lineplay/p/download.nhn?oid=1201_" + ctime + "&ctime=" + ctime + "&userid=1201"
+	}
+	for i, ctime := range []string{"1760000001", "1760000002"} {
+		req := diaryUploadRequest(t, diaryParamsJSON(t, "1201", ctime, "1201_"+ctime), diaryTestImage(t, "jpeg", 900, 700+i, 90), "image/jpeg")
+		req.URL.Path = "/lineplay/p/upload.nhn"
+		req.Header.Set("Cookie", "AV_AUTH=dp-owner")
+		rec := httptest.NewRecorder()
+		NewMux().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("upload %s = %d %s", ctime, rec.Code, rec.Body.String())
+		}
+	}
+	save := func(rows string) {
+		t.Helper()
+		if rec := socialTestRequestAs(t, "dp-owner", http.MethodPost, "/v4/profile/image", rows+"\n\x00"); rec.Code != http.StatusOK {
+			t.Fatalf("save %s = %d %s", rows, rec.Code, rec.Body.String())
+		}
+	}
+	shown := func() (ids []string) {
+		t.Helper()
+		got := diaryProfileResult(t, socialTestRequestAs(t, "dp-visitor", http.MethodGet, "/v4/diary/profile/image/1201", ""))
+		for _, row := range got["imageList"].([]any) {
+			row := row.(map[string]any)
+			ids = append(ids, row["imageId"].(string))
+			if row["imageUrl"] != url(row["imageId"].(string)) {
+				t.Fatalf("imageUrl = %v", row["imageUrl"])
+			}
+		}
+		return ids
+	}
+	row := func(id, url string, main bool) string {
+		return fmt.Sprintf(`{"imageId":%q,"imageUrl":%q,"mainImage":%t}`, id, url, main)
+	}
+	want := []string{"1760000001", "1760000002"}
+	// Both new pictures have an empty id; a second save repeats one of them and holds an empty row.
+	save("[" + row("", url(want[0]), true) + "," + row("", url(want[1]), false) + "]")
+	if got := shown(); !slices.Equal(got, want) {
+		t.Fatalf("ids = %v, want %v", got, want)
+	}
+	save("[" + row(want[0], url(want[0]), true) + "," + row("", "", false) + "," + row("", url(want[1]), false) + "," + row("", url(want[1]), false) + "]")
+	if got := shown(); !slices.Equal(got, want) {
+		t.Fatalf("ids after a second save = %v, want %v", got, want)
+	}
+	for tid, size := range map[string][2]int{"": {900, 700}, "f640x640": {640, 640}, "f150x150": {150, 150}} {
+		target := "/" + url(want[0])
+		if tid != "" {
+			target += "&tid=" + tid
+		}
+		rec := serve(t, http.MethodGet, target)
+		cfg, err := jpeg.DecodeConfig(rec.Body)
+		if rec.Code != http.StatusOK || err != nil || [2]int{cfg.Width, cfg.Height} != size {
+			t.Errorf("tid %q = %d %dx%d %v, want %v", tid, rec.Code, cfg.Width, cfg.Height, err, size)
+		}
+	}
+	for name, rows := range map[string]string{
+		"another player's": row("", "lineplay/p/download.nhn?oid=1202_1760000001&ctime=1760000001&userid=1202", true),
+		"never uploaded":   row("", url("1760000009"), true),
+		"not a picture":    row("", "https://example.com/a.jpg", true),
+	} {
+		if rec := socialTestRequestAs(t, "dp-owner", http.MethodPost, "/v4/profile/image", "["+rows+"]"); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s picture = %d, want 400", name, rec.Code)
+		}
+	}
+	save("null") // the app's save without pictures
+	if got := shown(); len(got) != 0 {
+		t.Fatalf("ids after an empty save = %v", got)
+	}
+}
+
+func TestSquareCrop(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 9, 3))
+	img.Set(4, 1, color.RGBA{R: 200, A: 255})
+	got := squareCrop(img, 5) // smaller than asked: the middle square, not enlarged
+	if b := got.Bounds(); b.Dx() != 3 || b.Dy() != 3 {
+		t.Fatalf("bounds = %v", b)
+	}
+	if r, _, _, _ := got.At(got.Bounds().Min.X+1, got.Bounds().Min.Y+1).RGBA(); r>>8 != 200 {
+		t.Fatalf("the middle pixel is not in the middle: %d", r>>8)
+	}
+}
+
+func TestGenerateLink(t *testing.T) {
+	profileEditFixture(t)
+	prev := config.Current()
+	t.Cleanup(func() { config.Activate(prev) })
+	get := func(token, rest string) (int, string) {
+		rec := socialTestRequestAs(t, token, http.MethodGet, "/v4/avatar/generatelink/"+rest, "")
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	config.Activate(config.Config{})
+	if code, _ := get("dp-owner", "PROFILE/1201"); code != http.StatusNotFound {
+		t.Fatalf("without links.web-url = %d, want 404", code)
+	}
+	config.Activate(config.Config{WebURL: "https://play.example.org"})
+	for rest, want := range map[string]string{
+		"PROFILE/1201": `{"result":"https://play.example.org/?diary=1201"}`,
+		"ROOM/1201":    `{"result":"https://play.example.org/?room=1201"}`,
+	} {
+		if code, body := get("dp-owner", rest); code != http.StatusOK || body != want {
+			t.Errorf("%s = %d %s, want %s", rest, code, body, want)
+		}
+	}
+	for _, c := range [][2]string{{"dp-owner", "PROFILE/1202"}, {"dp-owner", "GARDEN/1201"}, {"dp-owner", "PROFILE/1201/x"}, {"", "PROFILE/1201"}} {
+		if code, _ := get(c[0], c[1]); code != http.StatusNotFound {
+			t.Errorf("token %q %s = %d, want 404", c[0], c[1], code)
+		}
 	}
 }
 

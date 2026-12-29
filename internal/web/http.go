@@ -579,6 +579,8 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/lineplay/d/upload.nhn", handleDiaryImageUpload)
 	mux.HandleFunc("/lineplay/d/download.nhn", handleDiaryImageDownload)
 	mux.HandleFunc("/lineplay/d/download.nhn/", handleDiaryImageDownload)
+	mux.HandleFunc("/lineplay/p/upload.nhn", handleDiaryImageUpload) // the Diary's Profile tab
+	mux.HandleFunc(store.PhotoDownloadPath, handleDiaryImageDownload)
 	mux.HandleFunc("/lineplay/r/upload.nhn", handleRoomImageUpload)
 	mux.HandleFunc("/lineplay/r/download.nhn", handleRoomImageDownload)
 	mux.HandleFunc("/lineplay/r/delete.nhn", handleRoomImageDelete)
@@ -646,6 +648,7 @@ func newMux(svc *auth.Service) http.Handler {
 	mux.HandleFunc("/v4/profile/", handleProfile)
 	mux.HandleFunc("/v4/avatar/{aid}/profile", handleAvatarProfileSave)
 	mux.HandleFunc("GET /v4/avatar/wearitem/{aid}/{lang}", handleWornItems)
+	mux.HandleFunc("GET /v4/avatar/generatelink/{type}/{aid}", handleGenerateLink)
 	mux.HandleFunc("POST /v4/avatar/wearitem/checkgacha", economy.HandleWornItemGacha)
 	mux.HandleFunc("/v4/avatar/", handleAvatarInfo)
 	mux.HandleFunc("/v4/banned/keyword", handleBannedKeyword)

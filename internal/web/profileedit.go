@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -210,9 +211,8 @@ func handleDiaryProfile(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleDiaryProfileImage serves GET /v4/diary/profile/image/<aid> with an empty imageList. The account's
-// avatar picture (Account.ProfileImage) is not used: the client's photo thumbnails are not verified to
-// resolve a /lineplay/pr/ path, and the photo save has no store yet.
+// handleDiaryProfileImage serves GET /v4/diary/profile/image/<aid>: the pictures of the Diary's Profile tab, as saved by
+// handleProfilePhotoSave. The account's avatar picture (Account.ProfileImage) is not one of them.
 func handleDiaryProfileImage(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		httpx.ServeNotFound(w)
@@ -226,7 +226,8 @@ func handleDiaryProfileImage(w http.ResponseWriter, r *http.Request) {
 	rows := []map[string]any{}
 	if snap, ok := store.AccountByAvatarID(aid); ok && snap.DiaryProfile != nil {
 		// SetDiaryProfileImgData (0x1e27408): imageId/imageUrl strings, blind/mainImage/heartReceivable bools,
-		// heartCount int. Cherry keeps no photo hearts.
+		// heartCount int. Cherry keeps no photo hearts: the 10.1 client never shows the button for them (REFERENCE "Diary profile
+		// pictures").
 		for _, p := range snap.DiaryProfile.Photos {
 			rows = append(rows, map[string]any{"imageId": p.ImageID, "imageUrl": p.ImageURL, "mainImage": p.Main,
 				"blind": false, "heartCount": 0, "heartReceivable": false})
@@ -238,6 +239,29 @@ func handleDiaryProfileImage(w http.ResponseWriter, r *http.Request) {
 // maxProfilePhotos caps the stored photo list; ponytail: the client's own cap is not decoded, raise it if a
 // device save is refused.
 const maxProfilePhotos = 10
+
+// cleanProfilePhotos is the photo list as Cherry keeps it, false when a URL is not a Diary or Profile tab picture. The client
+// sends a new picture with an empty imageId and shows only the first of several rows with the same id (SetDiaryProfileImgData
+// 0x1e27408), and it reads the id as a number (ReqSendHeartForDiaryProfile 0x22b8f6c): the id is the picture's upload second,
+// which names it within the account. A row without a picture and a repeated one are dropped; the URL is kept
+// without a leading slash, as the client writes it.
+func cleanProfilePhotos(sent []store.ProfilePhoto) ([]store.ProfilePhoto, bool) {
+	kept := make([]store.ProfilePhoto, 0, len(sent))
+	for _, p := range sent {
+		if p.ImageURL == "" {
+			continue
+		}
+		u, err := url.Parse(p.ImageURL)
+		if err != nil || !store.ValidDiaryImage(store.DiaryImage{ImageURL: p.ImageURL}) {
+			return nil, false
+		}
+		p.ImageID, p.ImageURL = u.Query().Get("ctime"), strings.TrimPrefix(p.ImageURL, "/")
+		if !slices.ContainsFunc(kept, func(k store.ProfilePhoto) bool { return k.ImageID == p.ImageID }) {
+			kept = append(kept, p)
+		}
+	}
+	return kept, true
+}
 
 // handleProfilePhotoSave serves POST /v4/profile/image (ReqDiaryProfilePhotoSave 0x1bd730c): the body is a JSON
 // array of {imageId, imageUrl, mainImage} that replaces the owner's photo list. ResDiaryProfilePhotoSave
@@ -253,8 +277,8 @@ func handleProfilePhotoSave(w http.ResponseWriter, r *http.Request) {
 		_, err = httpx.UnmarshalNativeJSON(raw, &photos)
 	}
 	ok := err == nil && len(photos) <= maxProfilePhotos
-	for _, p := range photos {
-		ok = ok && profileTextOK(p.ImageID, 128) && profileTextOK(p.ImageURL, 512)
+	if ok {
+		photos, ok = cleanProfilePhotos(photos)
 	}
 	if !ok {
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
@@ -284,8 +308,8 @@ func handleProfilePhotoSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, p := range photos {
-		// A photo must be one the account uploaded; an empty URL names nothing.
-		if p.ImageURL != "" && !store.MediaOwnedBy(p.ImageURL, acc.Aid) {
+		if !store.MediaOwnedBy(p.ImageURL, acc.Aid) { // a photo must be one the account uploaded
+			log.Printf("cherry: profile photo save refused aid=%s: not a stored picture of this avatar", acc.Aid)
 			httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 			return
 		}

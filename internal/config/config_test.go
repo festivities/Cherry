@@ -105,6 +105,13 @@ func TestDirsFromFlagsAreAbsolute(t *testing.T) {
 	}
 }
 
+func TestWebURLLosesItsLastSlash(t *testing.T) {
+	c, err := Load([]string{"-links-web-url=https://play.example.org/"}, env(nil))
+	if err != nil || c.WebURL != "https://play.example.org" {
+		t.Fatalf("WebURL = %q, %v", c.WebURL, err)
+	}
+}
+
 func TestHostnamesAreListed(t *testing.T) {
 	c, err := Load([]string{"-server-hostnames", " Cherry.Example , ,other.example"}, none)
 	if err != nil || len(c.Hostnames) != 2 || c.Hostnames[0] != "cherry.example" || c.Hostnames[1] != "other.example" {
@@ -144,6 +151,8 @@ func TestValidationErrors(t *testing.T) {
 		{"long server name", []string{"-server-name=" + strings.Repeat("n", 65)}, nil, "server.name must be 1 to 64"},
 		{"control character in server name", []string{"-server-name=a\tb"}, nil, "server.name must be 1 to 64"},
 		{"bad boolean", []string{"-server-public=maybe"}, nil, "server.public: \"maybe\" is not true or false"},
+		{"plain http web client", []string{"-links-web-url=http://play.example.org"}, nil, "links.web-url: must be an absolute https URL"},
+		{"web client address with a query", []string{"-links-web-url=https://play.example.org/?a=1"}, nil, "links.web-url must not carry a query"},
 		{"unexpected argument", []string{"stray"}, nil, "unexpected argument"},
 	}
 	for _, tc := range cases {

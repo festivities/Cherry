@@ -165,7 +165,7 @@ func handleProfileImageDownloadAt(w http.ResponseWriter, r *http.Request, dir st
 			path = fallback
 		}
 	}
-	serveMediaFile(w, r, path, true)
+	serveMediaFile(w, r, path, true, 0)
 }
 
 // currentProfileMediaPath returns the on-disk path of aid's current saved profile picture, when aid is a live account
@@ -560,11 +560,12 @@ func handleMediaDownload(w http.ResponseWriter, r *http.Request, dir string, roo
 		writeDiaryMediaJSON(w, http.StatusNotFound, diaryMediaNotFoundBody)
 		return
 	}
-	serveMediaFile(w, r, diaryMediaHashPath(dir, userID, ctime, oid), room)
+	serveMediaFile(w, r, diaryMediaHashPath(dir, userID, ctime, oid), room, store.SquareTID(tid))
 }
 
-// serveMediaFile validates and serves one stored image (diary PNGs are flattened to JPEG).
-func serveMediaFile(w http.ResponseWriter, r *http.Request, path string, keepFormat bool) {
+// serveMediaFile validates and serves one stored image (diary PNGs are flattened to JPEG). square > 0 serves its middle square
+// instead, at most that many pixels wide; a My Room picture (keepFormat) is always served as stored.
+func serveMediaFile(w http.ResponseWriter, r *http.Request, path string, keepFormat bool, square int) {
 	// A picture of a deleted avatar or of the Recycle Bin is not served to the game (2026-11-21 and 2026-12-07: the staff panel
 	// keeps it; the game answered 404 for it before the records were kept, and still does).
 	if store.PictureHidden(filepath.Base(path)) {
@@ -599,32 +600,57 @@ func serveMediaFile(w http.ResponseWriter, r *http.Request, path string, keepFor
 		writeDiaryMediaJSON(w, http.StatusInternalServerError, diaryMediaSaveFailedBody)
 		return
 	}
-	if !keepFormat && contentType == "image/png" {
+	if !keepFormat && (contentType == "image/png" || square > 0) {
 		// The client caches diary downloads as <oid>.jpg and cocos2d-x picks the decoder from
 		// the extension, so PNG bytes (e.g. the comic photozone render) never display.
-		img, err := png.Decode(file)
+		data, err := flatJPEG(file, square)
 		if err != nil {
 			writeDiaryMediaJSON(w, http.StatusNotFound, diaryMediaNotFoundBody)
-			return
-		}
-		flat := image.NewRGBA(img.Bounds())
-		draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
-		draw.Draw(flat, flat.Bounds(), img, img.Bounds().Min, draw.Over)
-		var buf bytes.Buffer
-		if err := jpeg.Encode(&buf, flat, &jpeg.Options{Quality: 90}); err != nil {
-			writeDiaryMediaJSON(w, http.StatusInternalServerError, diaryMediaSaveFailedBody)
 			return
 		}
 		w.Header().Set("Content-Type", "image/jpeg")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "public, max-age=3600, no-transform")
-		http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(buf.Bytes()))
+		http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(data))
 		return
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "public, max-age=3600, no-transform")
 	http.ServeContent(w, r, "", info.ModTime(), file)
+}
+
+// flatJPEG is the picture in src on white as a JPEG, cut to its middle square when square > 0.
+func flatJPEG(src io.Reader, square int) ([]byte, error) {
+	if square > 0 { // at most a few at a time, as for the uploads
+		mediaCompressSem <- struct{}{}
+		defer func() { <-mediaCompressSem }()
+	}
+	img, _, err := image.Decode(src)
+	if err != nil {
+		return nil, err
+	}
+	flat := image.NewRGBA(img.Bounds())
+	draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.Draw(flat, flat.Bounds(), img, img.Bounds().Min, draw.Over)
+	var buf bytes.Buffer
+	err = jpeg.Encode(&buf, squareCrop(flat, square), &jpeg.Options{Quality: 90})
+	return buf.Bytes(), err
+}
+
+// squareCrop is the middle square of img, scaled down to at most size pixels a side; size 0 returns img.
+func squareCrop(img *image.RGBA, size int) image.Image {
+	if size == 0 {
+		return img
+	}
+	b := img.Bounds()
+	side := min(b.Dx(), b.Dy())
+	at := image.Pt(b.Min.X+(b.Dx()-side)/2, b.Min.Y+(b.Dy()-side)/2)
+	crop := img.SubImage(image.Rectangle{Min: at, Max: at.Add(image.Pt(side, side))})
+	if side <= size {
+		return crop
+	}
+	return downscaleArea(crop, size, size)
 }
 
 func diaryMediaPath(dir, userID, ctime, oid string) (string, bool) {

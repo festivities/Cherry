@@ -383,6 +383,7 @@ An empty value still counts as a value: `-listen-dns=` turns the DNS sink off. U
 | `limits.*` | Connections per address and in total, token buckets for API requests, accounts, static files and gateway frames, guest logins, and `limits.max-players` (default 200). In `discord` and `dev-fake` modes the rate limits default on (for example 30 API requests a second per address, burst 400). In `lab-guest` the rate limits default off. |
 | `uploads.*` | Picture uploads (diary, room, profile). Settings: on/off, one storage limit per player across all kinds, a server-wide total, a per-upload receive cap (20 MiB) and stored-size targets for JPEG and PNG (150 KiB each). A built-in pure-Go compressor downscales and re-encodes uploads to meet those targets. |
 | `retention.*` | How many days an unused login token is kept (`idle-token-days`) and how long the chat log keeps messages (`chat-days`). |
+| `links.web-url` | The https address of your web client (for example Strawberry). The game's Share Diary and Share Your Room buttons then copy links to it: `<address>/?diary=<avatar id>` and `<address>/?room=<avatar id>`. Empty: the buttons show an error. |
 
 > [!TIP]
 > Many of these can also be changed live on the Staff Panel's **Settings** page, which overrides the file value: chat retention, staff members, Square room size, the player cap, the server limits and the upload limits. Those overrides are stored in the database and every change is audited.

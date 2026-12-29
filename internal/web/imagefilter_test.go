@@ -224,6 +224,22 @@ func TestImageFilterBlocks(t *testing.T) {
 
 // TestImageFilterWithoutAnAnswer: when OpenAI is too slow or failing, the settings decide: the post goes through and the photo is
 // taken out of the game once it is flagged, or the post is refused.
+// TestImageFilterProfilePhoto: a picture of the Diary's Profile tab (/lineplay/p/) is judged as a diary photo is.
+func TestImageFilterProfilePhoto(t *testing.T) {
+	fake, dir, _ := filterSetup(t)
+	save := func(ctime string, shade uint8, bad bool) *httptest.ResponseRecorder {
+		_, url := fake.picture(t, dir, ctime, shade, bad)
+		url = strings.Replace(url, "/lineplay/d/", "lineplay/p/", 1)
+		return socialTestRequestAs(t, "tok1", http.MethodPost, "/v4/profile/image", fmt.Sprintf(`[{"imageId":"","imageUrl":%q,"mainImage":true}]`, url))
+	}
+	if rec := save("1760000001", 1, false); rec.Code != http.StatusOK {
+		t.Fatalf("clean picture = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := save("1760000002", 2, true); rec.Code != http.StatusBadRequest || rec.Body.String() != pictureRefusedBody {
+		t.Fatalf("flagged picture = %d %s, want the filter's refusal", rec.Code, rec.Body.String())
+	}
+}
+
 func TestImageFilterWithoutAnAnswer(t *testing.T) {
 	fake, dir, change := filterSetup(t)
 	fake.set(0, 1500*time.Millisecond)
