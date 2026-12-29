@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-29 ~14:30 (Claude Code, main agent; HANDOFF INITIATED; `d31e6fe` is live: human and animal items are separate)
+Last revision: 2026-12-29 (Claude Code, main agent; handoff accepted; shared links and Diary profile pictures are built and wait for a deploy)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -86,6 +86,15 @@ When the user says they are **moving to another conversation whose agent has no 
 - **Before a test hangs for minutes:** run it with `-timeout 25s` and read the stack. A test that puts rows into memory while `testutil.UseDatabase` is attached panics under `SocialMu`, and its cleanup then waits forever.
 - **A push may need the owner's word:** the auto-mode classifier refused `git push` three times on 2026-12-27 and let the exact command through after the owner allowed it.
 - **A question about the client:** copy the pristine `libgame.so.i64` to `lib\arm64-v8a\libgame-<job>.i64` (under a second), decompile by name with `idautils.Names()`, close, delete the copy.
+
+### HANDOFF ACCEPTED — 2026-12-29 (Claude Code, main agent)
+
+State as described above, no corrections. Work since then, from three questions of Strawberry's agent (the web client, `D:\Dev\projects\Strawberry`, a separate repo; read-only from here), on the owner's go:
+- **Built, gate green, NOT DEPLOYED:** shared links (`links.web-url`) and Diary profile pictures. No schema change. Facts: REFERENCE "Shared links", "Diary profile pictures".
+- **At the deploy:** set `links.web-url` in the host's `cherry.json` to the public address of Strawberry (private; ask the owner). Without it the share buttons keep answering with an error.
+- **After the deploy, look at:** `POST /lineplay/p/upload.nhn` 200 followed by `POST /v4/profile/image` 200, and the pictures on a phone (big one and thumbnails square, not stretched); `cherry: profile photo save refused` lines.
+- **Decided by the owner:** no Hearts for these pictures; the Guestbook answer rule stays (REFERENCE "Guestbook Write Back and Reply").
+- **For Strawberry (the owner relays it):** the link formats, `imageUrl` without a leading slash and `imageId` as digits, and that "Write Back" opens the writer's Guestbook instead of the answer page.
 
 ## Status (revised 2026-12-27)
 
