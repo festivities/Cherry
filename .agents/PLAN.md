@@ -23,11 +23,18 @@ When the user says they are **moving to another conversation whose agent has no 
 - **A player says "my items are gone / why did I get Gems?":** every player who held other-species items received 100 % sell-back Gems directly to their balance (`species:refund:<n>` in their ledger on `/players/{id}`); gifted items (`GiftPaid`) were removed at 0 Gems per recycle rules.
 
 **State.**
-- **Production:** code `68ef59c`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go. Nothing is waiting to deploy.
+- **Production:** code `68ef59c`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go. Waiting to deploy: the country of web players (ACCEPTED block below).
 - **Rollback:** `68ef59c` rewrote 8,997 accounts; code rollback alone cannot undo the refund. To revert, stop Cherry, restore `/var/lib/cherry/backup-pre-68ef59c-20261229/cherry.db` (dropping `-wal`/`-shm`; loses everything since 21:27), then `cherry-deploy --rollback` (to `35f4833`). Earlier rollbacks: AGENTS "Going back".
 - **Repo:** `main` = `origin/main`, CI green. 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference (line endings): stage named paths only.
 - **Backups:** the next weekly B2 run is Monday 2027-01-04.
 - **Asset export base:** AGENTS "Production", last line.
+
+### HANDOFF ACCEPTED — 2026-12-30 (Claude Code, main agent)
+
+State as described above, no corrections. Work since then, on the owner's request (from Strawberry's agent):
+- **Built, gate green, NOT DEPLOYED: the country of web players.** Strawberry players were "Unknown" on Geography and Online now, because their recorded address was the bridge's loopback one. Facts: AGENTS "Country lookup & last connected IP". No schema, config or asset change, so `cherry-deploy --rollback` alone undoes it.
+- **Strawberry needs no change:** the header `X-Strawberry` stays as it is. Checked in production's log (two hours, counts only): all 4,475 session requests from the bridge carry it once with a public address (two thirds IPv6), none a Cloudflare one; no direct peer sends it.
+- **After the deploy, look at:** Unknown on Online now falling within the 5-minute lookup rounds; `player_ips` rows in 127.77.0.x going away as those players' browsers run `checkSession` again.
 
 **Next:**
 0. **No phone has confirmed `68ef59c`, `35f4833` or `d31e6fe`:**

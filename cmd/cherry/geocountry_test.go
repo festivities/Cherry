@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"cherry/internal/store"
 	"cherry/internal/testutil"
+	"cherry/internal/web"
 )
 
 // TestCountryLookupPostsOnlyUnknownPublicNetworks: a round asks the batch API only for public networks (never a private one, each
@@ -108,5 +110,54 @@ func TestCountryLookupRefreshesOnNetworkChange(t *testing.T) {
 	}
 	if n, err := g.round(context.Background(), map[string]string{"711": "198.51.100.0/24"}, time.Now()); err != nil || n != 0 || len(asked) != 2 {
 		t.Fatalf("round 3 = %d (%v), asked=%d, want 0 and 2 total requests", n, err, len(asked))
+	}
+}
+
+// TestWebPlayersGetTheBrowsersCountry: a sign-in through the web bridge is placed by the address in X-Strawberry, on both
+// session routes, and the loopback game sockets that follow keep it. The header of any other peer changes nothing.
+func TestWebPlayersGetTheBrowsersCountry(t *testing.T) {
+	testutil.UseDatabase(t)
+	testutil.InstallAccounts(t, map[string]*store.Account{
+		"tok-web":   {AccessToken: "tok-web", Aid: "721", Name: "Web"},
+		"tok-back":  {AccessToken: "tok-back", Aid: "722", Name: "Back"},
+		"tok-spoof": {AccessToken: "tok-spoof", Aid: "723", Name: "Spoof"},
+	})
+	t.Cleanup(func() { store.SetGeoCountriesForTest(nil) })
+	mux := web.NewMux()
+	signIn := func(path, cookie, token, remote, header string) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.RemoteAddr = remote
+		r.Header.Set("X-Strawberry", header)
+		r.AddCookie(&http.Cookie{Name: cookie, Value: token})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	signIn("/v4/createSession?nationCode=JP", "cc", "tok-web", "127.77.0.7:4000", "ip=203.0.113.5")
+	signIn("/v4/checkSession", "AV_AUTH", "tok-back", "127.77.0.8:4000", "aid=722 ip=2001:db8:1:2::3")
+	signIn("/v4/checkSession", "AV_AUTH", "tok-spoof", "198.51.100.99:4000", "aid=723 ip=203.0.113.5")
+	store.RecordPlayerIPByAid("721", "127.77.0.7:4001") // what :10000 and :10123 record at a login
+	store.RecordPlayerIPByAid("722", "127.77.0.8:4001")
+
+	nets := store.LastNetworks()
+	want := map[string]string{"721": "203.0.113.0/24", "722": "2001:db8:1::/48", "723": "198.51.100.0/24"}
+	if !maps.Equal(nets, want) {
+		t.Fatalf("networks %v, want %v", nets, want)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"ip":"203.0.113.0","country":"ID"},{"ip":"2001:db8:1::","country":"TH"},{"ip":"198.51.100.0","country":"JP"}]`))
+	}))
+	defer srv.Close()
+	if n, err := newGeoLookup(srv.URL).round(context.Background(), nets, time.Now()); err != nil || n != 3 {
+		t.Fatalf("placed %d (%v), want 3", n, err)
+	}
+	players := store.PlayersOfAids([]string{"721", "722", "723"})
+	for aid, want := range map[string]string{"721": "ID", "722": "TH", "723": "JP"} {
+		if got := players[aid].Country; got != want {
+			t.Errorf("country of %s = %q, want %q", aid, got, want)
+		}
 	}
 }

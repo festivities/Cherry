@@ -49,3 +49,35 @@ func TestClientIP(t *testing.T) {
 		}
 	}
 }
+
+// TestPlayerAddr: X-Strawberry counts only from the web bridge's addresses, once and with a valid address.
+func TestPlayerAddr(t *testing.T) {
+	cases := []struct {
+		name   string
+		remote string
+		header []string
+		want   string
+	}{
+		{"bridge", "127.77.0.1:4000", []string{"aid=7301 ip=203.0.113.5"}, "203.0.113.5"},
+		{"bridge, no avatar yet", "127.77.0.64:4000", []string{"ip=203.0.113.5"}, "203.0.113.5"},
+		{"bridge, ipv6 browser", "127.77.0.9:4000", []string{"aid=7301 ip=2001:db8::9"}, "2001:db8::9"},
+		{"bridge, mapped peer and browser", "[::ffff:127.77.0.9]:4000", []string{"ip=::ffff:203.0.113.5"}, "203.0.113.5"},
+		{"bridge, no header", "127.77.0.1:4000", nil, "127.77.0.1:4000"},
+		{"bridge, no ip", "127.77.0.1:4000", []string{"aid=7301"}, "127.77.0.1:4000"},
+		{"bridge, bad ip", "127.77.0.1:4000", []string{"ip=203.0.113.5,1.2.3.4"}, "127.77.0.1:4000"},
+		{"bridge, two headers", "127.77.0.1:4000", []string{"ip=203.0.113.5", "ip=198.51.100.1"}, "127.77.0.1:4000"},
+		{"public peer", "198.51.100.99:4000", []string{"aid=7301 ip=203.0.113.5"}, "198.51.100.99:4000"},
+		{"other loopback peer", "127.0.0.1:4000", []string{"aid=7301 ip=203.0.113.5"}, "127.0.0.1:4000"},
+		{"next network", "127.77.1.1:4000", []string{"aid=7301 ip=203.0.113.5"}, "127.77.1.1:4000"},
+	}
+	for _, tc := range cases {
+		r := httptest.NewRequest(http.MethodGet, "/v4/checkSession", nil)
+		r.RemoteAddr = tc.remote
+		for _, v := range tc.header {
+			r.Header.Add("X-Strawberry", v)
+		}
+		if got := PlayerAddr(r); got != tc.want {
+			t.Errorf("%s: PlayerAddr = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

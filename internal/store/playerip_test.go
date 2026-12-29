@@ -97,3 +97,36 @@ func TestPlayerLastSeenMarksSameIP(t *testing.T) {
 		t.Fatal("same-IP connection is not marked for the next flush")
 	}
 }
+
+// TestLoopbackNeverReplacesAPlayerIP: the web client's game sockets come from this host. They count as a connection but keep
+// the address of the sign-in; a loopback address is recorded only while nothing better is known.
+func TestLoopbackNeverReplacesAPlayerIP(t *testing.T) {
+	attachTestDB(t)
+	_, id := staffAccount(t, "dev-ip3", "7203", "Web", 0)
+	record := func(remote, want string) {
+		t.Helper()
+		RecordPlayerIPByAid("7203", remote)
+		if got := lastIPOf(id); got != want {
+			t.Fatalf("after %s: IP %q, want %q", remote, got, want)
+		}
+	}
+	record("127.77.0.5:4000", "127.77.0.5")
+	record("203.0.113.9:1000", "203.0.113.9")
+	SetLastConnectForTest("7203", time.Now().Add(-time.Hour))
+	record("127.77.0.5:4001", "203.0.113.9")
+	if seen := lastSeenOf(id); time.Since(seen) > time.Minute {
+		t.Fatalf("a loopback connection did not move the last connection time: %v", seen)
+	}
+	record("[::1]:4001", "203.0.113.9")
+	record("[2001:db8::9]:443", "2001:db8::9")
+	record("127.0.0.1:4002", "2001:db8::9")
+	if err := FlushPlayerIPs(); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadPlayerIPs(attachedDB()); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastIPOf(id); got != "2001:db8::9" {
+		t.Fatalf("the database has %q, want 2001:db8::9", got)
+	}
+}

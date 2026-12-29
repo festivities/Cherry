@@ -930,7 +930,7 @@ func handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	store.AccountsMu.Lock()
-	store.RecordPlayerIPLocked(acc, r.RemoteAddr)
+	store.RecordPlayerIPLocked(acc, httpx.PlayerAddr(r))
 	token, err := store.MintAliasLocked(acc)
 	store.AccountsMu.Unlock()
 	if err != nil {
@@ -953,7 +953,7 @@ func handleCheckSession(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusNotFound, httpx.UnknownSessionBody)
 		return
 	}
-	store.RecordPlayerIPLocked(acc, r.RemoteAddr)
+	store.RecordPlayerIPLocked(acc, httpx.PlayerAddr(r))
 	token, err := store.MintAliasLocked(acc)
 	store.AccountsMu.Unlock()
 	if err != nil {

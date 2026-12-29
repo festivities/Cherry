@@ -42,6 +42,11 @@ func cleanIPAddr(remote string) string {
 	return addr.Unmap().String()
 }
 
+func isLoopback(ip string) bool {
+	addr, err := netip.ParseAddr(ip)
+	return err == nil && addr.IsLoopback()
+}
+
 // loadPlayerIPs reads player_ips from d into memory (OpenStore).
 func loadPlayerIPs(d *DB) error {
 	got := map[int64]string{}
@@ -129,9 +134,14 @@ func recordPlayerIPByID(id int64, remote string, now time.Time) {
 	recordPlayerIPCanonical(id, ip, now)
 }
 
+// recordPlayerIPCanonical records a connection from ip. A loopback address never replaces a real one, it only moves the time:
+// the web client's game sockets come from this host (httpx.PlayerAddr), right after a sign-in that named the browser's address.
 func recordPlayerIPCanonical(id int64, ip string, now time.Time) {
 	lastIPMu.Lock()
 	defer lastIPMu.Unlock()
+	if prev := lastIPs[id]; prev != "" && isLoopback(ip) {
+		ip = prev
+	}
 	lastIPs[id] = ip
 	lastSeen[id] = now
 	pendingIPs[id] = pendingIP{ip: ip, at: now}

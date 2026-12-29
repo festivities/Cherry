@@ -79,3 +79,32 @@ func ClientIP(r *http.Request) string {
 	}
 	return addr.Unmap().String()
 }
+
+// webBridge is where Strawberry, the web client's server on the same host, calls from (its internal/bridge/upstream.go). The
+// kernel drops packets from outside with a loopback source, so only a program on this host can be in it.
+// ponytail: fixed; a Strawberry on another machine needs a setting for its address.
+var webBridge = netip.MustParsePrefix("127.77.0.0/24")
+
+// PlayerAddr returns the address a sign-in is recorded with: the browser's address from X-Strawberry ("aid=<aid> ip=<address>",
+// the aid is missing before the avatar exists) when the TCP peer is the web bridge and the header is there exactly once with a
+// valid address; otherwise r.RemoteAddr. The header of any other peer is ignored: everyone can send it. Rate limits do not use
+// this (ClientIP).
+func PlayerAddr(r *http.Request) string {
+	peer, err := netip.ParseAddr(RemoteHost(r.RemoteAddr))
+	if err != nil || !webBridge.Contains(peer.Unmap()) {
+		return r.RemoteAddr
+	}
+	vals := r.Header.Values("X-Strawberry")
+	if len(vals) != 1 {
+		return r.RemoteAddr
+	}
+	for _, field := range strings.Fields(vals[0]) {
+		if ip, ok := strings.CutPrefix(field, "ip="); ok {
+			if addr, err := netip.ParseAddr(ip); err == nil {
+				return addr.Unmap().String()
+			}
+			break
+		}
+	}
+	return r.RemoteAddr
+}
