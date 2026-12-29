@@ -8,6 +8,7 @@ import (
 
 	"cherry/internal/economy"
 	"cherry/internal/httpx"
+	"cherry/internal/itemcode"
 	"cherry/internal/store"
 )
 
@@ -110,6 +111,7 @@ func wishVisible(viewer, owner string) bool {
 }
 
 // wishesOf copies the wish list of the account with avatar id aid. The synthetic friend and deleted accounts have none.
+// Items of the other species are left out: a gift of one would be refused (economy.HandleGiftSend).
 func wishesOf(aid string) []string {
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
@@ -117,7 +119,7 @@ func wishesOf(aid string) []string {
 	if acc == nil {
 		return nil
 	}
-	return slices.Clone(acc.Wishes)
+	return slices.DeleteFunc(slices.Clone(acc.Wishes), func(c string) bool { return !itemcode.Fits(acc.Gender == "ANIMAL", c) })
 }
 
 // editWishes replaces the wish list of the account behind token with edit(prev) and saves it; on a save error the

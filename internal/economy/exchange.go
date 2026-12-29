@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cherry/data"
+	"cherry/internal/itemcode"
 	"cherry/internal/opdata"
 	"cherry/internal/store"
 )
@@ -155,9 +156,9 @@ func ExchangeRowsAt(now time.Time) []ExchangeRow {
 	return rows
 }
 
-// ExchangeRowsFor is the office list for aid at now: ExchangeRowsAt without the items aid owns (a buy
-// of those is refused, and the client can only show that as "Network Error."). If that leaves nothing,
-// every row stays: an empty group shows the client's "Boss Raid has finished." box.
+// ExchangeRowsFor is the office list for aid at now: ExchangeRowsAt without the items aid owns or cannot wear (a buy
+// of those is refused, and the client can only show that as "Network Error."). If aid owns all it can wear,
+// those rows stay: an empty group shows the client's "Boss Raid has finished." box.
 func ExchangeRowsFor(aid string, now time.Time) []ExchangeRow {
 	rows := ExchangeRowsAt(now)
 	store.AccountsMu.Lock()
@@ -165,6 +166,11 @@ func ExchangeRowsFor(aid string, now time.Time) []ExchangeRow {
 	acc := store.AccountByAidLocked(aid)
 	if acc == nil {
 		return rows
+	}
+	if fit := slices.DeleteFunc(slices.Clone(rows), func(r ExchangeRow) bool {
+		return !itemcode.Fits(acc.Gender == "ANIMAL", r.ItemCode)
+	}); len(fit) > 0 {
+		rows = fit
 	}
 	open := slices.DeleteFunc(slices.Clone(rows), func(r ExchangeRow) bool { return itemOwnedLocked(acc, r.ItemCode) })
 	if len(open) == 0 {
@@ -236,7 +242,7 @@ func ExchangeBuy(aid string, id int64, now time.Time) (row ExchangeRow, balance 
 	}
 	row = rows[i]
 	prev := *acc
-	// itemGrantLocked grants nothing for an owned item and returns its sell-back Gems instead: that
+	// itemGrantLocked grants nothing for an owned item or one of the other species and returns its sell-back Gems instead: that
 	// is a refusal here, so the rollback below undoes any room seeding it did.
 	if sellBack, err := itemGrantLocked(acc, row.ItemCode); err != nil || sellBack > 0 {
 		*acc = prev

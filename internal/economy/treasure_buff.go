@@ -37,6 +37,17 @@ type TreasureBuffs struct {
 	Outfit  int
 }
 
+// treasureBuffPool is the part of the buff pool acc can wear, or the whole pool when the operator's file has nothing for its
+// species (the square must show some item).
+func treasureBuffPool(acc *store.Account, d *TreasureData) []TreasureBuffItem {
+	animal := acc != nil && acc.Gender == "ANIMAL"
+	pool := slices.DeleteFunc(slices.Clone(d.Buff.Items), func(it TreasureBuffItem) bool { return !itemcode.Fits(animal, it.Code) })
+	if len(pool) == 0 {
+		return d.Buff.Items
+	}
+	return pool
+}
+
 // treasureOwnedBuff reports whether acc owns the item code (a nil account owns nothing).
 func treasureOwnedBuff(acc *store.Account, code string) bool {
 	return acc != nil && slices.Contains(store.AccountOwnedCodes(acc), code)
@@ -50,7 +61,7 @@ func treasureWears(acc *store.Account, code string) bool {
 // treasureBuffPercent is the BuffPercent of the buffs acc wears, capped at buff.cap.
 func treasureBuffPercent(acc *store.Account, d *TreasureData) int64 {
 	var total int64
-	for _, it := range d.Buff.Items {
+	for _, it := range treasureBuffPool(acc, d) {
 		if treasureWears(acc, it.Code) {
 			total += it.Percent
 		}
@@ -64,13 +75,14 @@ func treasureBoost(n, percent int64) int64 { return (n*(100+percent) + 99) / 100
 // treasureBuffLanding is the buff a buff square shows for acc: a random pool item acc does not own yet (the first item when it
 // owns them all), with its state.
 func treasureBuffLanding(acc *store.Account, d *TreasureData) TreasureBuffLanding {
+	pool := treasureBuffPool(acc, d)
 	var unowned []TreasureBuffItem
-	for _, it := range d.Buff.Items {
+	for _, it := range pool {
 		if !treasureOwnedBuff(acc, it.Code) {
 			unowned = append(unowned, it)
 		}
 	}
-	pick := d.Buff.Items[0]
+	pick := pool[0]
 	if len(unowned) > 0 {
 		pick = unowned[TreasureRandIntn(len(unowned))]
 	}
@@ -87,27 +99,12 @@ func treasureBuffLanding(acc *store.Account, d *TreasureData) TreasureBuffLandin
 // treasureBuffsOf lists the buffs acc owns with their worn state, and the worn total.
 func treasureBuffsOf(acc *store.Account, d *TreasureData) TreasureBuffs {
 	out := TreasureBuffs{Percent: treasureBuffPercent(acc, d)}
-	for _, it := range d.Buff.Items {
+	for _, it := range treasureBuffPool(acc, d) {
 		if treasureOwnedBuff(acc, it.Code) {
 			out.Items = append(out.Items, TreasureBuffRow{Code: it.Code, Percent: it.Percent, Worn: treasureWears(acc, it.Code)})
 		}
 	}
 	return out
-}
-
-// treasureOutfitSpecies reports whether the species of acc can wear every code of outfit that save/v2 keeps: an ANIMAL gets no
-// human hair or face (itemcode.HumanOnly), a human no animal face, ear or tail part (itemcode.AnimalOnly). The Closet save has
-// no such check; cs 22 applies it.
-func treasureOutfitSpecies(acc *store.Account, outfit []string) bool {
-	for _, code := range outfit {
-		if store.AvatarOutfitSkips(acc.Gender, code) {
-			continue
-		}
-		if acc.Gender == "ANIMAL" && itemcode.HumanOnly(code) || acc.Gender != "ANIMAL" && itemcode.AnimalOnly(code) {
-			return false
-		}
-	}
-	return true
 }
 
 // TreasureBuffList is aid's buff list (cs 5).
@@ -121,16 +118,16 @@ func TreasureBuffList(aid string, now time.Time) (TreasureBuffs, error) {
 }
 
 // TreasureBuffWear saves the outfit aid wears (cs 22). The client sends the whole outfit it will wear (device 2026-11-02: 13
-// codes for one equip, skin and base items included), so it is saved as the Closet save saves it (store.SetAvatarOutfitLocked)
-// and the buffs worn are the pool items of the saved outfit. An outfit that is empty, names an item aid does not own, or names
-// an item the account's species cannot wear is refused and changes nothing. It returns the list after the change.
+// codes for one equip, skin and base items included), so it is saved as the Closet save saves it (store.SetAvatarOutfitLocked,
+// which drops the other species' items) and the buffs worn are the pool items of the saved outfit. An outfit that is empty or
+// names an item aid does not own is refused and changes nothing. It returns the list after the change.
 func TreasureBuffWear(aid string, outfit []string, now time.Time) (TreasureBuffs, error) {
 	var out TreasureBuffs
 	_, err := treasureTx(aid, now, treasureGatePlay, func(acc *store.Account, _ *store.TreasureRecord, d *TreasureData) ([]store.LedgerLine, error) {
 		if acc == nil {
 			return nil, ErrTreasureNoAccount
 		}
-		if len(outfit) == 0 || !treasureOutfitSpecies(acc, outfit) || store.SetAvatarOutfitLocked(acc, outfit) != nil {
+		if len(outfit) == 0 || store.SetAvatarOutfitLocked(acc, outfit) != nil {
 			return nil, ErrTreasureRefused
 		}
 		out = treasureBuffsOf(acc, d)

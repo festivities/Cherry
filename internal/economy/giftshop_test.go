@@ -494,8 +494,8 @@ func TestGiftClaimPaysNothing(t *testing.T) {
 	})
 }
 
-// TestGiftSendRefusesHumanOnlyToAnimal: an animal friend cannot wear hair, so a gift of it is refused before any Gem
-// moves (the receiver gets nothing); a top to the same animal friend goes through, and hair to a human does too.
+// TestGiftSendRefusesHumanOnlyToAnimal: an animal friend cannot wear human items, so a gift of one is refused before
+// any Gem moves (the receiver gets nothing); hair to a human goes through.
 func TestGiftSendRefusesHumanOnlyToAnimal(t *testing.T) {
 	phaseEClock(t, time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC))
 	for _, c := range []struct {
@@ -504,7 +504,7 @@ func TestGiftSendRefusesHumanOnlyToAnimal(t *testing.T) {
 	}{
 		{"hair to a human friend", "MALE", "CUHA00001", true},
 		{"hair to an animal friend", "ANIMAL", "CUHA00001", false},
-		{"top to an animal friend", "ANIMAL", "CUTO00001", true},
+		{"top to an animal friend", "ANIMAL", "CUTO00001", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			giftFixture(t, 1000, "accepted")
@@ -525,5 +525,31 @@ func TestGiftSendRefusesHumanOnlyToAnimal(t *testing.T) {
 				t.Fatalf("send = %v, sender gems %d, receiver mail %d: want errorCode %s, no charge, no mail", res, gems, len(recvMail), errUnknown)
 			}
 		})
+	}
+}
+
+// TestGiftListShowsTheViewersSpecies: the Gift Shop lists human clothes to a human, animal clothes to an animal and the
+// same furniture to both.
+func TestGiftListShowsTheViewersSpecies(t *testing.T) {
+	phaseEClock(t, time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC))
+	giftFixture(t, 0, "")
+	shopFixture(t, map[string][]string{"dress/225000001": {"dp.png"}, "dress/235000001": {"dp.png"}, "interior/120400001": {"dp.png"}})
+	for _, c := range []struct{ gender, sees, not string }{{"MALE", "CUTO00001", "CATO00001"}, {"ANIMAL", "CATO00001", "CUTO00001"}} {
+		store.AccountsMu.Lock()
+		store.AccountByAidLocked("9601").Gender = c.gender
+		store.AccountsMu.Unlock()
+		list := func(cat string) string {
+			req := httptest.NewRequest(http.MethodGet, "/v4/shop/gift/list/"+cat+"/ALL", nil)
+			req.Header.Set("Cookie", `AV_AUTH="gs-send"`)
+			rec := httptest.NewRecorder()
+			HandleGiftShopList(rec, req)
+			return rec.Body.String()
+		}
+		if got := list("DRESS"); !strings.Contains(got, c.sees) || strings.Contains(got, c.not) {
+			t.Errorf("%s DRESS = %s, want %s and no %s", c.gender, got, c.sees, c.not)
+		}
+		if got := list("ROOM"); !strings.Contains(got, "RUCH00001") {
+			t.Errorf("%s ROOM = %s", c.gender, got)
+		}
 	}
 }

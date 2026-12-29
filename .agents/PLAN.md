@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 ~03:40 (Claude Code, main agent; HANDOFF INITIATED; `fadd76f` is live: the original MENU, SHOP and EVENT screens)
+Last revision: 2026-12-29 (Claude Code, main agent; HANDOFF ACCEPTED; human and animal items separated, not deployed)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -24,7 +24,7 @@ When the user says they are **moving to another conversation whose agent has no 
 **State.**
 - **Production:** code `fadd76f`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
 - **Rollback:** `cherry-deploy --rollback` returns to `56036b2` and loses nothing; the new pictures may stay. To take them out too: `sudo -u cherry python3 -I /var/lib/cherry/backup-pre-menu-20261228/menu-host.py rollback`. Going back further: AGENTS "Going back".
-- **Repo:** CI green for `fadd76f`; after it only docs. Nothing is waiting for a deploy. 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference (line endings): stage named paths only.
+- **Repo:** CI green for `fadd76f`; after it only docs. The species separation of 2026-12-29 waits for a deploy (below). 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference (line endings): stage named paths only.
 - **Backups:** the next weekly B2 run is Monday 2026-12-28 06:00 (not yet run at this handoff).
 - **Asset export base:** AGENTS "Production", last line.
 
@@ -48,8 +48,14 @@ When the user says they are **moving to another conversation whose agent has no 
 11. News: if a reporter still crashes there, ask for the phone model and the time. The New Year season (01-01) brings the next News banner; Winter runs to 01-05.
 12. **`PUT setting/sound/<true|false>` has no route** (404): the game sound switch is probably not kept. Not reported by a player.
 
+### HANDOFF ACCEPTED — 2026-12-29 (Claude Code, main agent; the owner asked for main-agent-only work this session)
+
+State as handed over. **Built, gate green, NOT deployed (needs the owner's go): human and animal items are separate** (REFERENCE "Closet and appearance"; owner's decisions of 2026-12-29: men and women share the human items; owned items of the other species are hidden without a refund, nothing deleted).
+- **At the deploy** about 3,200 avatars change their look at once and about 8,800 players miss items in the Closet: tell the players before. No schema, config or asset change; `cherry-deploy --rollback` brings everything back except outfits saved in between.
+- **To check on a phone after it:** the Closet of a player who owned the other species' items, an outfit save, the Gift Shop as a human and as an animal, a gacha pull as an animal.
+- **Offered, not decided:** animal clothes for the Boss Coin office, Ride Point shop, spins and Atelier (animals find only furniture there).
+
 **Closed by the owner. Do not bring these up; the facts are only for a player report or a question:**
-- **Separating human and animal clothes:** tried and taken back (2026-12-27). Both may wear both; only hair and faces are bound to a species.
 - **Kept Guestbook outfits:** older entries follow the current outfit; do not backfill them.
 - **Slow shops after the Froggie items:** only if a player reports it. Ask for the phone, the avatar type and the seconds, and look at the `itemlist/FACC|MACC|AACC` durations (24,585 rows for humans, 26,862 for animals; 0.3–0.8 s on the server).
 - **Selling incomplete items: refused.** "I refuse to serve anything incomplete." The importer's rules stay, the dye mask rule included (DATASET.md §3).

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"cherry/data"
+	"cherry/internal/itemcode"
 	"cherry/internal/store"
 	"cherry/internal/testutil"
 )
@@ -179,6 +180,16 @@ func TestExchangeRowsForHidesOwned(t *testing.T) {
 	}
 	if rows := ExchangeRowsFor("9803", now); len(rows) != len(all) {
 		t.Fatalf("owning every row the list has %d rows, want all %d", len(rows), len(all))
+	}
+
+	// An animal sees no human clothes, not even when it owns all the rest (the furniture, bought above).
+	store.AccountsMu.Lock()
+	acc := store.AccountByAidLocked("9803")
+	acc.Gender = "ANIMAL"
+	store.AccountsMu.Unlock()
+	rows := ExchangeRowsFor("9803", now)
+	if len(rows) == 0 || slices.ContainsFunc(rows, func(r ExchangeRow) bool { return !itemcode.Fits(true, r.ItemCode) }) {
+		t.Fatalf("an animal's list = %+v, want the furniture only", rows)
 	}
 }
 

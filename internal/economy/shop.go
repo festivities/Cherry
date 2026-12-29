@@ -569,9 +569,9 @@ func handleShopList(kind byte) http.HandlerFunc {
 		switch kind {
 		case kindFashion:
 			prefix, slots := fashionSlots(cat)
-			animal := requesterAnimal(r) // the M and F tabs carry human hair: an animal sees none of it
+			animal := requesterAnimal(r) // the other species' tabs are empty
 			for _, it := range c.fashion {
-				if it.Code[:2] == prefix && slices.Contains(slots, it.Code[2:4]) && onSale(it.Code, now) && !(animal && itemcode.HumanOnly(it.Code)) {
+				if it.Code[:2] == prefix && slices.Contains(slots, it.Code[2:4]) && onSale(it.Code, now) && itemcode.Fits(animal, it.Code) {
 					row := priceKeys(it, deals, now)
 					row["itemID"], row["representImageURL"], row["bigRepresentImageURL"] = it.ID, "", ""
 					rows = append(rows, row)
@@ -812,8 +812,8 @@ func handleShopBuy(kind byte) http.HandlerFunc {
 		case kindFashion:
 			owned := store.AccountOwnedCodes(acc)
 			for i, code := range codes {
-				// A crafted buy of hair or a human face by an animal: refused as an unknown item, before any spend.
-				if acc.Gender == "ANIMAL" && itemcode.HumanOnly(code) {
+				// An item of the other species is refused as an unknown item, before any spend.
+				if !itemcode.Fits(acc.Gender == "ANIMAL", code) {
 					shopError(w, r, raw, errUnknown, "unknown item")
 					return
 				}

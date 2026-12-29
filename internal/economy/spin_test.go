@@ -185,7 +185,7 @@ func TestSpinCheckRefusesBadData(t *testing.T) {
 			for j := range s.Lucky.Tiers[0].Slots {
 				s.Lucky.Tiers[0].Slots[j] = SpinSlot{Item: "CUHA00001", Weight: 1}
 			}
-		}, "no slot an animal can win"},
+		}, "every slot is an item of one species"},
 	} {
 		s := spinDefault(t)
 		c.mutate(s)
@@ -284,14 +284,14 @@ func TestSpinAnimalNeverDrawsAHumanOnlyItem(t *testing.T) {
 	}
 }
 
-// TestSpinAnimalPlayNeverWinsHair: on the default Lucky wheel roll 92 is hair for a human (slot 7). With the hair weight
-// zeroed for an animal the same roll lands on slot 8 (RUBE000KH, 3 units), still at the wheel's own index.
+// TestSpinAnimalPlayNeverWinsHair: on the default Lucky wheel an animal has no weight on the top (slot 6) and the hair (slot 7),
+// so its last roll, 88, lands on slot 8 (RUBE000KH, 3 units), still at the wheel's own index.
 func TestSpinAnimalPlayNeverWinsHair(t *testing.T) {
 	acc, _ := spinSetup(t, 500, 0)
 	store.AccountsMu.Lock()
 	acc.Gender = "ANIMAL"
 	store.AccountsMu.Unlock()
-	spinRollAt(t, 92)
+	spinRollAt(t, 88)
 	rec := spinCall(t, spinLuckyBody(100, 0), "gtok")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("animal play: %d %s", rec.Code, rec.Body)
@@ -565,9 +565,8 @@ func spinListSlots(t *testing.T, target, token, key string) map[string]float64 {
 	return out
 }
 
-// TestSpinListsHideHumanOnlyFromAnimal: both spin lists are built per request. An animal's reward lists drop the hair
-// its draw can never win (CUHA00001 on Lucky and Jackpot tier 1), keep every other item at the slot a human sees, and
-// leave the Jackpot's tier 2 list (no hair) as it is for a human.
+// TestSpinListsHideHumanOnlyFromAnimal: both spin lists are built per request. An animal's reward lists drop the human
+// items its draw can never win and keep every other item at the slot a human sees.
 func TestSpinListsHideHumanOnlyFromAnimal(t *testing.T) {
 	acc, _ := spinSetup(t, 0, 0)
 	for _, c := range []struct {
@@ -591,9 +590,9 @@ func TestSpinListsHideHumanOnlyFromAnimal(t *testing.T) {
 			}
 			setGender("ANIMAL")
 			animal := spinListSlots(t, c.target, "gtok", c.key)
-			delete(human, "CUHA00001")
+			maps.DeleteFunc(human, func(code string, _ float64) bool { return strings.HasPrefix(code, "CU") })
 			if !maps.Equal(animal, human) {
-				t.Errorf("animal list = %v, want the human list without hair = %v", animal, human)
+				t.Errorf("animal list = %v, want the human list without human items = %v", animal, human)
 			}
 		})
 	}

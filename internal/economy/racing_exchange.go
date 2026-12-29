@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"cherry/data"
+	"cherry/internal/itemcode"
 	"cherry/internal/opdata"
 	"cherry/internal/store"
 )
@@ -155,7 +156,7 @@ func setRidePointsLocked(acc *store.Account, points int64) {
 	acc.Racing = &rec
 }
 
-// RideShopFor is the list for aid at now: the rows on sale (owned ones marked), and the account's Ride
+// RideShopFor is the list for aid at now: the rows on sale it can wear (owned ones marked), and the account's Ride
 // Points (0 for an unknown account, whose list is still served).
 func RideShopFor(aid string, now time.Time) (rows []RideShopEntry, points int64) {
 	store.AccountsMu.Lock()
@@ -164,6 +165,9 @@ func RideShopFor(aid string, now time.Time) (rows []RideShopEntry, points int64)
 	for _, r := range rideShopRowsAt(now) {
 		e := RideShopEntry{RideShopRow: r}
 		if acc != nil {
+			if !itemcode.Fits(acc.Gender == "ANIMAL", r.ItemCode) {
+				continue
+			}
 			e.Owned = itemOwnedLocked(acc, r.ItemCode)
 		}
 		rows = append(rows, e)
@@ -196,7 +200,7 @@ func RideShopBuy(aid string, id int64, now time.Time) (row RideShopRow, points i
 		return row, points, false
 	}
 	prev := *acc
-	// itemGrantLocked returns sell-back Gems for an owned item, which was refused above, so this grants.
+	// itemGrantLocked returns sell-back Gems instead of an item of the other species: that is a refusal here.
 	if sellBack, err := itemGrantLocked(acc, row.ItemCode); err != nil || sellBack > 0 {
 		*acc = prev
 		return row, points, false

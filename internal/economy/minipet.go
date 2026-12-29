@@ -13,8 +13,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"cherry/data"
 	"cherry/internal/httpx"
 	"cherry/internal/itemcode"
+	"cherry/internal/opdata"
 	"cherry/internal/room"
 	"cherry/internal/store"
 )
@@ -421,7 +423,8 @@ func MiniPetStroke(aid string, petID int64) (MiniPetStrokeReply, bool) {
 	reply := MiniPetStrokeReply{PetID: petID, Exp: st.Exp, MaxExp: maxExp, Gained: rules.GainedExp, Final: st.Exp >= maxExp}
 	if _, owned := ownedPet(acc, pet); reply.Final && !owned {
 		name := PetDisplayName(pet)
-		present := rules.Presents[presentPick(len(rules.Presents))]
+		presents := miniPetPresents(acc)
+		present := presents[presentPick(len(presents))]
 		acc.Pets = append(slices.Clone(acc.Pets), store.PetItem{ID: petID, Cd: pet, Name: name, Memo: st.Memo})
 		acc.InventoryCodes = store.AppendUniqueItemCodes(store.AccountInventoryCodes(acc), []string{present})
 		st.Gift = present
@@ -579,6 +582,26 @@ func ownedRoomItemSet(acc *store.Account) map[string]bool {
 	return owned
 }
 
+// miniPetPresents are the presents acc can wear. An operator's file with none for its species (every pets.json published
+// before 2026-12-29 has human presents only) gets the built-in file's: the other species' items are hidden in the Closet.
+func miniPetPresents(acc *store.Account) []string {
+	fitting := func(all []string) []string {
+		return slices.DeleteFunc(slices.Clone(all), func(c string) bool { return !itemcode.Fits(acc.Gender == "ANIMAL", c) })
+	}
+	if fit := fitting(ActivePets().Minipet.Presents); len(fit) > 0 {
+		return fit
+	}
+	return fitting(builtInPresents())
+}
+
+var builtInPresents = sync.OnceValue(func() []string {
+	c, err := opdata.Decode(data.PetsJSON, checkPets)
+	if err != nil {
+		panic(err) // the embedded file is checked by the tests
+	}
+	return c.Minipet.Presents
+})
+
 // miniPetGiftOf returns the clothing item code gifted by pet on adoption: the recorded MiniPetState.Gift
 // when present, else a deterministic pick from ActivePets().Minipet.Presents for already-adopted pets
 // predating the Gift field, or "" for pets not yet adopted.
@@ -592,7 +615,7 @@ func miniPetGiftOf(acc *store.Account, pet string) string {
 	if _, owned := ownedPet(acc, pet); !owned {
 		return ""
 	}
-	presents := ActivePets().Minipet.Presents
+	presents := miniPetPresents(acc)
 	if len(presents) == 0 {
 		return ""
 	}

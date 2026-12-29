@@ -171,8 +171,8 @@ func TestGachaLikesCapAndPool(t *testing.T) {
 	if got := gachaLikesFor(human); len(got) != 1 || !slices.Contains(gachaLikeCodes(got), "CUHA00001") {
 		t.Fatalf("human group = %+v, want CUHA00001 listed", got)
 	}
-	for _, code := range gachaLikeCodes(gachaLikesFor(human.animalPool())) {
-		if itemcode.HumanOnly(code) {
+	for _, code := range gachaLikeCodes(gachaLikesFor(human.fitting(true))) {
+		if !itemcode.Fits(true, code) {
 			t.Errorf("animal group lists human-only %s", code)
 		}
 	}

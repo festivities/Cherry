@@ -772,10 +772,12 @@ func handleClosetItemsAll(w http.ResponseWriter, r *http.Request) {
 	store.AccountsMu.Lock()
 	acc := store.AccountByTokenLocked(httpx.CookieValue(r, "AV_AUTH"))
 	var codes []string
+	animal := false
 	var paid map[string]int64            // copy-on-write, safe to read after unlock
 	var dyes map[string][]store.DyeColor // copy-on-write, safe to read after unlock
 	if acc != nil {
 		codes = store.AccountOwnedCodes(acc)
+		animal = acc.Gender == "ANIMAL"
 		paid = acc.PaidPrices
 		dyes = acc.DyeColors
 	}
@@ -794,6 +796,9 @@ func handleClosetItemsAll(w http.ResponseWriter, r *http.Request) {
 	order := store.ClosetOrder(codes)
 	items := make([]closetInventoryItem, 0, len(order))
 	for i, code := range order {
+		if !itemcode.Fits(animal, code) {
+			continue // owned but hidden (owner, 2026-12-29); invenSeq still counts it, as every other reader of ClosetOrder does
+		}
 		price, grade := economy.ClosetPrice(paid, code) // faces and unclassified codes: price 0, grade N
 		item := closetInventoryItem{ItemCode: code, InvenSeq: strconv.Itoa(i + 1), Count: 1, Price: int(price), Grade: grade}
 		if colors, ok := dyes[code]; ok {
@@ -1007,13 +1012,13 @@ func itemCodesFromJSON(raws []json.RawMessage) ([]string, string, bool) {
 	return codes, "", true
 }
 
-// fitSpecies drops the creation codes the sex cannot wear, instead of failing the creation: an ANIMAL keeps no hair or
-// human face (itemcode.HumanOnly), a human keeps no animal face, ear or tail part (itemcode.AnimalOnly). The creation
+// fitSpecies drops the creation codes the sex cannot wear, instead of failing the creation: each species keeps
+// only its own items (itemcode.Fits). The creation
 // catalogs in data/dressup.json offer each sex only its own parts, so a real client should not send any of these.
 func fitSpecies(gender string, codes []string) []string {
 	out := make([]string, 0, len(codes))
 	for _, c := range codes {
-		if gender == "ANIMAL" && itemcode.HumanOnly(c) || gender != "ANIMAL" && itemcode.AnimalOnly(c) {
+		if !itemcode.Fits(gender == "ANIMAL", c) {
 			continue
 		}
 		out = append(out, c)

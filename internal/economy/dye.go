@@ -246,6 +246,7 @@ func dyeImagePath(no int64) string { return "cherry/dye/" + strconv.FormatInt(no
 // after the lock is released. ok is false for an unknown session (no dyes, no garments).
 type dyeView struct {
 	ok     bool
+	animal bool
 	dyes   map[string]int
 	colors map[string][]store.DyeColor
 	owned  []string
@@ -259,7 +260,7 @@ func dyeViewOf(r *http.Request) dyeView {
 	if acc == nil {
 		return dyeView{}
 	}
-	return dyeView{ok: true, dyes: acc.Dyes, colors: acc.DyeColors, owned: store.AccountOwnedCodes(acc), paid: acc.PaidPrices}
+	return dyeView{ok: true, animal: acc.Gender == "ANIMAL", dyes: acc.Dyes, colors: acc.DyeColors, owned: store.AccountOwnedCodes(acc), paid: acc.PaidPrices}
 }
 
 // dyeRandomSlots is how many colours of a RANDOM dye the client cycles through in its colour preview:
@@ -363,7 +364,7 @@ func handleDyeBaseItems(w http.ResponseWriter, r *http.Request) {
 	seen := map[string]bool{}
 	for i, code := range store.ClosetOrder(view.owned) {
 		kind, ok := dyeableKind(code)
-		if !ok || seen[code] {
+		if !ok || seen[code] || !itemcode.Fits(view.animal, code) { // hidden as in the closet; the numbers stay
 			continue
 		}
 		seen[code] = true
@@ -383,8 +384,8 @@ func handleDyeBaseItems(w http.ResponseWriter, r *http.Request) {
 // handleDyeBaseShop serves GET shop/dye/baseitem/list/DRESS/<any>, the Dye Base Shop (goSomewhere(colorantBaseShop)): the
 // dyeable garments the requester does not own and purchase/dress/buy sells. The rows are sShopItem (the shop list reads
 // result.items, colorant-spec.md 3.7) and use the Fashion Shop's price, deal and limited-sale keys, so a row is only
-// listed when the buy would accept it: a garment with no clothing price (the eyes) or no art is left out, and an animal
-// is not offered human-only items. The FACE category has no rows.
+// listed when the buy would accept it: a garment with no clothing price (the eyes) or no art is left out, and so is
+// one of the other species (itemcode.Fits). The FACE category has no rows.
 func handleDyeBaseShop(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		httpx.ServeNotFound(w)
@@ -407,7 +408,7 @@ func handleDyeBaseShop(w http.ResponseWriter, r *http.Request) {
 	rows := []map[string]any{}
 	for _, id := range ActiveDyes().Dyeable {
 		code, ok := itemcode.Code(id)
-		if !ok || slices.Contains(owned, code) || animal && itemcode.HumanOnly(code) {
+		if !ok || slices.Contains(owned, code) || !itemcode.Fits(animal, code) {
 			continue
 		}
 		it := c.byCode[code]

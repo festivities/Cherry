@@ -216,6 +216,8 @@ func HandleGiftShopList(w http.ResponseWriter, r *http.Request) {
 	}
 	now := NowFunc()
 	deals := dealsOn(now)
+	animal := requesterAnimal(r) // a shop shows the viewer's own species; the other's gifts go through its wish list
+	list = slices.DeleteFunc(slices.Clone(list), func(it shopItem) bool { return !itemcode.Fits(animal, it.Code) })
 	items, grades := giftShopSelection(list, deals, now)
 	rows := make([]map[string]any, 0, len(items))
 	for _, it := range items {
@@ -338,12 +340,10 @@ func HandleGiftSend(w http.ResponseWriter, r *http.Request) {
 		giftError(w, r, errUnknown, "no such player")
 		return
 	}
-	if recv.Gender == "ANIMAL" { // an animal friend cannot wear hair or a human face: refused before any Gem moves
-		for _, code := range codes {
-			if itemcode.HumanOnly(code) {
-				giftError(w, r, errUnknown, "receiver cannot wear item")
-				return
-			}
+	for _, code := range codes { // refused before any Gem moves
+		if !itemcode.Fits(recv.Gender == "ANIMAL", code) {
+			giftError(w, r, errUnknown, "receiver cannot wear item")
+			return
 		}
 	}
 

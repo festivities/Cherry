@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"cherry/data"
@@ -226,12 +227,12 @@ func TestTreasureBuffWearAndList(t *testing.T) {
 	}
 }
 
-// TestTreasureBuffWearRefusesBadOutfit: an outfit that names an item the account does not own is refused whole, and an outfit
-// the species cannot wear (an ANIMAL gets no human hair or face, a human no animal face) is refused too; nothing changes.
+// TestTreasureBuffWearRefusesBadOutfit: an outfit that names an item the account does not own is refused whole and nothing
+// changes. Items of the other species are left out of the saved outfit, and an animal is offered the animal buffs only.
 func TestTreasureBuffWearRefusesBadOutfit(t *testing.T) {
 	treasureWearer(t, "1001", []string{"CUTO0006W", "CUAH006FG", "CAEY0000G"}, []string{"CUTO0006W"})
 	treasureState(t, "1001", store.TreasureRecord{Season: treasureSeasonID(), Tickets: 10, Charged: treasureNow.UnixMilli()})
-	for _, outfit := range [][]string{{"CUTO0006W", "CUNOPE0000"}, {"CUAH006FG", "CAEY0000G"}} {
+	for _, outfit := range [][]string{{"CUTO0006W", "CUNOPE000"}} {
 		if _, err := TreasureBuffWear("1001", outfit, treasureNow); !errors.Is(err, ErrTreasureRefused) {
 			t.Fatalf("outfit %v: %v, want refused", outfit, err)
 		}
@@ -242,11 +243,26 @@ func TestTreasureBuffWearRefusesBadOutfit(t *testing.T) {
 	store.AccountsMu.Lock()
 	store.AccountByAidLocked("1001").Gender = "ANIMAL"
 	store.AccountsMu.Unlock()
-	if _, err := TreasureBuffWear("1001", []string{"CUAH006FG", "CUHA00002"}, treasureNow); !errors.Is(err, ErrTreasureRefused) {
-		t.Fatalf("an animal in human hair: %v, want refused", err)
+	got, err := TreasureBuffWear("1001", []string{"CUAH006FG", "CAEY0000G", "CATO000L8"}, treasureNow)
+	if saved := treasureSaved("1001"); err != nil || got.Percent != 0 || len(got.Items) != 0 || !slices.Equal(saved, []string{"CAEY0000G"}) {
+		t.Fatalf("an animal in a human buff: %+v %v, saved %v", got, err, saved)
 	}
-	if _, err := TreasureBuffWear("1001", []string{"CUAH006FG", "CATO000L8"}, treasureNow); err != nil {
-		t.Fatalf("an animal in its own base and a pool item: %v", err)
+	for _, c := range []struct{ gender, prefix string }{{"ANIMAL", "CA"}, {"FEMALE", "CU"}} {
+		pool := treasureBuffPool(&store.Account{Gender: c.gender}, ActiveTreasureData())
+		if len(pool) != 3 || slices.ContainsFunc(pool, func(it TreasureBuffItem) bool { return !strings.HasPrefix(it.Code, c.prefix) }) {
+			t.Errorf("%s pool = %+v", c.gender, pool)
+		}
+		if presents := miniPetPresents(&store.Account{Gender: c.gender}); len(presents) < 6 || slices.ContainsFunc(presents, func(p string) bool { return !strings.HasPrefix(p, c.prefix) }) {
+			t.Errorf("%s pet presents = %v", c.gender, presents)
+		}
+	}
+	// A published pets.json without animal presents: the built-in ones, never a human item (it would be hidden).
+	pets := ActivePets()
+	all := pets.Minipet.Presents
+	t.Cleanup(func() { pets.Minipet.Presents = all })
+	pets.Minipet.Presents = []string{"CUTO00001"}
+	if got := miniPetPresents(&store.Account{Gender: "ANIMAL"}); len(got) != 6 || slices.Contains(got, "CUTO00001") {
+		t.Errorf("animal presents without any in the file = %v", got)
 	}
 }
 

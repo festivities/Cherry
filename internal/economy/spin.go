@@ -281,9 +281,11 @@ func checkSpinGame(name string, g *SpinGame, tiers int) error {
 				}
 			}
 		}
-		// An animal's draw needs weight somewhere (spinSlotsFor zeroes the human-only items); a Gem slot has no item.
-		if !slices.ContainsFunc(t.Slots, func(s SpinSlot) bool { return !itemcode.HumanOnly(s.Item) }) {
-			return fmt.Errorf("%s tier %d: no slot an animal can win (every slot is a hair or face item)", name, i+1)
+		// Each species' draw needs weight somewhere (spinSlotsFor zeroes the other's items); a Gem slot has no item.
+		for _, animal := range []bool{false, true} {
+			if !slices.ContainsFunc(t.Slots, func(s SpinSlot) bool { return itemcode.Fits(animal, s.Item) }) {
+				return fmt.Errorf("%s tier %d: every slot is an item of one species, the other can win none", name, i+1)
+			}
 		}
 	}
 	return nil
@@ -374,15 +376,12 @@ func spinDraw(slots []SpinSlot) int {
 	return len(slots) - 1
 }
 
-// spinSlotsFor is the wheel as the account can win it. An animal's copy gives each human-only item (itemcode.HumanOnly)
-// weight 0, so spinDraw never lands on one; the indexes stay the wheel's (showPriority). A human gets the wheel itself.
+// spinSlotsFor is the wheel as the account can win it: a copy that gives each item of the other species (itemcode.Fits)
+// weight 0, so spinDraw never lands on one; the indexes stay the wheel's (showPriority).
 func spinSlotsFor(slots []SpinSlot, animal bool) []SpinSlot {
-	if !animal {
-		return slots
-	}
 	out := slices.Clone(slots)
 	for i := range out {
-		if itemcode.HumanOnly(out[i].Item) {
+		if !itemcode.Fits(animal, out[i].Item) {
 			out[i].Weight = 0
 		}
 	}
@@ -462,12 +461,12 @@ func spinPrizeOf(s SpinSlot) spinPrize {
 }
 
 // spinGroups is a tier's rewardList: one group per reward type (Gems, items), each slot a child whose showPriority is its
-// slot. A group's probability is the sum of its weights. An animal's list leaves out the human-only items its draw can
+// slot. A group's probability is the sum of its weights. The list leaves out the other species' items, which the draw can
 // never win (spinSlotsFor); the slot numbers stay the wheel's, so the stop and the list still agree.
 func spinGroups(key int64, t SpinTier, animal bool) []spinGroup {
 	var gems, items spinGroup
 	for i, s := range t.Slots {
-		if animal && itemcode.HumanOnly(s.Item) {
+		if !itemcode.Fits(animal, s.Item) {
 			continue
 		}
 		slot := i + 1

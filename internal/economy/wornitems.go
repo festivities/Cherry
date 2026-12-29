@@ -44,7 +44,7 @@ func WornItemRows(r *http.Request, gender string, codes []string) []map[string]a
 		for k, v := range map[string]any{
 			"itemType": "DRESS", "itemId": id, "name": ItemName(code), "grade": grade, "conflictCode": "", "representImageUrl": "",
 			"cpId": "", "vipMessageType": 0, "dyeType": 0, "existInven": slices.Contains(owned, code),
-			"selling": listed != nil && kind == kindFashion && onSale(code, now) && !(animal && itemcode.HumanOnly(code)),
+			"selling": listed != nil && kind == kindFashion && onSale(code, now) && itemcode.Fits(animal, code),
 		} {
 			row[k] = v
 		}
