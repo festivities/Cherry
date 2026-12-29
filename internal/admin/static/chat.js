@@ -24,6 +24,8 @@
   var newestId = parseInt(feed.getAttribute('data-newest-id') || '0', 10) || 0;
   var oldestId = parseInt(feed.getAttribute('data-oldest-id') || '0', 10) || 0;
   var hasMore = feed.getAttribute('data-has-more') === '1';
+  // Set when the search ran out of time: older messages were not searched yet.
+  var searchedSince = feed.getAttribute('data-searched-since') || '';
   var query = feed.getAttribute('data-query') || '';
   var newestHref = feed.getAttribute('data-newest-href') || '/chat';
 
@@ -293,7 +295,7 @@
         loadOlderBtn.hidden = true;
       }
       if (moreStatusEl) {
-        moreStatusEl.textContent = 'Loading older messages...';
+        moreStatusEl.textContent = searchedSince ? 'Searching older messages...' : 'Loading older messages...';
       }
       return;
     }
@@ -309,10 +311,10 @@
     }
     if (loadOlderBtn) {
       loadOlderBtn.hidden = false;
-      loadOlderBtn.textContent = 'Load older messages';
+      loadOlderBtn.textContent = searchedSince ? 'Search older messages' : 'Load older messages';
     }
     if (moreStatusEl) {
-      moreStatusEl.textContent = '';
+      moreStatusEl.textContent = searchedSince ? 'Searched back to ' + searchedSince + ' (UTC).' : '';
     }
   }
 
@@ -414,23 +416,24 @@
           return;
         }
         var rows = data.rows || [];
-        if (!rows.length) {
-          hasMore = false;
-        } else {
-          for (var i = 0; i < rows.length; i++) {
-            var r = rows[i];
-            if (r && r.id && !seen.has(r.id)) {
-              seen.add(r.id);
-              tbody.appendChild(buildRow(r, false));
-            }
+        var empty = tbody.querySelector('tr.empty');
+        if (empty && rows.length) {
+          empty.remove();
+        } else if (empty) {
+          empty.cells[0].textContent = 'No messages match.';
+        }
+        for (var i = 0; i < rows.length; i++) {
+          var r = rows[i];
+          if (r && r.id && !seen.has(r.id)) {
+            seen.add(r.id);
+            tbody.appendChild(buildRow(r, false));
           }
-          var lastReturned = rows[rows.length - 1].id || 0;
-          if (lastReturned > 0 && lastReturned < prevOldest) {
-            oldestId = lastReturned;
-            hasMore = !!data.has_more;
-          } else {
-            hasMore = false;
-          }
+        }
+        var next = data.next_before || 0;
+        searchedSince = data.searched_since || '';
+        hasMore = !!data.has_more && next > 0 && next <= prevOldest;
+        if (hasMore) {
+          oldestId = next;
         }
         loadingOlder = false;
         updateMoreUI();
@@ -479,7 +482,7 @@
   if (moreWrap && 'IntersectionObserver' in window) {
     var observer = new window.IntersectionObserver(function (entries) {
       for (var i = 0; i < entries.length; i++) {
-        if (entries[i].isIntersecting && hasMore && !loadingOlder && !olderError && !expired) {
+        if (entries[i].isIntersecting && hasMore && !searchedSince && !loadingOlder && !olderError && !expired) {
           loadOlder();
           break;
         }

@@ -88,6 +88,48 @@ func TestSearchBounds(t *testing.T) {
 	}
 }
 
+// TestSearchShowsPlayersWhenTheChatLogTakesTooLong (staff report 2026-12-29): a search that runs out of time in the chat log still
+// shows the players, and says how far back the messages were searched; the Chat page goes on from there.
+func TestSearchShowsPlayersWhenTheChatLogTakesTooLong(t *testing.T) {
+	store.ResetSocial()
+	fx := newFixture(t, devConfig())
+	chatWriter(t)
+	c := fx.client()
+	c.signInDev("owner")
+	id := seedPlayer(t, "dev-s2", "6721", "Rarename", 0)
+	say(store.ChatLounge, "1930000005", "6721", "Rarename", "hello")
+	store.FlushChatLog()
+	oldSearch, oldChat := searchChatTime, chatSearchTime
+	searchChatTime, chatSearchTime = -1, -1
+	t.Cleanup(func() { searchChatTime, chatSearchTime = oldSearch, oldChat })
+
+	r := c.get("/search?q=rarename")
+	expect(t, r, http.StatusOK)
+	checkPage(t, "/search?q=rarename", r)
+	for _, want := range []string{fmt.Sprintf(`href="/players/%d"`, id), "Only the messages since ", `href="/chat?text=rarename"`} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the search does not show %q", want)
+		}
+	}
+	if strings.Contains(r.body, "No chat message contains this text.") {
+		t.Error("the search claims to have read the whole chat log")
+	}
+	page := c.get("/chat?text=hello")
+	expect(t, page, http.StatusOK)
+	if !strings.Contains(page.body, `data-has-more="1"`) || !strings.Contains(page.body, "Older messages were not searched yet") {
+		t.Error("the Chat page does not say that it can search on")
+	}
+	more := c.get("/chat.json?text=hello&before=2")
+	expect(t, more, http.StatusOK)
+	if !strings.Contains(more.body, `"has_more":true,"next_before":2,"searched_since":"`) {
+		t.Errorf("chat.json = %s", more.body)
+	}
+	chatSearchTime = oldChat
+	if more = c.get("/chat.json?text=hello&before=2"); !strings.Contains(more.body, `"text":"hello"`) || !strings.Contains(more.body, `"has_more":false`) {
+		t.Errorf("chat.json with time = %s", more.body)
+	}
+}
+
 // TestShellHasKeyboardMenuSearchAndHint: the header has a keyboard-operable menu button (with the checkbox label kept for the
 // CSS-only fallback), the search box, the session hint, a skip link and the Mail entry under Players; each page has its title.
 func TestShellHasKeyboardMenuSearchAndHint(t *testing.T) {

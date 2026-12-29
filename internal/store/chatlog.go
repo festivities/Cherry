@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -399,7 +400,7 @@ func queryChatRowsContext(ctx context.Context, tx *sql.Tx, query string, args ..
 
 // ChatLogSearch returns up to limit messages the filter keeps, newest first, with ids below before (0 = from the newest).
 // ErrBadInput for a kind the table does not hold, a date that is not a day or a limit outside 1 to 200.
-// ponytail: the text and name filters scan the table; index them when it grows past a few hundred thousand rows.
+// A filter that no index serves can run into the time limit of ViewBounded: the staff pages use ChatLogScan.
 func ChatLogSearch(f ChatFilter, before int64, limit int) ([]ChatLogRow, error) {
 	d := attachedDB()
 	if d == nil {
@@ -419,6 +420,131 @@ func ChatLogSearch(f ChatFilter, before int64, limit int) ([]ChatLogRow, error) 
 		return err
 	})
 	return out, err
+}
+
+// ChatScan is what ChatLogScan found. Before is 0 when the log was read to its end or the rows are full; otherwise the messages
+// with ids below it were not read, and Since is the time of the oldest one that was (Unix milliseconds).
+type ChatScan struct {
+	Rows          []ChatLogRow
+	Before, Since int64
+}
+
+// chatScanStep is the ids ChatLogScan reads at a time.
+const chatScanStep = 50_000
+
+// chatIDSlack is how far a message's id may be from its place by time: the writer takes the messages of all rooms in turn.
+const chatIDSlack = 10_000
+
+// ChatLogScan is ChatLogSearch for at most budget. The log is kept for good (13 million messages on 2026-12-29) and a text, a
+// name, an avatar id (as recipient) or a channel alone has no index, so a rare one reads all of it: this reads newest first, a
+// step at a time, and returns what it has when the time is up. Running out of time is no error.
+// ponytail: a full-text index would answer at once, at the price of gigabytes and a long migration.
+func ChatLogScan(f ChatFilter, before int64, limit int, budget time.Duration) (ChatScan, error) {
+	if f.Around > 0 || f.Text == "" && f.Player == "" && f.From == "" && f.To == "" && (f.Channel == "" || f.Kind != "") {
+		rows, err := ChatLogSearch(f, before, limit) // an index has these in order
+		return ChatScan{Rows: rows}, err
+	}
+	d := attachedDB()
+	if d == nil {
+		return ChatScan{}, ErrNoDatabase
+	}
+	if limit < 1 || limit > 200 {
+		return ChatScan{}, fmt.Errorf("%w: the chat page is 1 to 200 rows", ErrBadInput)
+	}
+	where, filterArgs, err := chatFilterClauses(f, true)
+	if err != nil {
+		return ChatScan{}, err
+	}
+	query := `WITH m AS (` + chatLogInnerSelect + ` WHERE ` + strings.Join(append([]string{"c.id >= ?", "c.id < ?"}, where...), " AND ") +
+		` ORDER BY c.id DESC LIMIT ?) ` + chatLogOuterJoin + ` ORDER BY m.id DESC`
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	defer cancel()
+	var out ChatScan
+	hi := before
+	err = d.ViewContext(ctx, func(tx *sql.Tx) error {
+		lo, top, err := chatIDRange(ctx, tx, f)
+		if err != nil {
+			return err
+		}
+		if hi == 0 || hi > top {
+			hi = top
+		}
+		for hi > lo {
+			from := max(hi-chatScanStep, lo)
+			args := append(append([]any{from, hi}, filterArgs...), limit-len(out.Rows))
+			rows, err := queryChatRowsContext(ctx, tx, query, args...)
+			if err != nil {
+				return err
+			}
+			out.Rows, hi = append(out.Rows, rows...), from
+			if len(out.Rows) == limit {
+				return nil
+			}
+		}
+		hi = 0
+		return nil
+	})
+	if err != nil && ctx.Err() == nil {
+		return ChatScan{}, err
+	}
+	if err != nil && hi == 0 { // no time even to find the newest message
+		id, err := ChatLogMaxID()
+		if err != nil {
+			return ChatScan{}, err
+		}
+		hi = id + 1
+	}
+	if hi > 0 && len(out.Rows) < limit {
+		out.Before = hi
+		err = d.View(func(q Querier) error {
+			err := q.QueryRow(`SELECT time FROM chat_log WHERE id >= ? ORDER BY id LIMIT 1`, hi).Scan(&out.Since)
+			if errors.Is(err, sql.ErrNoRows) { // the time ran out before the first step ended
+				out.Since, err = time.Now().UnixMilli(), nil
+			}
+			return err
+		})
+		return out, err
+	}
+	return out, nil
+}
+
+// chatIDRange is the ids lo <= id < top that can hold the days of f, the whole log without them.
+func chatIDRange(ctx context.Context, tx *sql.Tx, f ChatFilter) (lo, top int64, err error) {
+	one := func(query string, args ...any) (id int64, err error) {
+		err = tx.QueryRowContext(ctx, query, args...).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		return id, err
+	}
+	// The days are valid: chatFilterClauses has read them.
+	if lo, err = one(`SELECT id FROM chat_log ORDER BY id LIMIT 1`); err != nil {
+		return 0, 0, err
+	}
+	if top, err = one(`SELECT id FROM chat_log ORDER BY id DESC LIMIT 1`); err != nil {
+		return 0, 0, err
+	}
+	top++
+	if f.From != "" {
+		t, _ := time.Parse(time.DateOnly, f.From)
+		id, err := one(`SELECT id FROM chat_log WHERE time >= ? ORDER BY time LIMIT 1`, t.UnixMilli())
+		if err != nil {
+			return 0, 0, err
+		}
+		if id == 0 {
+			return top, top, nil // nothing that new
+		}
+		lo = max(lo, id-chatIDSlack)
+	}
+	if f.To != "" {
+		t, _ := time.Parse(time.DateOnly, f.To)
+		id, err := one(`SELECT id FROM chat_log WHERE time < ? ORDER BY time DESC LIMIT 1`, t.AddDate(0, 0, 1).UnixMilli())
+		if err != nil {
+			return 0, 0, err
+		}
+		top = min(top, id+chatIDSlack)
+	}
+	return lo, top, nil
 }
 
 // ChatLogMaxID returns the highest id currently stored in chat_log, or 0 when the table is empty.

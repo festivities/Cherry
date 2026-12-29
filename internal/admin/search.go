@@ -2,7 +2,9 @@ package admin
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"cherry/internal/auth"
@@ -15,6 +17,9 @@ import (
 // documents whose name contains q. A query is at most playerQueryMax characters, the same limit as the player search.
 
 const searchRows = 20 // hits per group
+
+// searchChatTime is how long the search reads the chat log, newest first; the page says how far back it came.
+var searchChatTime = 2 * time.Second
 
 // searchPlayer is a player hit: its page, avatar id, avatar code, name and identity (masked as the logs mask it).
 type searchPlayer struct {
@@ -44,6 +49,8 @@ type searchPage struct {
 	ReportsMore bool
 	Chat        []chatRow
 	ChatMore    bool
+	ChatSince   string // the chat log was searched back to here only; "" = all of it, or the group is full
+	ChatHref    string // the Chat page with the same text
 	Audit       []searchAudit
 	AuditMore   bool
 	Docs        []searchDoc
@@ -92,12 +99,16 @@ func (s *Server) searchInto(page *searchPage, q string, canDocs bool) error {
 	}
 	page.ReportsMore = reportsMore
 	page.Reports = s.reportListRows(reports)
-	msgs, err := store.ChatLogSearch(store.ChatFilter{Text: q}, 0, searchRows)
+	chat, err := store.ChatLogScan(store.ChatFilter{Text: q}, 0, searchRows, searchChatTime)
 	if err != nil {
 		return err
 	}
-	page.ChatMore = len(msgs) == searchRows
-	page.Chat = chatRows(msgs)
+	page.ChatMore = len(chat.Rows) == searchRows
+	page.Chat = chatRows(chat.Rows)
+	page.ChatHref = "/chat?" + url.Values{"text": {q}}.Encode()
+	if chat.Before > 0 {
+		page.ChatSince = unixMsDate(chat.Since)
+	}
 	rows, err := store.AuditFind(q, searchRows)
 	if err != nil {
 		return err

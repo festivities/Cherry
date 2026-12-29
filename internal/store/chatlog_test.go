@@ -3,7 +3,9 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -303,6 +305,64 @@ func TestChatLogSearchFilters(t *testing.T) {
 		if _, err := ChatLogSearch(ChatFilter{}, 0, n); !errors.Is(err, ErrBadInput) {
 			t.Errorf("limit %d: err %v, want ErrBadInput", n, err)
 		}
+	}
+}
+
+// TestChatLogScan: a search no index serves gives ChatLogSearch's rows over several steps; without time it says where it stopped
+// instead of failing, and the next search goes on from there.
+func TestChatLogScan(t *testing.T) {
+	docStore(t)
+	d, err := docDB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := func(n int) int64 { return time.Date(2026, 11, 10+n, 12, 0, 0, 0, time.UTC).UnixMilli() }
+	// Ids far apart: four steps of the scan, one message a day.
+	for i := 1; i <= 4; i++ {
+		if err := d.Update(func(tx *sql.Tx) error {
+			_, err := tx.Exec(`INSERT INTO chat_log (id, time, kind, channel, sender, sender_name, text) VALUES (?, ?, 'square', '16/4', '9981', 'Ann', ?)`,
+				i*chatScanStep, day(i), fmt.Sprintf("Needle %d", i))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func(s ChatScan) (out []int64) {
+		for _, r := range s.Rows {
+			out = append(out, r.ID/chatScanStep)
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		f      ChatFilter
+		before int64
+		limit  int
+		want   []int64
+	}{
+		"text":            {ChatFilter{Text: "needle"}, 0, 10, []int64{4, 3, 2, 1}},
+		"text, full page": {ChatFilter{Text: "needle"}, 0, 2, []int64{4, 3}},
+		"older page":      {ChatFilter{Text: "needle"}, 3 * chatScanStep, 10, []int64{2, 1}},
+		"avatar id":       {ChatFilter{Player: "9981"}, 0, 10, []int64{4, 3, 2, 1}},
+		"channel alone":   {ChatFilter{Channel: "16/4"}, 0, 10, []int64{4, 3, 2, 1}},
+		"days":            {ChatFilter{From: "2026-11-12", To: "2026-11-13"}, 0, 10, []int64{3, 2}},
+		"no such day":     {ChatFilter{From: "2026-12-24"}, 0, 10, nil},
+		"nothing":         {ChatFilter{Text: "haystack"}, 0, 10, nil},
+	} {
+		got, err := ChatLogScan(c.f, c.before, c.limit, time.Minute)
+		if err != nil || got.Before != 0 || !slices.Equal(ids(got), c.want) {
+			t.Errorf("%s: rows %v before %d err %v, want %v to the end", name, ids(got), got.Before, err, c.want)
+		}
+	}
+	got, err := ChatLogScan(ChatFilter{Text: "needle"}, 0, 10, -time.Second)
+	if err != nil || len(got.Rows) != 0 || got.Before != 4*chatScanStep+1 || got.Since == 0 {
+		t.Fatalf("without time = %+v, %v; want no rows and the newest message as the marker", got, err)
+	}
+	got, err = ChatLogScan(ChatFilter{Text: "needle"}, 3*chatScanStep, 10, -time.Second)
+	if err != nil || got.Before != 3*chatScanStep || got.Since != day(3) {
+		t.Fatalf("an older page without time = %+v, %v", got, err)
+	}
+	if _, err := ChatLogScan(ChatFilter{Text: "x", To: "2026-13-01"}, 0, 10, time.Minute); !errors.Is(err, ErrBadInput) {
+		t.Fatalf("bad day: %v, want ErrBadInput", err)
 	}
 }
 

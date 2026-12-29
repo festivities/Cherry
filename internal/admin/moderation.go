@@ -202,6 +202,26 @@ func chatRows(msgs []store.ChatLogRow) []chatRow {
 	return rows
 }
 
+// chatSearchTime is how long one request of the Chat page reads the log. A rare word needs several: the page goes on from there.
+var chatSearchTime = 5 * time.Second
+
+// chatPageOf is one page of the chat log below before. next is the marker of the page after it, 0 at the end; since is set when
+// the time ran out: how far back the log was searched.
+func chatPageOf(f store.ChatFilter, before int64) (msgs []store.ChatLogRow, next int64, since string, err error) {
+	scan, err := store.ChatLogScan(f, before, chatPage+1, chatSearchTime)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	if len(scan.Rows) > chatPage {
+		msgs = scan.Rows[:chatPage]
+		return msgs, msgs[chatPage-1].ID, "", nil
+	}
+	if scan.Before > 0 {
+		since = unixMsDate(scan.Since)
+	}
+	return scan.Rows, scan.Before, since, nil
+}
+
 // handleChatLog: GET /chat. The filter and the page marker come from the query; a context link (kind, channel, around)
 // shows one channel in the window around a message.
 func (s *Server) handleChatLog(w http.ResponseWriter, r *http.Request, sess session) {
@@ -220,29 +240,25 @@ func (s *Server) handleChatLog(w http.ResponseWriter, r *http.Request, sess sess
 		s.fail(w, http.StatusBadRequest, problem)
 		return
 	}
-	// Read maxID before ChatLogSearch so ChatNewestID never exceeds the search snapshot (preventing skipped rows on poll).
+	// Read maxID before the search so ChatNewestID never exceeds the search snapshot (preventing skipped rows on poll).
 	maxID, err := store.ChatLogMaxID()
 	if err != nil {
 		s.storeError(w, err)
 		return
 	}
-	msgs, err := store.ChatLogSearch(f, before, chatPage+1)
+	msgs, next, since, err := chatPageOf(f, before)
 	if err != nil {
 		s.storeError(w, err)
 		return
-	}
-	hasMore := len(msgs) > chatPage
-	if hasMore {
-		msgs = msgs[:chatPage]
 	}
 	v := s.base(r, sess, "Chat log")
 	v.Scripts = []string{"chat.js"}
 	v.ChatRows, v.ChatFilter, v.ChatKinds = chatRows(msgs), f, store.ChatKinds
 	v.Keep = store.ChatRetention(s.cfg.ChatDays)
 	v.NewestHref = chatHref(f, 0)
-	v.ChatHasMore = hasMore
-	if hasMore {
-		v.OlderHref = chatHref(f, msgs[len(msgs)-1].ID)
+	v.ChatHasMore, v.ChatSince = next > 0, since
+	if next > 0 {
+		v.OlderHref = chatHref(f, next)
 	}
 	v.ChatNewestID = maxID
 	if len(msgs) > 0 {
@@ -250,6 +266,9 @@ func (s *Server) handleChatLog(w http.ResponseWriter, r *http.Request, sess sess
 			v.ChatNewestID = msgs[0].ID
 		}
 		v.ChatOldestID = msgs[len(msgs)-1].ID
+	}
+	if next > 0 {
+		v.ChatOldestID = next
 	}
 	today := s.now().UTC().Format(time.DateOnly)
 	v.ChatLive = before == 0 && f.Around == 0 && (f.To == "" || f.To >= today)
@@ -325,21 +344,21 @@ func (s *Server) handleChatJSON(w http.ResponseWriter, r *http.Request, _ sessio
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "The before cursor is not valid."})
 			return
 		}
-		msgs, err := store.ChatLogSearch(f, before, chatPage+1)
+		msgs, next, since, err := chatPageOf(f, before)
 		if err != nil {
 			s.chatJSONStoreError(w, err)
 			return
 		}
-		hasMore := len(msgs) > chatPage
-		if hasMore {
-			msgs = msgs[:chatPage]
-		}
 		respondJSON(w, http.StatusOK, struct {
-			Rows    []chatRow `json:"rows"`
-			HasMore bool      `json:"has_more"`
+			Rows          []chatRow `json:"rows"`
+			HasMore       bool      `json:"has_more"`
+			NextBefore    int64     `json:"next_before"`
+			SearchedSince string    `json:"searched_since,omitempty"`
 		}{
-			Rows:    chatRows(msgs),
-			HasMore: hasMore,
+			Rows:          chatRows(msgs),
+			HasMore:       next > 0,
+			NextBefore:    next,
+			SearchedSince: since,
 		})
 	default:
 		respondJSON(w, http.StatusBadRequest, map[string]string{"error": "Specify exactly one of after or before."})

@@ -202,6 +202,7 @@ type view struct {
 	ChatNewestID int64
 	ChatOldestID int64
 	ChatHasMore  bool
+	ChatSince    string // the search ran out of time: how far back it came
 	ChatLive     bool
 	ChatQuery    string
 	ChatLiveHref string
