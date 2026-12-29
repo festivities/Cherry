@@ -2,28 +2,33 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-29 (Claude Code, main agent; handoff accepted; shared links and Diary profile pictures are built and wait for a deploy)
+Last revision: 2026-12-29 ~16:20 (Claude Code, main agent; HANDOFF INITIATED; shared links, Diary profile pictures and the staff search fix are built and wait for a deploy)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
 When the user says they are **moving to another conversation whose agent has no context at all**, the outgoing agent MUST record it here as **HANDOFF INITIATED** with a self-sufficient state snapshot, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with any state corrections) once it has loaded context. Older INITIATED/ACCEPTED pairs move to HISTORY.md once accepted; find them with `grep -n "handoff pair" .agents/HISTORY.md` (newest last, one line per pair says what it was about).
 
-### HANDOFF INITIATED — 2026-12-29 ~14:30 host time (Claude Code, main agent → next session without context)
+### HANDOFF INITIATED — 2026-12-29 ~16:20 host time (Claude Code, main agent → next session without context)
 
-**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), the table "State of the requests" in CONTRACT.md §10 and anything newer in Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only; nothing new on 2026-12-29). Asset work: DATASET.md too. Then verify `git log -1` (this docs commit), `git status` and that `main` = `origin/main`, and append **HANDOFF ACCEPTED**.
-- No subagent, background job, IDA lease or device task is active.
-- The previous pair is in HISTORY: "handoff pair 2026-12-28 ~03:40 → 2026-12-29 ~14:30".
+**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), the table "State of the requests" in CONTRACT.md §10 and anything newer in Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only). Then check `git log`, `git status`, `main` = `origin/main`, CI, and append **HANDOFF ACCEPTED**.
+- No subagent, IDA lease or device task is active. The previous pair is in HISTORY: "handoff pair 2026-12-29 ~14:30 → ~16:20".
 
-**What this session did (live since 2026-12-29 14:18 as `d31e6fe`, on the owner's go):** humans see, get and wear only human items, animals only animal items. Rules, client facts and numbers: REFERENCE "Closet and appearance".
-- **Owner's decisions (2026-12-29):** men and women share the human items (they remember crossdressing in the original); items of the other species that players already own are **hidden, not refunded, not deleted** (the other choices were a refund, or a date until which players could sell).
-- **A player says "my items are gone":** that is this change, not a loss. About 8,800 players own hidden items and about 3,200 avatars changed their look at the deploy. The items are still in the account (staff see them on the player page). Refunds or showing them again are the owner's decision.
-- **Checked on production until 14:21:** 390 sessions got the banner, first answer 48 s after it, healthz ok, NRestarts 0, 0 5xx/panics/frame limits/refused connections; Closets, outfit saves and clothing buys answer 200 and no buy was refused for the species; 40 of 40 avatars with such items in the stored outfit are served without them.
+**What this session did: three things built and pushed, NOTHING DEPLOYED (no schema change, no phone test):**
+1. **Shared links** (`d0d0c50`): Share Diary and Share Your Room answer with a link to the operator's web client, setting `links.web-url`. REFERENCE "Shared links".
+2. **Diary profile pictures** (`d0d0c50`): they never worked in the app (upload path `/lineplay/p/` was 404; 0 of 13,670 accounts had one). REFERENCE "Diary profile pictures".
+3. **Staff search** (the commit "fix(staff): …" after it; owner report 2026-12-29, "Something went wrong. The server log has the detail."): the header search and the Chat page read the 13-million-row chat log for a limited time instead of failing. AGENTS code map "Staff searches of the chat log". The script `chat.js` ("Search older messages") was not tried in a browser.
+
+**Waiting for the owner:** the deploy of all three in one go. Order the owner chose:
+- Strawberry (the web client, `D:\Dev\projects\Strawberry`, a separate repo, read-only from here; its agent has the owner's relay and is working) first ships `/?diary=<aid>` and `/?room=<aid>`. The owner checks such a link and then says "deploy". **Not said yet: do not deploy before.**
+- At the deploy: CI green; back up `/home/cherry/cherry.json` and add `links.web-url` BEFORE `cherry-deploy`, so one restart does both. The address is in the private notes `%LOCALAPPDATA%\Cherry\deploy\vps.md`, "Waiting for the next deploy". The running `d31e6fe` refuses the unknown key: a rollback needs the old `cherry.json` too.
+- After it, look at: `POST /lineplay/p/upload.nhn` 200 followed by `POST /v4/profile/image` 200 (before: 404 and 400); `cherry: profile photo save refused` lines; `avatar/generatelink` 200; a header search for a rare name on the staff panel; the pictures on a phone (big one and thumbnails square, not stretched).
+
+**Decided by the owner (2026-12-29):** no Hearts for Diary profile pictures (the app hides the button); the Guestbook answer rule stays, because "Write Back" opens the writer's Guestbook and sends no answer (REFERENCE "Guestbook Write Back and Reply").
 
 **State.**
-- **Production:** code `d31e6fe`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
-- **Rollback:** `cherry-deploy --rollback` returns to `fadd76f`; the hidden items show again, only outfits saved in between stay without them. Going back further: AGENTS "Going back".
-- **Repo:** CI green for `d31e6fe`; after it only docs. Nothing is waiting for a deploy. 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference (line endings): stage named paths only.
-- **Backups:** the weekly B2 run of Monday 2026-12-28 06:00 finished; the next is 2027-01-04.
+- **Production:** code `d31e6fe`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go. Rollback of what runs now: AGENTS "Going back".
+- **Repo:** 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference (line endings): stage named paths only.
+- **Backups:** the next weekly B2 run is Monday 2027-01-04.
 - **Asset export base:** AGENTS "Production", last line.
 
 **Next:**
@@ -86,15 +91,6 @@ When the user says they are **moving to another conversation whose agent has no 
 - **Before a test hangs for minutes:** run it with `-timeout 25s` and read the stack. A test that puts rows into memory while `testutil.UseDatabase` is attached panics under `SocialMu`, and its cleanup then waits forever.
 - **A push may need the owner's word:** the auto-mode classifier refused `git push` three times on 2026-12-27 and let the exact command through after the owner allowed it.
 - **A question about the client:** copy the pristine `libgame.so.i64` to `lib\arm64-v8a\libgame-<job>.i64` (under a second), decompile by name with `idautils.Names()`, close, delete the copy.
-
-### HANDOFF ACCEPTED — 2026-12-29 (Claude Code, main agent)
-
-State as described above, no corrections. Work since then, from three questions of Strawberry's agent (the web client, `D:\Dev\projects\Strawberry`, a separate repo; read-only from here), on the owner's go:
-- **Built, gate green, NOT DEPLOYED:** shared links (`links.web-url`) and Diary profile pictures. No schema change. Facts: REFERENCE "Shared links", "Diary profile pictures".
-- **At the deploy:** set `links.web-url` in the host's `cherry.json` to the public address of Strawberry (private; ask the owner). Without it the share buttons keep answering with an error.
-- **After the deploy, look at:** `POST /lineplay/p/upload.nhn` 200 followed by `POST /v4/profile/image` 200, and the pictures on a phone (big one and thumbnails square, not stretched); `cherry: profile photo save refused` lines.
-- **Decided by the owner:** no Hearts for these pictures; the Guestbook answer rule stays (REFERENCE "Guestbook Write Back and Reply").
-- **For Strawberry (the owner relays it):** the link formats, `imageUrl` without a leading slash and `imageId` as digits, and that "Write Back" opens the writer's Guestbook instead of the answer page.
 
 ## Status (revised 2026-12-27)
 
