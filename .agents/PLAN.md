@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-29 ~16:25 (Antigravity, main agent; HANDOFF ACCEPTED; `35f4833` live in production with `links.web-url` set)
+Last revision: 2026-12-29 ~21:32 (Antigravity, main agent; HANDOFF ACCEPTED; `68ef59c` live in production — other-species items removed and refunded)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -65,7 +65,7 @@ When the user says they are **moving to another conversation whose agent has no 
 2. **Not device-tested, live:** the changes of 20:15 and 23:05 on 2026-12-27, of 01:28 and 03:31 on 2026-12-28 and of 14:18 on 2026-12-29, "Worn items" and Style Magazine, gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling), the image filter fixes and session port limits of `a675a87`.
 3. **A player says uploads fail:** look at their picture storage first (100 MiB each). Deleting photos frees nothing; the owner can raise "Picture storage per player" or delete photos from the Recycle Bin for good.
 4. **CPU steal on the host:** 14–18 % in the evening of 2026-12-07, 7.2 % on 2026-12-26 20:00–22:00 (72 % idle). No lag reports tied to it. Only the provider can change it: give the owner the `sar -u` numbers if evenings run short.
-5. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/` (both due since 2026-12-13), `backup-pre-froggie-20261227/` (140 MB, the rollback of the Froggie items; due about 2027-01-03), `backup-pre-e62a32a-20261208/` (3.2 GB). 151 GB are free, so nothing is urgent.
+5. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/` (both due since 2026-12-13), `backup-pre-froggie-20261227/` (140 MB, the rollback of the Froggie items; due about 2027-01-03), `backup-pre-e62a32a-20261208/` (3.2 GB), `backup-pre-68ef59c-20261229/` (5.2 GB, cold pre-refund DB backup; due after a few good days). ~144 GB are free, so nothing is urgent.
 6. **Dyeable garments the server does not know:** `dyeFlagged` (`internal/economy/dye.go`) is a fixed list of 52 from 2026-11-23. Later donations brought more garments with part masks (e.g. `dress/235108554`), so their `dp_mask.png` answers 404 (the dye cell shows its warning icon, nothing breaks). 64 served garments had part masks before Froggie, 28 of them no original `dp_mask.png`; `thumbs.ServeDyeMask` composes one for a listed garment. Fix: scan the artsitem flags again and extend the list.
 7. **Froggie leftovers:** 1,973 incomplete ids were left out; only a donation that completes them can bring them in. The banners (1,312 event popups in en/ko, 1,932 gacha pictures) are used nowhere.
 8. **Device check of the 2026-12-06 features on AVD Raspberry.** It signs in aid 10 and ends the owner's iPhone session: ask first. The Circle respawn after a skin change, the tw table in game language 14, the Square theme 12/13 "Invite Friend" quirk, one `diary*` Avatar Pic frame, the 21 completed pets.
@@ -101,6 +101,10 @@ Context loaded from `.agents/` (AGENTS, PLAN, REFERENCE, CONTRACT, DATASET, TEST
 - **Rollout & checks:** banner to 478 sessions at `16:21:52` (0 failed), clean shutdown `16:22:01`, listening `16:22:25` (33 s from banner). Until `16:24:25`: `healthz` ok, `cherry` and `cherry-backup.timer` active, `NRestarts=0`, 0 5xx / 429 / panics / frame limits / refused connections, `checkSession` 327×200 and 1×404, `POST /v4/profile/image` 2×200 with 0 `profile photo save refused`. No `/lineplay/p/upload.nhn` or `avatar/generatelink` requests arrived in the first two minutes; not device-tested yet.
 - **Rollback note:** `d31e6fe` refuses the unknown key `links.web-url`, so a rollback must restore `/home/cherry/cherry.json.bak-20261229-links` before `cherry-deploy --rollback`.
 - **Still to watch / confirm on a phone and staff panel:** `POST /lineplay/p/upload.nhn` 200 → `POST /v4/profile/image` 200, square big/thumbnail Diary profile pictures, `avatar/generatelink` 200, and a staff header search / Chat page "Search older messages" (`chat.js`) in a browser.
+
+**Follow-up accepted & deployed — 2026-12-29 ~21:28 host time (Antigravity, main agent, on the owner's go):**
+- Owner chose to remove and refund all other-species clothing items directly to Gems balances under standard recycle rules (0 Gems for `GiftPaid` gifts, unclaimed cross-species gift mails no longer adding to inventories) instead of hiding them.
+- Built, tested (full local gate + CI run `52529395752` green), backed up `cherry.db` cold (`backup-pre-68ef59c-20261229/`, 5.2 GB), and deployed **`68ef59c`**: `economy.MigrateSpeciesItems()` updated **8,997** accounts (**8,503** refunded **278,177,030 Gems**, **1,605,185** items removed including **24,208** gifts at 0 Gems; `ItemCodes`/`PaidPrices`/`DyeColors`/`StyleSlots`/`Wishes` cleaned). Banner to 634 sessions at `21:27:20` (0 failed), listening `21:28:42`, `healthz` ok `21:28:43`, `NRestarts=0`, 0 5xx/429/panics/frame limits/conn refusals; read-only DB check confirmed **0** remaining other-species codes across all fields and **8,503** `species:refund:%` ledger rows summing to **278,177,030 Gems**. Not device-tested yet.
 
 ## Status (revised 2026-12-27)
 
