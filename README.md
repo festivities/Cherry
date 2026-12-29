@@ -377,6 +377,7 @@ An empty value still counts as a value: `-listen-dns=` turns the DNS sink off. U
 | `listen.https`, `listen.http`, `listen.session`, `listen.gateway`, `listen.dns`, `listen.admin` | Listener addresses. `listen.admin` must be a loopback address. |
 | `data.dir`, `cache.dir` | State and re-downloadable caches. Both default to the user cache directory plus `Cherry` (`%LOCALAPPDATA%\Cherry` on Windows, `~/.cache/Cherry` on Linux). **Set them explicitly on a server.** |
 | `server.public`, `server.name`, `server.hostnames` | The public-server switch, the display name in discovery, and the operator host names. |
+| `server.web-bridge` | Where the web client's server ([Strawberry](https://github.com/festivities/Strawberry)) calls from: addresses or networks, comma-separated. Cherry takes a web player's address from its `X-Strawberry` header, and from nobody else's. The default `127.77.0.0/24` is Strawberry on the same host. |
 | `tls.cert-file`, `tls.key-file` | The operator certificate on the game HTTPS port. |
 | `auth.*` | Mode, sign-up gate and allowlist, the Discord application, and the session secret. |
 | `listen.staff`, `staff.*` | The Staff Panel: hostname, certificate, owner, staff allowlist and Discord callback. |

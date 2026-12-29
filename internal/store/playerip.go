@@ -47,7 +47,7 @@ func isLoopback(ip string) bool {
 	return err == nil && addr.IsLoopback()
 }
 
-// loadPlayerIPs reads player_ips from d into memory (OpenStore).
+// loadPlayerIPs reads player_ips from d into memory (OpenStore). A web bridge address (kept until 2026-12-30) counts as none.
 func loadPlayerIPs(d *DB) error {
 	got := map[int64]string{}
 	seen := map[int64]time.Time{}
@@ -63,7 +63,9 @@ func loadPlayerIPs(d *DB) error {
 			if err := rows.Scan(&id, &ip, &updated); err != nil {
 				return err
 			}
-			got[id] = ip
+			if !httpx.IsWebBridge(ip) {
+				got[id] = ip
+			}
 			if at, err := time.Parse(time.RFC3339, updated); err == nil {
 				seen[id] = at
 			}
@@ -134,12 +136,13 @@ func recordPlayerIPByID(id int64, remote string, now time.Time) {
 	recordPlayerIPCanonical(id, ip, now)
 }
 
-// recordPlayerIPCanonical records a connection from ip. A loopback address never replaces a real one, it only moves the time:
-// the web client's game sockets come from this host (httpx.PlayerAddr), right after a sign-in that named the browser's address.
+// recordPlayerIPCanonical records a connection from ip. The web bridge's own address (httpx.IsWebBridge) is never a player's:
+// the web client's game sockets come from it, right after a sign-in that named the browser's address (httpx.PlayerAddr), so
+// they only move the time. Nor does any other loopback address replace a known one.
 func recordPlayerIPCanonical(id int64, ip string, now time.Time) {
 	lastIPMu.Lock()
 	defer lastIPMu.Unlock()
-	if prev := lastIPs[id]; prev != "" && isLoopback(ip) {
+	if prev := lastIPs[id]; httpx.IsWebBridge(ip) || prev != "" && isLoopback(ip) {
 		ip = prev
 	}
 	lastIPs[id] = ip

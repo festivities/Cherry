@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"cherry/internal/testutil"
 )
 
 // onlineOf returns the rows of Online for aid.
@@ -152,5 +154,15 @@ func TestRemoteNetwork(t *testing.T) {
 	}
 	if strings.Contains(remoteNetwork("203.0.113.77:5000"), "77") {
 		t.Error("the last octet is in the network")
+	}
+}
+
+// TestRemoteNetworkOfTheWebBridge: the bridge's address is not the player's, so it names no network.
+func TestRemoteNetworkOfTheWebBridge(t *testing.T) {
+	testutil.UseWebBridge(t, "127.77.0.0/24")
+	for in, want := range map[string]string{"127.77.0.9:5000": "", "127.0.0.1:5000": "127.0.0.0/24", "203.0.113.77:5000": "203.0.113.0/24"} {
+		if got := remoteNetwork(in); got != want {
+			t.Errorf("remoteNetwork(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

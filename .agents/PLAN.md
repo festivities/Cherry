@@ -32,7 +32,7 @@ When the user says they are **moving to another conversation whose agent has no 
 ### HANDOFF ACCEPTED — 2026-12-30 (Claude Code, main agent)
 
 State as described above, no corrections. Work since then, on the owner's request (from Strawberry's agent):
-- **Built, gate green, NOT DEPLOYED: the country of web players.** Strawberry players were "Unknown" on Geography and Online now, because their recorded address was the bridge's loopback one. Facts: AGENTS "Country lookup & last connected IP". No schema, config or asset change, so `cherry-deploy --rollback` alone undoes it.
+- **Built, gate green, NOT DEPLOYED: the country of web players.** Strawberry players were "Unknown" on Geography and Online now, because their recorded address was the bridge's loopback one. Online now also shows their real network instead of 127.77.0.0/24 (owner). Facts: AGENTS "Country lookup & last connected IP". New setting `server.web-bridge`; its default fits production, so `cherry.json` stays as it is and `cherry-deploy --rollback` alone undoes the deploy (with the key in `cherry.json`, an older build refuses to start).
 - **Strawberry needs no change:** the header `X-Strawberry` stays as it is. Checked in production's log (two hours, counts only): all 4,475 session requests from the bridge carry it once with a public address (two thirds IPv6), none a Cloudflare one; no direct peer sends it.
 - **After the deploy, look at:** Unknown on Online now falling within the 5-minute lookup rounds; `player_ips` rows in 127.77.0.x going away as those players' browsers run `checkSession` again.
 

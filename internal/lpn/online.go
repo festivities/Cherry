@@ -23,7 +23,8 @@ type Place struct {
 }
 
 // Connection is one live connection that holds a login: the avatar id, the listener ("session" for :10123, "gateway" for
-// :10000), the client's network (httpx.TruncateAddr: its /24 or /48, never the full address), when it was accepted, and the
+// :10000), the client's network (httpx.TruncateAddr: its /24 or /48, never the full address; "" for a web player, whose
+// connection is the web bridge's, httpx.IsWebBridge), when it was accepted, and the
 // rooms the account is in now. A connection that has not logged in has no avatar id and is not listed.
 type Connection struct {
 	Aid      uint64
@@ -137,6 +138,9 @@ func remoteNetwork(remote string) string {
 	host, _, err := net.SplitHostPort(remote)
 	if err != nil {
 		host = remote
+	}
+	if httpx.IsWebBridge(host) {
+		return ""
 	}
 	return httpx.TruncateAddr(host)
 }

@@ -1,9 +1,13 @@
 package store
 
 import (
+	"database/sql"
+	"net/netip"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"cherry/internal/config"
 )
 
 func TestPlayerIPRecordFlushAndReload(t *testing.T) {
@@ -98,9 +102,15 @@ func TestPlayerLastSeenMarksSameIP(t *testing.T) {
 	}
 }
 
-// TestLoopbackNeverReplacesAPlayerIP: the web client's game sockets come from this host. They count as a connection but keep
-// the address of the sign-in; a loopback address is recorded only while nothing better is known.
-func TestLoopbackNeverReplacesAPlayerIP(t *testing.T) {
+// TestBridgeNeverReplacesAPlayerIP: the web client's game sockets come from the web bridge, on this host or another. They
+// count as a connection but keep the address of the sign-in, and the bridge's own address is never recorded. Another
+// loopback address is recorded only while nothing better is known.
+func TestBridgeNeverReplacesAPlayerIP(t *testing.T) {
+	prev := config.Current()
+	t.Cleanup(func() { config.Activate(prev) })
+	bridged := prev
+	bridged.WebBridge = []netip.Prefix{netip.MustParsePrefix("127.77.0.0/24"), netip.MustParsePrefix("192.0.2.7/32")}
+	config.Activate(bridged)
 	attachTestDB(t)
 	_, id := staffAccount(t, "dev-ip3", "7203", "Web", 0)
 	record := func(remote, want string) {
@@ -110,13 +120,15 @@ func TestLoopbackNeverReplacesAPlayerIP(t *testing.T) {
 			t.Fatalf("after %s: IP %q, want %q", remote, got, want)
 		}
 	}
-	record("127.77.0.5:4000", "127.77.0.5")
+	record("127.77.0.5:4000", "")
+	record("127.0.0.1:4000", "127.0.0.1")
 	record("203.0.113.9:1000", "203.0.113.9")
 	SetLastConnectForTest("7203", time.Now().Add(-time.Hour))
 	record("127.77.0.5:4001", "203.0.113.9")
 	if seen := lastSeenOf(id); time.Since(seen) > time.Minute {
 		t.Fatalf("a loopback connection did not move the last connection time: %v", seen)
 	}
+	record("192.0.2.7:4001", "203.0.113.9")
 	record("[::1]:4001", "203.0.113.9")
 	record("[2001:db8::9]:443", "2001:db8::9")
 	record("127.0.0.1:4002", "2001:db8::9")
@@ -128,5 +140,18 @@ func TestLoopbackNeverReplacesAPlayerIP(t *testing.T) {
 	}
 	if got := lastIPOf(id); got != "2001:db8::9" {
 		t.Fatalf("the database has %q, want 2001:db8::9", got)
+	}
+	// A row from before the bridge was known: no address, but the time counts.
+	if err := attachedDB().Update(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE player_ips SET ip = '127.77.0.5' WHERE account_id = ?`, id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadPlayerIPs(attachedDB()); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastIPOf(id); got != "" || lastSeenOf(id).IsZero() {
+		t.Fatalf("an old bridge row loads as %q, last seen %v", got, lastSeenOf(id))
 	}
 }

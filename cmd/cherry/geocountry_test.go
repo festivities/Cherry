@@ -116,6 +116,7 @@ func TestCountryLookupRefreshesOnNetworkChange(t *testing.T) {
 // TestWebPlayersGetTheBrowsersCountry: a sign-in through the web bridge is placed by the address in X-Strawberry, on both
 // session routes, and the loopback game sockets that follow keep it. The header of any other peer changes nothing.
 func TestWebPlayersGetTheBrowsersCountry(t *testing.T) {
+	testutil.UseWebBridge(t, "127.77.0.0/24")
 	testutil.UseDatabase(t)
 	testutil.InstallAccounts(t, map[string]*store.Account{
 		"tok-web":   {AccessToken: "tok-web", Aid: "721", Name: "Web"},

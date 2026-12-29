@@ -6,11 +6,13 @@ import (
 	"cmp"
 	"database/sql"
 	"encoding/json"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"cherry/internal/assets"
+	"cherry/internal/config"
 	"cherry/internal/store"
 )
 
@@ -271,4 +273,17 @@ func UseDatabaseAt(t *testing.T, dir string) *store.DB {
 		d.Close()
 	})
 	return d
+}
+
+// UseWebBridge makes networks ("127.77.0.0/24") the web client's server addresses (server.web-bridge) for the test.
+func UseWebBridge(t *testing.T, networks ...string) {
+	t.Helper()
+	prev := config.Current()
+	c := prev
+	c.WebBridge = nil
+	for _, n := range networks {
+		c.WebBridge = append(c.WebBridge, netip.MustParsePrefix(n))
+	}
+	config.Activate(c)
+	t.Cleanup(func() { config.Activate(prev) })
 }

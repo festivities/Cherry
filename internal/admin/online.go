@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"cherry/internal/httpx"
 	"cherry/internal/lpn"
 	"cherry/internal/metrics"
 	"cherry/internal/store"
@@ -193,6 +194,9 @@ func (s *Server) onlineAt(now time.Time) onlinePage {
 			row.PlayerID, row.PlayerHref, row.Name = p.ID, playerPath(p.ID), p.Name
 			code, name, _ := store.CountryInfo(p.Country)
 			row.CountryCode, row.CountryName = code, name
+			if row.Remote == "" { // a web player: the network of the browser that signed in
+				row.Remote = httpx.TruncateAddr(p.LastIP)
+			}
 		}
 		var names []string
 		for _, pl := range foreground(agg.places) {

@@ -291,6 +291,27 @@ func TestOnlineDeduplicationRemoteFallbackAndOrder(t *testing.T) {
 	}
 }
 
+// TestOnlineShowsAWebPlayersNetwork: a web player's connection names no network (lpn.Connection), so the row shows the one of
+// the address kept at the sign-in; an app player's row keeps the connection's own.
+func TestOnlineShowsAWebPlayersNetwork(t *testing.T) {
+	fx := newFixture(t, devConfig())
+	web := seedPlayer(t, "dev-web1", "2061", "Web", 0)
+	app := seedPlayer(t, "dev-web2", "2062", "App", 0)
+	seedPlayer(t, "dev-web3", "2063", "NeverSeen", 0)
+	store.SetPlayerIPForTest(web, "203.0.113.77:5000")
+	store.SetPlayerIPForTest(app, "203.0.113.78:5000")
+	fakeOnline(fx,
+		lpn.Connection{Aid: 2061, Listener: "session", Since: fx.clk.t},
+		lpn.Connection{Aid: 2062, Listener: "session", Remote: "198.51.100.0/24", Since: fx.clk.t},
+		lpn.Connection{Aid: 2063, Listener: "session", Since: fx.clk.t})
+	want := map[string]string{"2061": "203.0.113.0/24", "2062": "198.51.100.0/24", "2063": ""}
+	for _, row := range fx.s.onlineAt(fx.clk.t).Rows {
+		if row.Remote != want[row.Aid] {
+			t.Errorf("network of %s = %q, want %q", row.Aid, row.Remote, want[row.Aid])
+		}
+	}
+}
+
 // TestChatPlace: Square and whisper channels name their room as the Online page does; the older bare theme ids say the room
 // was not recorded; other kinds have no place.
 func TestChatPlace(t *testing.T) {

@@ -3,6 +3,7 @@ package httpx
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 
 	"cherry/internal/config"
@@ -52,6 +53,9 @@ func TestClientIP(t *testing.T) {
 
 // TestPlayerAddr: X-Strawberry counts only from the web bridge's addresses, once and with a valid address.
 func TestPlayerAddr(t *testing.T) {
+	prev := config.Current()
+	t.Cleanup(func() { config.Activate(prev) })
+	config.Activate(config.Config{WebBridge: []netip.Prefix{netip.MustParsePrefix("127.77.0.0/24"), netip.MustParsePrefix("192.0.2.7/32")}})
 	cases := []struct {
 		name   string
 		remote string
@@ -68,6 +72,8 @@ func TestPlayerAddr(t *testing.T) {
 		{"bridge, two headers", "127.77.0.1:4000", []string{"ip=203.0.113.5", "ip=198.51.100.1"}, "127.77.0.1:4000"},
 		{"public peer", "198.51.100.99:4000", []string{"aid=7301 ip=203.0.113.5"}, "198.51.100.99:4000"},
 		{"other loopback peer", "127.0.0.1:4000", []string{"aid=7301 ip=203.0.113.5"}, "127.0.0.1:4000"},
+		{"bridge on another machine", "192.0.2.7:4000", []string{"aid=7301 ip=203.0.113.5"}, "203.0.113.5"},
+		{"its neighbour", "192.0.2.8:4000", []string{"aid=7301 ip=203.0.113.5"}, "192.0.2.8:4000"},
 		{"next network", "127.77.1.1:4000", []string{"aid=7301 ip=203.0.113.5"}, "127.77.1.1:4000"},
 	}
 	for _, tc := range cases {
@@ -79,5 +85,12 @@ func TestPlayerAddr(t *testing.T) {
 		if got := PlayerAddr(r); got != tc.want {
 			t.Errorf("%s: PlayerAddr = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+	config.Activate(config.Config{}) // no bridge: nobody is trusted
+	r := httptest.NewRequest(http.MethodGet, "/v4/checkSession", nil)
+	r.RemoteAddr = "127.77.0.1:4000"
+	r.Header.Set("X-Strawberry", "ip=203.0.113.5")
+	if got := PlayerAddr(r); got != r.RemoteAddr {
+		t.Errorf("no bridge set: PlayerAddr = %q", got)
 	}
 }

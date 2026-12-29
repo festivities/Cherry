@@ -2,6 +2,7 @@ package config
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -109,6 +110,26 @@ func TestWebURLLosesItsLastSlash(t *testing.T) {
 	c, err := Load([]string{"-links-web-url=https://play.example.org/"}, env(nil))
 	if err != nil || c.WebURL != "https://play.example.org" {
 		t.Fatalf("WebURL = %q, %v", c.WebURL, err)
+	}
+}
+
+// The web bridge defaults to Strawberry on this host, takes addresses and networks, and "" trusts nobody.
+func TestWebBridge(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string // "error" = refused
+	}{
+		{nil, "[127.77.0.0/24]"},
+		{[]string{"-server-web-bridge="}, "[]"},
+		{[]string{"-server-web-bridge= 192.0.2.7 , ,2001:db8::7, 198.51.100.9/24"}, "[192.0.2.7/32 2001:db8::7/128 198.51.100.0/24]"},
+		{[]string{"-server-web-bridge=play.example.org"}, "error"},
+		{[]string{"-server-web-bridge=0.0.0.0/0"}, "error"},
+		{[]string{"-server-web-bridge=::/0"}, "error"},
+	} {
+		c, err := Load(tc.args, none)
+		if got := fmt.Sprint(c.WebBridge); (err != nil) != (tc.want == "error") || err == nil && got != tc.want {
+			t.Errorf("%v: %s, %v, want %s", tc.args, got, err, tc.want)
+		}
 	}
 }
 

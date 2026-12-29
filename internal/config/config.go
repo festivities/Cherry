@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -89,6 +90,8 @@ type Config struct {
 	StaffOutboundTB int
 	// TrustCloudflare trusts CF-Connecting-IP when the TCP peer is inside Cloudflare's published IP ranges.
 	TrustCloudflare bool
+	// WebBridge is where the web client's server (Strawberry) calls from: X-Strawberry is trusted from these networks only.
+	WebBridge []netip.Prefix
 	// AssetsGzipOff disables in-transit gzip compression of eligible static text assets (.plist/.aniproj/.xml/.json/.ast/.ini).
 	// The zero value is false (enabled).
 	AssetsGzipOff bool
@@ -110,6 +113,7 @@ var settings = []setting{
 	{"server.public", "false", "public server: needs auth.mode discord, no DNS sink"},
 	{"server.hostnames", "", "operator hostnames, added to the certificate names (comma-separated)"},
 	{"server.trust-cloudflare", "false", "trust CF-Connecting-IP when the TCP peer is in Cloudflare's published IP ranges (for a Cloudflare CDN in front of static paths)"},
+	{"server.web-bridge", "127.77.0.0/24", "addresses or networks the web client's server (Strawberry) calls from: a player's address is taken from its X-Strawberry header (comma-separated; the default is Strawberry on this host; empty trusts nobody)"},
 	{"assets.gzip", "true", "gzip-compress eligible static text assets (.plist/.aniproj/.xml/.json/.json2/.ast/.ini) in transit when the client sends Accept-Encoding: gzip (files on disk stay unmodified)"},
 	{"tls.cert-file", "", "PEM certificate chain (RSA) for the server.hostnames names on the game HTTPS listener; reloaded when the file changes; empty = self-signed only"},
 	{"tls.key-file", "", "PEM private key for tls.cert-file"},
@@ -309,6 +313,9 @@ func parse(args []string, lookup func(string) (string, bool)) (Config, error) {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
 			c.Hostnames = append(c.Hostnames, h)
 		}
+	}
+	if c.WebBridge, err = prefixes(values["server.web-bridge"]); err != nil {
+		return Config{}, fmt.Errorf("config: server.web-bridge: %w", err)
 	}
 	for _, n := range []struct {
 		key string
@@ -807,6 +814,33 @@ func MaxPlayers() int { return active.cfg.EffectiveMaxPlayers() }
 
 // TrustCloudflare reports whether CF-Connecting-IP is trusted from Cloudflare's published IP ranges (server.trust-cloudflare).
 func TrustCloudflare() bool { return active.cfg.TrustCloudflare }
+
+// WebBridge is the networks the web client's server calls from (server.web-bridge); none = the header is never trusted.
+func WebBridge() []netip.Prefix { return active.cfg.WebBridge }
+
+// prefixes reads a comma-separated list of addresses and networks. A network of every address is refused: whoever is in the
+// list can name any address as the player's.
+func prefixes(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, s := range strings.Split(list, ",") {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(s)
+		if addr, addrErr := netip.ParseAddr(s); addrErr == nil {
+			addr = addr.Unmap().WithZone("")
+			p, err = netip.PrefixFrom(addr, addr.BitLen()), nil
+		}
+		if err != nil || p.Addr().Is4In6() {
+			return nil, fmt.Errorf("%q is not an IP address or network", s)
+		}
+		if p.Bits() == 0 {
+			return nil, fmt.Errorf("%q would trust every address", s)
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
+}
 
 // AssetsGzip reports whether eligible static text assets may be gzipped in transit when the client accepts gzip (assets.gzip).
 func AssetsGzip() bool { return !active.cfg.AssetsGzipOff }
