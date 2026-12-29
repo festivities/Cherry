@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-29 ~16:20 (Claude Code, main agent; HANDOFF INITIATED; shared links, Diary profile pictures and the staff search fix are built and wait for a deploy)
+Last revision: 2026-12-29 ~16:25 (Antigravity, main agent; HANDOFF ACCEPTED; `35f4833` live in production with `links.web-url` set)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -91,6 +91,16 @@ When the user says they are **moving to another conversation whose agent has no 
 - **Before a test hangs for minutes:** run it with `-timeout 25s` and read the stack. A test that puts rows into memory while `testutil.UseDatabase` is attached panics under `SocialMu`, and its cleanup then waits forever.
 - **A push may need the owner's word:** the auto-mode classifier refused `git push` three times on 2026-12-27 and let the exact command through after the owner allowed it.
 - **A question about the client:** copy the pristine `libgame.so.i64` to `lib\arm64-v8a\libgame-<job>.i64` (under a second), decompile by name with `idautils.Names()`, close, delete the copy.
+
+### HANDOFF ACCEPTED — 2026-12-29 ~16:25 host time (Antigravity, main agent)
+
+Context loaded from `.agents/` (AGENTS, PLAN, REFERENCE, CONTRACT, DATASET, TESTING, and Raspberry's CONTRACT §4) and host notes `/home/cherry/AGENTS.md`. State matched the snapshot: `HEAD` = `origin/main` = `1b0442d` (code `35f4833`), CI run `52479706592` passed green, and the 9 CRLF-flagged files under `internal/` had no content changes.
+
+**Deployed on the owner's go ("Strawberry is ready, deploy"):**
+- Backed up `/home/cherry/cherry.json` to `/home/cherry/cherry.json.bak-20261229-links`, added `links.web-url` (pointing to the web client address in the private `vps.md`), and deployed **`35f4833`** (including `d0d0c50` shared links + Diary Profile tab pictures, and `35f4833` time-bounded staff chat-log searches) via `systemd-run` (`cherry-deploy-35f4833.service`).
+- **Rollout & checks:** banner to 478 sessions at `16:21:52` (0 failed), clean shutdown `16:22:01`, listening `16:22:25` (33 s from banner). Until `16:24:25`: `healthz` ok, `cherry` and `cherry-backup.timer` active, `NRestarts=0`, 0 5xx / 429 / panics / frame limits / refused connections, `checkSession` 327×200 and 1×404, `POST /v4/profile/image` 2×200 with 0 `profile photo save refused`. No `/lineplay/p/upload.nhn` or `avatar/generatelink` requests arrived in the first two minutes; not device-tested yet.
+- **Rollback note:** `d31e6fe` refuses the unknown key `links.web-url`, so a rollback must restore `/home/cherry/cherry.json.bak-20261229-links` before `cherry-deploy --rollback`.
+- **Still to watch / confirm on a phone and staff panel:** `POST /lineplay/p/upload.nhn` 200 → `POST /v4/profile/image` 200, square big/thumbnail Diary profile pictures, `avatar/generatelink` 200, and a staff header search / Chat page "Search older messages" (`chat.js`) in a browser.
 
 ## Status (revised 2026-12-27)
 
