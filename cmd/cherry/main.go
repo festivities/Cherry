@@ -166,6 +166,10 @@ func main() {
 	if err := economy.SyncMiniPetItems(); err != nil {
 		logger.Printf("cherry: pet items not synced: %v", err)
 	}
+	// Remove other-species clothing kept from before species separation and refund its sell-back Gems once (economy/species_refund.go).
+	if err := economy.MigrateSpeciesItems(); err != nil {
+		logger.Printf("cherry: species item refund skipped: %v", err)
+	}
 
 	certs, err := netsvc.GenerateCerts(cfg.Hostnames...)
 	if err != nil {

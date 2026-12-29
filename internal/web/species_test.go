@@ -10,9 +10,9 @@ import (
 	"cherry/internal/store"
 )
 
-// TestOtherSpeciesItems: a human who bought and wears an animal item (Cherry allowed it until 2026-12-29) is shown without it, with
-// the base clothes in its place. The Closet, the styles and the wish list leave it out, the Closet without renumbering the
-// rest; a save drops it from the outfit; and it stays owned (owner: hidden, not refunded, nothing deleted).
+// TestOtherSpeciesItems verifies the runtime species guards: if an account ever holds or wears an item of the other
+// species, it is shown without it (with the base clothes in its place), the Closet, styles and wish list leave it out
+// (the Closet without renumbering the rest), and a save drops it from the outfit.
 func TestOtherSpeciesItems(t *testing.T) {
 	acc := shopSetup(t, 100, 0)
 	writeThumbItem(t, thumbFixtureRoot, "dress", "235000603", "a.png", []byte("x")) // CATO000GR

@@ -101,8 +101,9 @@ func itemGrantLocked(acc *store.Account, code string) (sellBack int64, err error
 const giftPaid = store.GiftPaid
 
 // grantNewItemLocked grants code unless acc already has it or its species cannot wear it (itemcode.Fits), and reports
-// whether it granted. gift marks a granted item as a player's gift (giftPaid). A gift of the other species is granted all the
-// same: it pays nothing, so refusing one sent before 2026-12-29 would lose it (a new one is refused when it is sent).
+// whether it granted. gift marks a granted item as a player's gift (giftPaid). A gift of the other species is not
+// granted (it pays nothing, like a duplicate gift), so unclaimed cross-species gifts sent before 2026-12-29 cannot
+// add other-species items back into an inventory.
 func grantNewItemLocked(acc *store.Account, code string, gift bool) (bool, error) {
 	if !itemAvailable(code) {
 		return false, errItemUnknown
@@ -123,7 +124,7 @@ func grantNewItemLocked(acc *store.Account, code string, gift bool) (bool, error
 			}
 		}
 	}
-	if itemOwnedLocked(acc, code) || !gift && !itemcode.Fits(acc.Gender == "ANIMAL", code) {
+	if itemOwnedLocked(acc, code) || !itemcode.Fits(acc.Gender == "ANIMAL", code) {
 		return false, nil
 	}
 	switch kind {

@@ -10,7 +10,7 @@ import (
 
 // TestItemGrantHumanOnlyPaysSellBackForAnimal: an item an ANIMAL cannot wear is not granted. Its sell-back Gems come back
 // in the grant's own ledger line, which names the code; a human gets the hair. A player's gift sent before the
-// rule is granted all the same: it pays nothing, so refusing it would lose it.
+// rule is also not granted and pays nothing, so unclaimed cross-species gifts cannot re-enter inventories.
 func TestItemGrantHumanOnlyPaysSellBackForAnimal(t *testing.T) {
 	shopFixture(t, map[string][]string{"dress/225000001": {"dp.png"}, "custom/224400001": {"dp.png"}})
 	for _, c := range []struct {
@@ -44,12 +44,12 @@ func TestItemGrantHumanOnlyPaysSellBackForAnimal(t *testing.T) {
 	}
 }
 
-// TestOldGiftOfOtherSpecies: see TestItemGrantHumanOnlyPaysSellBackForAnimal.
+// TestOldGiftOfOtherSpecies: an unclaimed player gift of the other species is not added to the inventory and pays 0 Gems.
 func TestOldGiftOfOtherSpecies(t *testing.T) {
 	shopFixture(t, map[string][]string{"dress/225000001": {"dp.png"}})
 	acc := &store.Account{Aid: "9951", Name: "Grant", Gender: "ANIMAL"}
-	if lines, err := grantItemLocked(acc, "CUTO00001", "mail", true); err != nil || len(lines) != 0 || !slices.Contains(acc.InventoryCodes, "CUTO00001") {
-		t.Fatalf("lines %v, err %v, owned %v", lines, err, acc.InventoryCodes)
+	if lines, err := grantItemLocked(acc, "CUTO00001", "mail", true); err != nil || len(lines) != 0 || slices.Contains(acc.InventoryCodes, "CUTO00001") || acc.Gems != 0 {
+		t.Fatalf("lines %v, err %v, owned %v, gems %d", lines, err, acc.InventoryCodes, acc.Gems)
 	}
 }
 
