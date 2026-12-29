@@ -139,7 +139,7 @@ Not Cherry-made (do not block): tutorial clone avatar ids (the client requests t
 - **Client crash triage:** `adb -s <dev> logcat -d -b crash` gives the native crash line; on the translated-ARM64 emulator it usually has only the signal and fault address (e.g. `SIGSEGV … fault addr 0x8 … GLThread`), no backtrace (the emulator's `/data/tombstones` may hold only older crashes). A backtrace names the parser, not the route: correlate the crash time with the last requests in the Cherry log (`summarize-log.py`) before changing a reply — the gacha crash named `ResGachaCategroy` but the trigger was `home/sublist/gacha`, not `catg/all/0`.
 - Raw HTTP/session/protobuf/pcap data is credential-bearing; keep it in `%TEMP%`. `httpx.FormatHeaders` redacts Cookie/Auth/token values in Cherry's log.
 
-## Production (the owner's VPS in East Asia since 2026-12-07) — running `fadd76f` since 2026-12-28 03:31 +08:00 (`56036b2` before), schema v16, **PUBLIC SIGN-UPS OPEN**
+## Production (the owner's VPS in East Asia since 2026-12-07) — running `d31e6fe` since 2026-12-29 14:18 +08:00 (`fadd76f` before), schema v16, **PUBLIC SIGN-UPS OPEN**
 
 **This repo is public: the domain, ports, address and every secret stay out of it.** They are in `/home/cherry/AGENTS.md` on the host (rules, names and ports, what is installed, the log of every deploy) and in the private `%LOCALAPPDATA%\Cherry\deploy\` notes (`vps.md`; `oci.md` is older; memories `vps-deployment`, `oci-deployment`).
 
@@ -157,6 +157,7 @@ Not Cherry-made (do not block): tutorial clone avatar ids (the client requests t
 
 | Live since | What | To undo it |
 | --- | --- | --- |
+| 2026-12-29 14:18 `d31e6fe` | Human and animal items are separate; owned items of the other species are hidden. Banner to 390 sessions, first answer 48 s after it, 0 5xx/panics in the first minutes | `cherry-deploy --rollback` (to `fadd76f`): the items show again; outfits saved in between stay without them |
 | 2026-12-28 03:31 `fadd76f` | The original MENU, SHOP and EVENT screens, every butler in the Butler Book, 161 original pictures. Banner to 250 sessions, 29 s from banner to listening, 0 5xx/429/panics in the first minutes; 42 SHOP and 12 Fashionistas opens, three butler hires | `cherry-deploy --rollback` (to `56036b2`); nothing is lost |
 | 2026-12-28 01:28 `56036b2` | Friend limit messages (19503/19504). Banner to 389 sessions, 29 s from banner to listening, 0 5xx/429/panics in the first minutes | `cherry-deploy --rollback` (to `5440664`); nothing is lost |
 | 2026-12-27 23:05 `5440664` | Four original Garden landscapes, banners for every alert, notification and privacy settings, friends' Diary posts, Circle codes. Banner to 473 sessions, 29 s from banner to listening, 0 5xx/429/panics in the first minutes | builds before it: accounts saved by the older build lose their notification and privacy settings; the four landscapes are unknown to it |

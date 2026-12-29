@@ -2,33 +2,32 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-29 (Claude Code, main agent; HANDOFF ACCEPTED; human and animal items separated, not deployed)
+Last revision: 2026-12-29 ~14:30 (Claude Code, main agent; HANDOFF INITIATED; `d31e6fe` is live: human and animal items are separate)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
 When the user says they are **moving to another conversation whose agent has no context at all**, the outgoing agent MUST record it here as **HANDOFF INITIATED** with a self-sufficient state snapshot, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with any state corrections) once it has loaded context. Older INITIATED/ACCEPTED pairs move to HISTORY.md once accepted; find them with `grep -n "handoff pair" .agents/HISTORY.md` (newest last, one line per pair says what it was about).
 
-### HANDOFF INITIATED — 2026-12-28 ~03:40 host time (Claude Code, main agent → next session without context)
+### HANDOFF INITIATED — 2026-12-29 ~14:30 host time (Claude Code, main agent → next session without context)
 
-**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), the table "State of the requests" in CONTRACT.md §10 and anything newer in Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only). Asset work: DATASET.md too. Then verify `git log -1` (this docs commit), `git status` and that `main` = `origin/main`, and append **HANDOFF ACCEPTED**.
+**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), the table "State of the requests" in CONTRACT.md §10 and anything newer in Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only; nothing new on 2026-12-29). Asset work: DATASET.md too. Then verify `git log -1` (this docs commit), `git status` and that `main` = `origin/main`, and append **HANDOFF ACCEPTED**.
 - No subagent, background job, IDA lease or device task is active.
-- The previous pair is in HISTORY: "handoff pair 2026-12-28 ~01:35 → 2026-12-28 ~03:40".
+- The previous pair is in HISTORY: "handoff pair 2026-12-28 ~03:40 → 2026-12-29 ~14:30".
 
-**What this session did (live since 2026-12-28 03:31 as `fadd76f`, on the owner's go):** the MENU, SHOP and EVENT screens as in the original, from the owner's three screenshots (`milkwhiskers-references-20261228` in the archive). Everything about them, the client facts included, is in REFERENCE "Home menu".
-- **MENU:** 21 cells after Profile, with the original order, names and pictures. The shops are behind **Shop**, Treasure World behind **Event**. Lucky Spin, Jackpot Spin, Lounge Chat and Random Room keep a cell with Cherry's icons, because nothing else opens them. The owner left out Charge, VIP, Cherry's Special Lesson, Notices, LINE Official Account, Story, Select and the VIP Lounge.
-- **Butler** opens the Butler Book, which now has a card for every butler; the hire button on a card opens the Butler Shop.
-- **Fashionistas Unite!** has its cell; the client's own screens say that no contest is running.
-- **Pictures:** 161 originals went into production's asset folder first (`static/cache/{hmmn_icn_img,mdsp_icn_img,event_icon,banner}/`).
-- **Checked on production until 03:35:** 250 sessions got the banner, 29 s from banner to listening, healthz ok, NRestarts 0, 0 5xx/429/panics/frame limits/refused connections. All 21 MENU, 10 SHOP and the EVENT cell answer with their pictures. Players opened SHOP 42 times and Fashionistas 12 times, and no app started again within 60 s of it. Three free butler hires came in, and the Book is the MENU's only way to the Butler Shop now.
+**What this session did (live since 2026-12-29 14:18 as `d31e6fe`, on the owner's go):** humans see, get and wear only human items, animals only animal items. Rules, client facts and numbers: REFERENCE "Closet and appearance".
+- **Owner's decisions (2026-12-29):** men and women share the human items (they remember crossdressing in the original); items of the other species that players already own are **hidden, not refunded, not deleted** (the other choices were a refund, or a date until which players could sell).
+- **A player says "my items are gone":** that is this change, not a loss. About 8,800 players own hidden items and about 3,200 avatars changed their look at the deploy. The items are still in the account (staff see them on the player page). Refunds or showing them again are the owner's decision.
+- **Checked on production until 14:21:** 390 sessions got the banner, first answer 48 s after it, healthz ok, NRestarts 0, 0 5xx/panics/frame limits/refused connections; Closets, outfit saves and clothing buys answer 200 and no buy was refused for the species; 40 of 40 avatars with such items in the stored outfit are served without them.
 
 **State.**
-- **Production:** code `fadd76f`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
-- **Rollback:** `cherry-deploy --rollback` returns to `56036b2` and loses nothing; the new pictures may stay. To take them out too: `sudo -u cherry python3 -I /var/lib/cherry/backup-pre-menu-20261228/menu-host.py rollback`. Going back further: AGENTS "Going back".
-- **Repo:** CI green for `fadd76f`; after it only docs. The species separation of 2026-12-29 waits for a deploy (below). 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference (line endings): stage named paths only.
-- **Backups:** the next weekly B2 run is Monday 2026-12-28 06:00 (not yet run at this handoff).
+- **Production:** code `d31e6fe`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
+- **Rollback:** `cherry-deploy --rollback` returns to `fadd76f`; the hidden items show again, only outfits saved in between stay without them. Going back further: AGENTS "Going back".
+- **Repo:** CI green for `d31e6fe`; after it only docs. Nothing is waiting for a deploy. 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference (line endings): stage named paths only.
+- **Backups:** the weekly B2 run of Monday 2026-12-28 06:00 finished; the next is 2027-01-04.
 - **Asset export base:** AGENTS "Production", last line.
 
 **Next:**
+0. **No phone has confirmed the species separation.** Look at: the Closet of a player who owned the other species' items, an outfit save there, the Gift Shop as a human and as an animal, a gacha pull as an animal. **Offered, not decided:** animal clothes for the Boss Coin office, Ride Point shop, spins and Atelier (animals find no clothes of their own there; the Atelier lists its four human garments to them and refuses to make them).
 1. **No phone has confirmed the new MENU.** Look at these first: the MENU labels and pictures; the SHOP cells and that each opens its shop; the Event row's banner and that it opens Treasure World; the hire button in the Butler Book (the card of a butler not hired is new on the wire; three hires within three minutes of the deploy are a good sign); the Fashionistas message. A player who cannot find a screen: REFERENCE "Home menu", last bullet, says where each one is now.
 2. **Deferred by the owner, do not start unasked:** (a) **Fashionistas Unite!** itself: it can be built, and what the client, the backups and Cherry would each bring is in REFERENCE "Home menu"; (b) the 64 original landscapes that are not offered (REFERENCE "Garden landscapes"); (c) decor thumbnails: `composeRoomDP` (`thumbs/dpimage.go`) draws only the first layer, so many houses and workshops lack roofs and walls, on a canvas cut to the sprite instead of 130x100; 115 items have both an original `dp.png` and sprites to calibrate against; (d) pushes to a closed app (REFERENCE "Notifications", last part).
 3. **Offered, not decided:** the strip of round event icons, which the original MENU most likely had (cropped out of the screenshots). The client draws it in the MENU and on the EVENT screen from `eventIconList`; the originals are in the asset folder.
@@ -48,13 +47,6 @@ When the user says they are **moving to another conversation whose agent has no 
 11. News: if a reporter still crashes there, ask for the phone model and the time. The New Year season (01-01) brings the next News banner; Winter runs to 01-05.
 12. **`PUT setting/sound/<true|false>` has no route** (404): the game sound switch is probably not kept. Not reported by a player.
 
-### HANDOFF ACCEPTED — 2026-12-29 (Claude Code, main agent; the owner asked for main-agent-only work this session)
-
-State as handed over. **Built, gate green, NOT deployed (needs the owner's go): human and animal items are separate** (REFERENCE "Closet and appearance"; owner's decisions of 2026-12-29: men and women share the human items; owned items of the other species are hidden without a refund, nothing deleted).
-- **At the deploy** about 3,200 avatars change their look at once and about 8,800 players miss items in the Closet: tell the players before. No schema, config or asset change; `cherry-deploy --rollback` brings everything back except outfits saved in between.
-- **To check on a phone after it:** the Closet of a player who owned the other species' items, an outfit save, the Gift Shop as a human and as an animal, a gacha pull as an animal.
-- **Offered, not decided:** animal clothes for the Boss Coin office, Ride Point shop, spins and Atelier (animals find only furniture there).
-
 **Closed by the owner. Do not bring these up; the facts are only for a player report or a question:**
 - **Kept Guestbook outfits:** older entries follow the current outfit; do not backfill them.
 - **Slow shops after the Froggie items:** only if a player reports it. Ask for the phone, the avatar type and the seconds, and look at the `itemlist/FACC|MACC|AACC` durations (24,585 rows for humans, 26,862 for animals; 0.3–0.8 s on the server).
@@ -65,7 +57,7 @@ State as handed over. **Built, gate green, NOT deployed (needs the owner's go): 
 
 **Open items (ask the owner what comes first):**
 1. **Connection limits:** one address may hold 2,048 connections; the busiest one had 86 at 03:00. Count them on a normal evening (`ss -Htn state established`, grouped by peer address, masked), then propose a lower value: carrier networks share addresses, and a client opens up to 33 connections.
-2. **Not device-tested, live:** the changes of 20:15 and 23:05 on 2026-12-27 and of 01:28 and 03:31 on 2026-12-28, "Worn items" and Style Magazine, gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling), the image filter fixes and session port limits of `a675a87`.
+2. **Not device-tested, live:** the changes of 20:15 and 23:05 on 2026-12-27, of 01:28 and 03:31 on 2026-12-28 and of 14:18 on 2026-12-29, "Worn items" and Style Magazine, gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling), the image filter fixes and session port limits of `a675a87`.
 3. **A player says uploads fail:** look at their picture storage first (100 MiB each). Deleting photos frees nothing; the owner can raise "Picture storage per player" or delete photos from the Recycle Bin for good.
 4. **CPU steal on the host:** 14–18 % in the evening of 2026-12-07, 7.2 % on 2026-12-26 20:00–22:00 (72 % idle). No lag reports tied to it. Only the provider can change it: give the owner the `sar -u` numbers if evenings run short.
 5. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/` (both due since 2026-12-13), `backup-pre-froggie-20261227/` (140 MB, the rollback of the Froggie items; due about 2027-01-03), `backup-pre-e62a32a-20261208/` (3.2 GB). 151 GB are free, so nothing is urgent.
@@ -82,7 +74,7 @@ State as handed over. **Built, gate green, NOT deployed (needs the owner's go): 
 - **Session port lines:** `SESSION hello … i/o timeout` and `SESSION read … i/o timeout` are the limits of 2026-12-08 at work: a batch 10 minutes after every restart, then one per idle app every 10 minutes.
 - **404s are normal in bulk** (REFERENCE "Home menu", "still 404, harmless"): compare with the minutes before instead of counting.
 - **Measure before choosing a limit.** "Players never reach it" was wrong for the guestbook limit, and "a few seconds" for the session login would have cut off 18 % of real logins.
-- **Never run a bare `python -` or feed Python a heredoc in Git Bash** (it hangs; once more on 2026-12-27): write the script with the file tool, run it by path with `</dev/null`.
+- **Never run a bare `python -` or feed Python a heredoc in Git Bash** (it hangs; again on 2026-12-27 and 2026-12-29): write the script with the file tool, run it by path with `</dev/null`.
 - **The whole gate in 85 seconds:** `bash %TEMP%\opencode\cherry\gate.sh <scratch folder>` runs every part side by side and prints one line per part (47 parts, all `rc=0`).
 - **CI takes 4–8 minutes.** The owner wants it green before a deploy. Stuck or GitHub down: githubstatus.com tells; a new push starts a fresh run.
 - **Staff page checks without a server:** a temporary test that writes `c.get(path).body` to a folder, `staff.css` beside it, then headless Edge `--screenshot`.
