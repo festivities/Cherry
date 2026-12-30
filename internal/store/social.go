@@ -265,6 +265,7 @@ func installSocialLocked(s savedSocial) {
 	NextLikeNo, NextReplyHistNo = s.NextLikeNo, s.NextReplyHistNo
 	DiaryPosts, GuestbookEntries, GuestbookRead = s.Posts, s.Guestbook, s.GuestbookRead
 	Friendships, DiaryComments, DiaryLikes = s.Friendships, s.Comments, s.Likes
+	resetRowIndexesLocked()
 }
 
 // socialSnapshotLocked is the social store as savedSocial holds it, for the safety net (no copy). Caller holds SocialMu.
@@ -415,24 +416,6 @@ func placesOf[T any](list []T, keys []string, key func(*T) string) []int {
 	return at
 }
 
-// friendPlaces is placesOf for friendship pairs, in either order. Caller holds SocialMu.
-func friendPlaces(pairs [][2]string) []int {
-	if len(pairs) == 1 {
-		return []int{FriendshipIndex(pairs[0][0], pairs[0][1], "")}
-	}
-	pairKey := func(a, b string) string { return min(a, b) + "/" + max(a, b) }
-	keys, named := make([]string, len(pairs)), map[string]bool{}
-	for n, p := range pairs {
-		keys[n], named[p[0]], named[p[1]] = pairKey(p[0], p[1]), true, true
-	}
-	return placesOf(Friendships, keys, func(f *Friendship) string {
-		if !named[f.A] || !named[f.B] {
-			return "" // no pair: build a key only for rows of the avatars named
-		}
-		return pairKey(f.A, f.B)
-	})
-}
-
 // saveSocialRowsTx writes the rows c names from memory, inside the caller's transaction. Caller holds SocialMu.
 func saveSocialRowsTx(tx *sql.Tx, c SocialChange) error {
 	at := placesOf(DiaryPosts, c.Posts, func(p *DiaryPost) string { return p.DiaryNo })
@@ -550,10 +533,9 @@ func saveSocialRowsTx(tx *sql.Tx, c SocialChange) error {
 			return err
 		}
 	}
-	at = friendPlaces(c.Friends)
-	for n, pair := range c.Friends {
+	for _, pair := range c.Friends {
 		lo, hi := min(pair[0], pair[1]), max(pair[0], pair[1])
-		i := at[n]
+		i := FriendshipIndex(pair[0], pair[1], "")
 		if i < 0 {
 			if err := deleteRow(tx, "friendships", "min(a, b) = ? AND max(a, b) = ?", lo, hi); err != nil {
 				return err
@@ -591,7 +573,7 @@ func KnownFriendTarget(aid string) bool {
 
 // FriendshipIndex finds the record for the unordered pair; state "" matches any. Caller holds socialMu.
 func FriendshipIndex(x, y, state string) int {
-	for i := range Friendships {
+	for i := range FriendRows(x) {
 		if f := &Friendships[i]; ((f.A == x && f.B == y) || (f.A == y && f.B == x)) && (state == "" || f.State == state) {
 			return i
 		}

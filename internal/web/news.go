@@ -162,7 +162,8 @@ func collectSocialNews(viewerAid string, cfg *economy.NewsConfig) (pendingFrom m
 	defer store.SocialMu.Unlock()
 	friends := make(map[string]bool)
 	pendingFrom = make(map[string]bool)
-	for _, f := range store.Friendships {
+	for i := range store.FriendRows(viewerAid) {
+		f := &store.Friendships[i]
 		switch {
 		case f.State == "accepted" && f.A == viewerAid:
 			friends[f.B] = true
@@ -177,16 +178,15 @@ func collectSocialNews(viewerAid string, cfg *economy.NewsConfig) (pendingFrom m
 		post store.DiaryPost
 	}
 	var friendCandidates []candidate
-	for i := range store.DiaryPosts {
-		post := &store.DiaryPosts[i]
-		if post.Blind || post.OpenState != "public" {
-			continue
-		}
-		if !friends[post.AvatarID] {
-			continue
-		}
-		if seq, err := strconv.ParseUint(post.DiaryNo, 10, 64); err == nil {
-			friendCandidates = append(friendCandidates, candidate{seq, *post})
+	for friend := range friends {
+		for i := range store.PostRows(friend) {
+			post := &store.DiaryPosts[i]
+			if post.Blind || post.OpenState != "public" {
+				continue
+			}
+			if seq, err := strconv.ParseUint(post.DiaryNo, 10, 64); err == nil {
+				friendCandidates = append(friendCandidates, candidate{seq, *post})
+			}
 		}
 	}
 	sort.Slice(friendCandidates, func(i, j int) bool { return friendCandidates[i].seq > friendCandidates[j].seq })
@@ -534,7 +534,8 @@ func newsBadgeCounts(aid string, now time.Time) (newsUnread, alertUnread int) {
 	store.SocialMu.Lock()
 	friends := make(map[string]bool)
 	pendingFrom := make(map[string]bool)
-	for _, f := range store.Friendships {
+	for i := range store.FriendRows(aid) {
+		f := &store.Friendships[i]
 		switch {
 		case f.State == "accepted" && f.A == aid:
 			friends[f.B] = true
@@ -545,13 +546,15 @@ func newsBadgeCounts(aid string, now time.Time) (newsUnread, alertUnread int) {
 		}
 	}
 	unreadPosts := 0
-	for i := range store.DiaryPosts {
-		post := &store.DiaryPosts[i]
-		if post.Blind || post.OpenState != "public" || !friends[post.AvatarID] {
-			continue
-		}
-		if regMs, err := strconv.ParseInt(post.RegDate, 10, 64); err == nil && regMs > newsCutoff {
-			unreadPosts++
+	for friend := range friends {
+		for i := range store.PostRows(friend) {
+			post := &store.DiaryPosts[i]
+			if post.Blind || post.OpenState != "public" {
+				continue
+			}
+			if regMs, err := strconv.ParseInt(post.RegDate, 10, 64); err == nil && regMs > newsCutoff {
+				unreadPosts++
+			}
 		}
 	}
 	store.SocialMu.Unlock()
@@ -599,7 +602,8 @@ func resetNewsBadge(r *http.Request, badge string) {
 	if badge == "NEWS" {
 		store.SocialMu.Lock()
 		friends := make(map[string]bool)
-		for _, f := range store.Friendships {
+		for i := range store.FriendRows(aid) {
+			f := &store.Friendships[i]
 			switch {
 			case f.State == "accepted" && f.A == aid:
 				friends[f.B] = true
@@ -607,13 +611,15 @@ func resetNewsBadge(r *http.Request, badge string) {
 				friends[f.A] = true
 			}
 		}
-		for i := range store.DiaryPosts {
-			post := &store.DiaryPosts[i]
-			if post.Blind || post.OpenState != "public" || !friends[post.AvatarID] {
-				continue
-			}
-			if regMs, err := strconv.ParseInt(post.RegDate, 10, 64); err == nil && regMs > latestMs {
-				latestMs = regMs
+		for friend := range friends {
+			for i := range store.PostRows(friend) {
+				post := &store.DiaryPosts[i]
+				if post.Blind || post.OpenState != "public" {
+					continue
+				}
+				if regMs, err := strconv.ParseInt(post.RegDate, 10, 64); err == nil && regMs > latestMs {
+					latestMs = regMs
+				}
 			}
 		}
 		store.SocialMu.Unlock()

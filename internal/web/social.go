@@ -56,7 +56,8 @@ func handleFriendSync(w http.ResponseWriter, r *http.Request) {
 	store.SocialMu.Lock()
 	removed, marked := store.FriendRemoved, store.FriendBookmarked
 	if actorOK {
-		for _, f := range store.Friendships {
+		for i := range store.FriendRows(actor.Aid) {
+			f := &store.Friendships[i]
 			other := f.B
 			if f.A != actor.Aid && f.B != actor.Aid {
 				continue
@@ -293,19 +294,17 @@ func profileBodyFor(aid, name string, hasGarden bool, viewer store.AccountSnapsh
 	store.SocialMu.Lock()
 	friendStatus := friendRelation(viewer.Aid, viewer.Blocked, viewerOK, aid)
 	diaryCount, guestbookCount := 0, 0
-	for i := range store.DiaryPosts { // by index: a range value copies every player's rows
-		if store.DiaryPosts[i].AvatarID == aid && canViewDiaryPost(store.DiaryPosts[i], viewer, viewerOK) {
+	for i := range store.PostRows(aid) {
+		if canViewDiaryPost(store.DiaryPosts[i], viewer, viewerOK) {
 			diaryCount++
 		}
 	}
-	for i := range store.GuestbookEntries {
-		if store.GuestbookEntries[i].HostAvtNo == aid {
-			guestbookCount++
-		}
+	for range store.EntryRows(aid) {
+		guestbookCount++
 	}
 	friendsCount := 0
-	for i := range store.Friendships {
-		if f := &store.Friendships[i]; (f.A == aid || f.B == aid) && f.State == "accepted" {
+	for i := range store.FriendRows(aid) {
+		if store.Friendships[i].State == "accepted" {
 			friendsCount++
 		}
 	}
@@ -920,8 +919,8 @@ func diaryIntroTextOK(s string) bool {
 func diaryIntroResult(aid, nickname string, pi store.ProfileImage, dp store.DiaryProfile, viewer store.AccountSnapshot, viewerOK bool) map[string]any {
 	store.SocialMu.Lock()
 	count := 0
-	for i := range store.DiaryPosts { // by index: a range value copies every player's rows
-		if store.DiaryPosts[i].AvatarID == aid && canViewDiaryPost(store.DiaryPosts[i], viewer, viewerOK) {
+	for i := range store.PostRows(aid) {
+		if canViewDiaryPost(store.DiaryPosts[i], viewer, viewerOK) {
 			count++
 		}
 	}
@@ -1086,8 +1085,19 @@ func handleDiaryUnfold(w http.ResponseWriter, r *http.Request) {
 	}
 	store.SocialMu.Lock()
 	items := make([]store.DiaryPost, 0)
-	for _, post := range store.DiaryPosts {
-		if (aid != "" && post.AvatarID != aid) || !canViewDiaryPost(post, viewer, viewerOK) {
+	places := store.PostRows(aid)
+	if aid == "" { // every player's
+		places = func(yield func(int) bool) {
+			for i := range store.DiaryPosts {
+				if !yield(i) {
+					return
+				}
+			}
+		}
+	}
+	for i := range places {
+		post := store.DiaryPosts[i]
+		if !canViewDiaryPost(post, viewer, viewerOK) {
 			continue
 		}
 		seq, err := strconv.ParseUint(post.DiaryNo, 10, 64)
@@ -1135,7 +1145,8 @@ func handleDiaryPhotoAlbum(w http.ResponseWriter, r *http.Request) {
 	}
 	store.SocialMu.Lock()
 	items := make([]store.DiaryPost, 0)
-	for _, post := range store.DiaryPosts {
+	for i := range store.PostRows(rest) {
+		post := store.DiaryPosts[i]
 		if post.AvatarID != rest || !canViewDiaryPost(post, viewer, viewerOK) {
 			continue
 		}
@@ -1471,7 +1482,8 @@ func notifyFriendsOfPost(post store.DiaryPost) {
 	}
 	var friends []string
 	store.SocialMu.Lock()
-	for _, f := range store.Friendships {
+	for i := range store.FriendRows(post.AvatarID) {
+		f := &store.Friendships[i]
 		if f.State == "accepted" && f.A == post.AvatarID {
 			friends = append(friends, f.B)
 		} else if f.State == "accepted" && f.B == post.AvatarID {
@@ -1710,7 +1722,8 @@ func handleFriendSearch(w http.ResponseWriter, r *http.Request) {
 	friends := map[string]bool{}
 	if searcherOK {
 		store.SocialMu.Lock()
-		for _, f := range store.Friendships {
+		for i := range store.FriendRows(searcher.Aid) {
+			f := &store.Friendships[i]
 			if f.State == "accepted" && f.A == searcher.Aid {
 				friends[f.B] = true
 			} else if f.State == "accepted" && f.B == searcher.Aid {
@@ -2052,8 +2065,8 @@ func incomingFriendRequestsLocked(aid string) int {
 		return 0
 	}
 	n := 0
-	for _, f := range store.Friendships {
-		if f.State == "pending" && f.B == aid {
+	for i := range store.FriendRows(aid) {
+		if f := &store.Friendships[i]; f.State == "pending" && f.B == aid {
 			n++
 		}
 	}

@@ -85,11 +85,25 @@ func ApplyDeltasLocked(acc *Account, d LedgerDeltas, reason string) error {
 	return nil
 }
 
+// foundByAid is where AccountByAidLocked found an aid the last time. An entry counts only while that account is in the store
+// and still has the aid, so whatever changes an aid need not know of it.
+var foundByAid = map[string]*Account{}
+
 // AccountByAidLocked finds an account by aid. Caller holds AccountsMu.
+// ponytail: an aid that no account has (a deleted avatar) is searched in the whole list every time.
 func AccountByAidLocked(aid string) *Account {
+	if acc := foundByAid[aid]; acc != nil {
+		if acc.Aid == aid && accountRows[acc] != nil {
+			return acc
+		}
+		delete(foundByAid, aid)
+	}
 	i := slices.IndexFunc(accountList, func(a *Account) bool { return a.Aid == aid })
 	if i < 0 {
 		return nil
+	}
+	if aid != "0" && aid != "" { // many accounts have no avatar: always the first of them, as before
+		foundByAid[aid] = accountList[i]
 	}
 	return accountList[i]
 }

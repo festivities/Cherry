@@ -47,7 +47,7 @@ func todayKey() int64 { return economy.AttendDayKey(time.Now()) }
 // postsToday counts the diary posts aid wrote on day. Caller holds SocialMu.
 func postsToday(aid string, day int64) int {
 	n := 0
-	for i := range store.DiaryPosts {
+	for i := range store.PostRows(aid) {
 		p := &store.DiaryPosts[i]
 		if p.AvatarID == aid && onGameDay(p.RegDate, day) {
 			n++
@@ -96,7 +96,8 @@ func likesToday(aid string, day int64) int {
 // Caller holds SocialMu.
 func friendCountLocked(aid, state string, outgoing bool) int {
 	n := 0
-	for _, f := range store.Friendships {
+	for i := range store.FriendRows(aid) {
+		f := &store.Friendships[i]
 		switch {
 		case f.State != state:
 		case outgoing && f.A == aid, !outgoing && (f.A == aid || f.B == aid):

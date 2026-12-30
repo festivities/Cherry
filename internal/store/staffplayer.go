@@ -113,7 +113,8 @@ func PlayerFriends(aid string, limit int) (friends []string, total int) {
 	}
 	SocialMu.Lock()
 	defer SocialMu.Unlock()
-	for _, f := range Friendships {
+	for i := range FriendRows(aid) {
+		f := &Friendships[i]
 		if f.State != "accepted" {
 			continue
 		}

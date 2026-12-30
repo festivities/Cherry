@@ -72,28 +72,27 @@ func AppendUniqueItemCodes(existing, additions []string) []string {
 func AccountByAvatarID(id string) (AccountSnapshot, bool) {
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
-	for _, acc := range accountList {
-		if acc.Aid == id {
-			return AccountSnapshot{
-				Aid:            acc.Aid,
-				Name:           acc.Name,
-				Gender:         acc.Gender,
-				Skin:           acc.Skin,
-				Country:        acc.Country,
-				ItemCodes:      AppearanceItemCodes(acc.Gender, acc.ItemCodes),
-				InventoryCodes: AccountOwnedCodes(acc),
-				ProfileImage:   acc.ProfileImage,
-				BadgeIcon:      BadgeIconLocked(acc),
-				DiaryProfile:   acc.DiaryProfile,
-				DyeColors:      acc.DyeColors,
-				Remodel:        acc.Remodel,
-				GardenStats:    acc.GardenStats.clone(),
-				HighFive:       acc.HighFive.clone(),
-				Blocked:        slices.Clone(acc.Blocked),
-			}, true
-		}
+	acc := AccountByAidLocked(id)
+	if acc == nil {
+		return AccountSnapshot{}, false
 	}
-	return AccountSnapshot{}, false
+	return AccountSnapshot{
+		Aid:            acc.Aid,
+		Name:           acc.Name,
+		Gender:         acc.Gender,
+		Skin:           acc.Skin,
+		Country:        acc.Country,
+		ItemCodes:      AppearanceItemCodes(acc.Gender, acc.ItemCodes),
+		InventoryCodes: AccountOwnedCodes(acc),
+		ProfileImage:   acc.ProfileImage,
+		BadgeIcon:      BadgeIconLocked(acc),
+		DiaryProfile:   acc.DiaryProfile,
+		DyeColors:      acc.DyeColors,
+		Remodel:        acc.Remodel,
+		GardenStats:    acc.GardenStats.clone(),
+		HighFive:       acc.HighFive.clone(),
+		Blocked:        slices.Clone(acc.Blocked),
+	}, true
 }
 
 type Account struct {
@@ -486,6 +485,7 @@ func insertAccountLocked(acc *Account) (*Account, error) {
 func forgetAccountLocked(acc *Account) []string {
 	accountList = slices.DeleteFunc(accountList, func(a *Account) bool { return a == acc })
 	delete(accountRows, acc)
+	delete(foundByAid, acc.Aid)
 	pendingTokens = slices.DeleteFunc(pendingTokens, func(p pendingToken) bool { return p.acc == acc })
 	var hashes []string
 	for h, a := range accountsByHash {
@@ -700,6 +700,7 @@ func ResetIdentityLocked(acc *Account, lines []LedgerLine) (undo func() error, e
 		delete(accountsByHash, h)
 	}
 	pendingTokens = slices.DeleteFunc(pendingTokens, func(p pendingToken) bool { return p.acc == acc })
+	delete(foundByAid, prev.Aid)
 	own := RandomToken(32)
 	*acc = Account{
 		AccessToken: own, Mid: prev.Mid, AvatarUserID: prev.AvatarUserID, Aid: "0",

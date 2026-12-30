@@ -148,7 +148,8 @@ func handleGuestbookList(w http.ResponseWriter, r *http.Request) {
 	actor, actorOK := store.AccountForRequest(r)
 	store.SocialMu.Lock()
 	entries := make([]store.SavedGuestbookEntry, 0)
-	for _, entry := range store.GuestbookEntries {
+	for i := range store.EntryRows(host) {
+		entry := store.GuestbookEntries[i]
 		if entry.HostAvtNo != host || (lastSeq >= 0 && guestbookSeq(entry.GuestHistNo) >= uint64(lastSeq)) {
 			continue
 		}
@@ -244,7 +245,8 @@ func handleGuestbookCountClear(w http.ResponseWriter, r *http.Request) {
 func unreadLocked(host string) int {
 	read, marked := store.GuestbookRead[host]
 	count := 0
-	for _, entry := range store.GuestbookEntries {
+	for i := range store.EntryRows(host) {
+		entry := &store.GuestbookEntries[i]
 		if entry.HostAvtNo == host && (!marked || guestbookSeq(entry.GuestHistNo) > read) {
 			count++
 		}
@@ -255,7 +257,8 @@ func unreadLocked(host string) int {
 // highestLocked is the highest GuestHistNo among host's entries, 0 when it has none. Caller holds SocialMu.
 func highestLocked(host string) uint64 {
 	var high uint64
-	for _, entry := range store.GuestbookEntries {
+	for i := range store.EntryRows(host) {
+		entry := &store.GuestbookEntries[i]
 		if entry.HostAvtNo == host {
 			high = max(high, guestbookSeq(entry.GuestHistNo))
 		}

@@ -79,7 +79,8 @@ func SuggestRelationsOf(viewer string) SuggestRelations {
 	}
 	SocialMu.Lock()
 	defer SocialMu.Unlock()
-	for _, f := range Friendships {
+	for i := range FriendRows(viewer) {
+		f := &Friendships[i]
 		var other string
 		switch viewer {
 		case f.A:
@@ -116,16 +117,13 @@ func SuggestLive(aids []string) map[string]bool {
 
 // DiaryAuthors returns which of aids has written a Diary post (any visibility).
 func DiaryAuthors(aids []string) map[string]bool {
-	want := make(map[string]bool, len(aids))
-	for _, aid := range aids {
-		want[aid] = true
-	}
 	out := map[string]bool{}
 	SocialMu.Lock()
 	defer SocialMu.Unlock()
-	for _, p := range DiaryPosts {
-		if want[p.AvatarID] {
-			out[p.AvatarID] = true
+	for _, aid := range aids {
+		for range PostRows(aid) {
+			out[aid] = true
+			break
 		}
 	}
 	return out

@@ -121,7 +121,7 @@ func likeNos(items []store.DiaryLike) []string {
 
 // findPostLocked returns a copy of owner's post diaryNo. Caller holds SocialMu.
 func findPostLocked(owner, diaryNo string) (store.DiaryPost, bool) {
-	for i := range store.DiaryPosts {
+	for i := range store.PostRows(owner) {
 		post := &store.DiaryPosts[i]
 		if post.AvatarID == owner && post.DiaryNo == diaryNo {
 			return *post, true
@@ -132,15 +132,14 @@ func findPostLocked(owner, diaryNo string) (store.DiaryPost, bool) {
 
 // diaryCountsLocked returns a post's comment count, like count and the viewer's like type (0 when none; an empty
 // viewer matches no like). Caller holds SocialMu.
-// ponytail: scans every comment and like per post; index them per post when the lists grow.
 func diaryCountsLocked(owner, diaryNo, viewer string) (comments, likes, mine int) {
-	for i := range store.DiaryComments {
+	for i := range store.CommentRows(diaryNo) {
 		c := &store.DiaryComments[i]
 		if c.OwnerAvatarID == owner && c.DiaryNo == diaryNo {
 			comments++
 		}
 	}
-	for i := range store.DiaryLikes {
+	for i := range store.LikeRows(diaryNo) {
 		l := &store.DiaryLikes[i]
 		if l.OwnerAvatarID == owner && l.DiaryNo == diaryNo {
 			likes++
