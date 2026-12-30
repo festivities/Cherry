@@ -14,6 +14,11 @@ When the user says they are **moving to another conversation whose agent has no 
 - No subagent, background job, IDA lease or device task is active.
 - The previous pair is in HISTORY: "handoff pair 2026-12-29 ~21:35 → 2026-12-30 ~04:20".
 
+**HANDOFF ACCEPTED — 2026-12-30 ~17:20 (Claude Code, main agent).** State as described. New since then:
+- **Players reported lag on 2026-12-30.** Two causes: (1) the host's provider applies an automatic CPU limit (fair use) after sustained high use; it shows as `%steal` in `sar -u` (4 % at 01:10, 50 % from 15:00) and is lifted only after the use has stayed low for a while. (2) Cherry's CPU use had grown about 2.6 times from 12-26 to 12-29 for 35 % more requests, because every shop list and purchase ranked the whole catalog.
+- **Fix for (2):** AGENTS code map, "Kept shop values". No schema, config or asset change. **Not deployed until the owner says so**; after the deploy compare `%user` and `%steal` in `sar -u` with the same hour of the day before.
+- **CPU use is now a budget:** look at `sar -u` after every deploy and asset import. `perf` is installed on the host: `perf record -F 99 -g -p <pid> -- sleep 12` shows what costs the time.
+
 **What this session did (live since 2026-12-30 04:09 as `e1c4724`, on the owner's go; a request of Strawberry's agent, the web client in `D:\Dev\projects\Strawberry`):**
 - **Web players have a country and a real network on the staff pages** (`281f082`, `e1c4724`). They were "Unknown" because Cherry recorded the loopback address of Strawberry's bridge. Now `createSession` and `checkSession` take the browser's address from `X-Strawberry`, believed only from the new setting `server.web-bridge` (default `127.77.0.0/24`, Strawberry on the same host). The bridge's own address is never recorded, and Online now shows the network of the recorded address. Facts: AGENTS "Country lookup & last connected IP".
 - **Result in production:** before, 248 of the 370 players of the last 15 minutes had the bridge's address; since the restart 0 of 492, and 473 of them have a country. Banner to 425 sessions (0 failed), 40 s from banner to listening, 0 5xx/429/panics/frame limits/refused connections in the first five minutes.
