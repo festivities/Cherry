@@ -293,19 +293,19 @@ func profileBodyFor(aid, name string, hasGarden bool, viewer store.AccountSnapsh
 	store.SocialMu.Lock()
 	friendStatus := friendRelation(viewer.Aid, viewer.Blocked, viewerOK, aid)
 	diaryCount, guestbookCount := 0, 0
-	for _, post := range store.DiaryPosts {
-		if post.AvatarID == aid && canViewDiaryPost(post, viewer, viewerOK) {
+	for i := range store.DiaryPosts { // by index: a range value copies every player's rows
+		if store.DiaryPosts[i].AvatarID == aid && canViewDiaryPost(store.DiaryPosts[i], viewer, viewerOK) {
 			diaryCount++
 		}
 	}
-	for _, entry := range store.GuestbookEntries {
-		if entry.HostAvtNo == aid {
+	for i := range store.GuestbookEntries {
+		if store.GuestbookEntries[i].HostAvtNo == aid {
 			guestbookCount++
 		}
 	}
 	friendsCount := 0
-	for _, f := range store.Friendships {
-		if f.State == "accepted" && (f.A == aid || f.B == aid) {
+	for i := range store.Friendships {
+		if f := &store.Friendships[i]; (f.A == aid || f.B == aid) && f.State == "accepted" {
 			friendsCount++
 		}
 	}
@@ -920,8 +920,8 @@ func diaryIntroTextOK(s string) bool {
 func diaryIntroResult(aid, nickname string, pi store.ProfileImage, dp store.DiaryProfile, viewer store.AccountSnapshot, viewerOK bool) map[string]any {
 	store.SocialMu.Lock()
 	count := 0
-	for _, post := range store.DiaryPosts {
-		if post.AvatarID == aid && canViewDiaryPost(post, viewer, viewerOK) {
+	for i := range store.DiaryPosts { // by index: a range value copies every player's rows
+		if store.DiaryPosts[i].AvatarID == aid && canViewDiaryPost(store.DiaryPosts[i], viewer, viewerOK) {
 			count++
 		}
 	}

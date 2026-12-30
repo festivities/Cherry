@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -385,10 +384,60 @@ func SaveSocialLocked(c SocialChange) error {
 	return nil
 }
 
+// placesOf is the place in list of the first row with each key, -1 when there is none, found in one pass over the list
+// however many keys there are (a deleted avatar can name thousands).
+func placesOf[T any](list []T, keys []string, key func(*T) string) []int {
+	at := make([]int, len(keys))
+	if len(keys) == 1 { // nearly every save
+		at[0] = -1
+		for i := range list {
+			if key(&list[i]) == keys[0] {
+				at[0] = i
+				break
+			}
+		}
+		return at
+	}
+	left := make(map[string][]int, len(keys))
+	for n, k := range keys {
+		at[n] = -1
+		left[k] = append(left[k], n)
+	}
+	for i := 0; i < len(list) && len(left) > 0; i++ {
+		k := key(&list[i])
+		if ns, ok := left[k]; ok {
+			for _, n := range ns {
+				at[n] = i
+			}
+			delete(left, k)
+		}
+	}
+	return at
+}
+
+// friendPlaces is placesOf for friendship pairs, in either order. Caller holds SocialMu.
+func friendPlaces(pairs [][2]string) []int {
+	if len(pairs) == 1 {
+		return []int{FriendshipIndex(pairs[0][0], pairs[0][1], "")}
+	}
+	pairKey := func(a, b string) string { return min(a, b) + "/" + max(a, b) }
+	keys, named := make([]string, len(pairs)), map[string]bool{}
+	for n, p := range pairs {
+		keys[n], named[p[0]], named[p[1]] = pairKey(p[0], p[1]), true, true
+	}
+	return placesOf(Friendships, keys, func(f *Friendship) string {
+		if !named[f.A] || !named[f.B] {
+			return "" // no pair: build a key only for rows of the avatars named
+		}
+		return pairKey(f.A, f.B)
+	})
+}
+
 // saveSocialRowsTx writes the rows c names from memory, inside the caller's transaction. Caller holds SocialMu.
 func saveSocialRowsTx(tx *sql.Tx, c SocialChange) error {
-	for _, no := range c.Posts {
-		i := slices.IndexFunc(DiaryPosts, func(p DiaryPost) bool { return p.DiaryNo == no })
+	at := placesOf(DiaryPosts, c.Posts, func(p *DiaryPost) string { return p.DiaryNo })
+	for n, no := range c.Posts {
+		i := at[n]
 		if i < 0 {
 			if err := deleteRow(tx, "diary_posts", "diary_no = ?", no); err != nil {
 				return err
@@ -404,8 +453,9 @@ func saveSocialRowsTx(tx *sql.Tx, c SocialChange) error {
 			return err
 		}
 	}
-	for _, no := range c.Comments {
-		i := slices.IndexFunc(DiaryComments, func(x DiaryComment) bool { return x.CommentNo == no })
+	at = placesOf(DiaryComments, c.Comments, func(x *DiaryComment) string { return x.CommentNo })
+	for n, no := range c.Comments {
+		i := at[n]
 		if i < 0 {
 			if err := deleteRow(tx, "diary_comments", "comment_no = ?", no); err != nil {
 				return err
@@ -421,8 +471,9 @@ func saveSocialRowsTx(tx *sql.Tx, c SocialChange) error {
 			return err
 		}
 	}
-	for _, no := range c.Likes {
-		i := slices.IndexFunc(DiaryLikes, func(l DiaryLike) bool { return l.LikeNo == no })
+	at = placesOf(DiaryLikes, c.Likes, func(l *DiaryLike) string { return l.LikeNo })
+	for n, no := range c.Likes {
+		i := at[n]
 		if i < 0 {
 			if err := deleteRow(tx, "diary_likes", "like_no = ?", no); err != nil {
 				return err
@@ -438,8 +489,9 @@ func saveSocialRowsTx(tx *sql.Tx, c SocialChange) error {
 			return err
 		}
 	}
-	for _, no := range c.Entries {
-		i := slices.IndexFunc(GuestbookEntries, func(e SavedGuestbookEntry) bool { return e.GuestHistNo == no })
+	at = placesOf(GuestbookEntries, c.Entries, func(e *SavedGuestbookEntry) string { return e.GuestHistNo })
+	for n, no := range c.Entries {
+		i := at[n]
 		if i < 0 {
 			// The entry's replies go with it (ON DELETE CASCADE).
 			if err := deleteRow(tx, "guestbook_entries", "guest_hist_no = ?", no); err != nil {
@@ -498,9 +550,10 @@ func saveSocialRowsTx(tx *sql.Tx, c SocialChange) error {
 			return err
 		}
 	}
-	for _, pair := range c.Friends {
+	at = friendPlaces(c.Friends)
+	for n, pair := range c.Friends {
 		lo, hi := min(pair[0], pair[1]), max(pair[0], pair[1])
-		i := FriendshipIndex(pair[0], pair[1], "")
+		i := at[n]
 		if i < 0 {
 			if err := deleteRow(tx, "friendships", "min(a, b) = ? AND max(a, b) = ?", lo, hi); err != nil {
 				return err
@@ -538,8 +591,8 @@ func KnownFriendTarget(aid string) bool {
 
 // FriendshipIndex finds the record for the unordered pair; state "" matches any. Caller holds socialMu.
 func FriendshipIndex(x, y, state string) int {
-	for i, f := range Friendships {
-		if ((f.A == x && f.B == y) || (f.A == y && f.B == x)) && (state == "" || f.State == state) {
+	for i := range Friendships {
+		if f := &Friendships[i]; ((f.A == x && f.B == y) || (f.A == y && f.B == x)) && (state == "" || f.State == state) {
 			return i
 		}
 	}

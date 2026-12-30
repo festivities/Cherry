@@ -119,24 +119,12 @@ func likeNos(items []store.DiaryLike) []string {
 	return out
 }
 
-// splitIf returns the items drop does not reject, then the rejected ones. Both are non-nil.
-func splitIf[T any](list []T, drop func(T) bool) (kept, dropped []T) {
-	kept, dropped = []T{}, []T{}
-	for _, v := range list {
-		if drop(v) {
-			dropped = append(dropped, v)
-		} else {
-			kept = append(kept, v)
-		}
-	}
-	return kept, dropped
-}
-
 // findPostLocked returns a copy of owner's post diaryNo. Caller holds SocialMu.
 func findPostLocked(owner, diaryNo string) (store.DiaryPost, bool) {
-	for _, post := range store.DiaryPosts {
+	for i := range store.DiaryPosts {
+		post := &store.DiaryPosts[i]
 		if post.AvatarID == owner && post.DiaryNo == diaryNo {
-			return post, true
+			return *post, true
 		}
 	}
 	return store.DiaryPost{}, false
@@ -146,12 +134,14 @@ func findPostLocked(owner, diaryNo string) (store.DiaryPost, bool) {
 // viewer matches no like). Caller holds SocialMu.
 // ponytail: scans every comment and like per post; index them per post when the lists grow.
 func diaryCountsLocked(owner, diaryNo, viewer string) (comments, likes, mine int) {
-	for _, c := range store.DiaryComments {
+	for i := range store.DiaryComments {
+		c := &store.DiaryComments[i]
 		if c.OwnerAvatarID == owner && c.DiaryNo == diaryNo {
 			comments++
 		}
 	}
-	for _, l := range store.DiaryLikes {
+	for i := range store.DiaryLikes {
+		l := &store.DiaryLikes[i]
 		if l.OwnerAvatarID == owner && l.DiaryNo == diaryNo {
 			likes++
 			if viewer != "" && l.LikeAvatarID == viewer {

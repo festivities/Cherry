@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -240,6 +241,61 @@ func TestDeleteAccountRecordFailureChangesNothing(t *testing.T) {
 	}
 	if rows, _, err := store.DeletedAvatarList(0, 10); err != nil || len(rows) != 0 {
 		t.Fatalf("records = %d (%v)", len(rows), err)
+	}
+}
+
+// TestDeleteAccountTouchesOnlyItsRows: an avatar that has only a reply on another player's entry, three friendships and a
+// read marker. A delete whose social save fails leaves every list exactly as it was, although friendships are changed in
+// place; the delete that works changes those rows alone and does not copy the lists it has no rows in.
+func TestDeleteAccountTouchesOnlyItsRows(t *testing.T) {
+	f := delSetup(t)
+	store.SocialMu.Lock()
+	store.Friendships = []store.Friendship{
+		{A: "9502", B: "9503", State: "accepted"}, {A: "9501", B: "9502", State: "accepted"},
+		{A: "9503", B: "9501", State: "pending"}, {A: "9501", B: "9504", State: "removed"}, {A: "9504", B: "9502", State: "pending"},
+	}
+	store.DiaryPosts = []store.DiaryPost{{DiaryNo: "2", AvatarID: "9502", Images: []store.DiaryImage{}}}
+	store.GuestbookEntries = []store.SavedGuestbookEntry{
+		{HostAvtNo: "9502", GuestHistNo: "4", GuestAvtNo: "9503", Reply: []store.GuestbookReply{}},
+		{HostAvtNo: "9502", GuestHistNo: "3", GuestAvtNo: "9502", Reply: []store.GuestbookReply{
+			{ReplyHistNo: "1", ParentHistNo: "3", ReplyAvtNo: "9502"}, {ReplyHistNo: "2", ParentHistNo: "3", ReplyAvtNo: "9501"}}},
+	}
+	store.SocialMu.Unlock()
+	testutil.UseDatabaseAt(t, t.TempDir()) // writes these rows
+	lists := func() string {
+		store.SocialMu.Lock()
+		defer store.SocialMu.Unlock()
+		b, err := json.Marshal([]any{store.Friendships, store.DiaryPosts, store.GuestbookEntries, store.GuestbookRead})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	before := lists()
+	refuseSocialDeletes(t)
+	if rec := f.del(t, "dtok"); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("delete = %d %s, want the refused save", rec.Code, rec.Body.String())
+	}
+	if after := lists(); after != before {
+		t.Fatalf("a failed delete changed the lists:\n%s\n%s", before, after)
+	}
+
+	if err := store.AttachedDB().Update(func(tx *sql.Tx) error { _, err := tx.Exec(`DROP TRIGGER social_refused`); return err }); err != nil {
+		t.Fatal(err)
+	}
+	posts := &store.DiaryPosts[0]
+	if err := deleteAccount(f.acc); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.NewReplacer(`"a":"9501","b":"9502","state":"accepted"`, `"a":"9501","b":"9502","state":"removed"`,
+		`"a":"9503","b":"9501","state":"pending"`, `"a":"9503","b":"9501","state":"removed"`, `"9501":2,`, ``).Replace(before)
+	reply := want[strings.Index(want, `,{"replyHistNo":"2"`):]
+	want = strings.Replace(want, reply[:strings.Index(reply, "}")+1], "", 1)
+	if after := lists(); after != want {
+		t.Fatalf("after the delete:\n%s\nwant\n%s", after, want)
+	}
+	if posts != &store.DiaryPosts[0] {
+		t.Error("the posts were copied although the avatar had none")
 	}
 }
 

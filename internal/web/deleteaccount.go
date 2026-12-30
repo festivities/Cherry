@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"maps"
 	"math/big"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -156,44 +156,37 @@ func deleteAccount(acc *store.Account) error {
 	store.SocialMu.Lock()
 	defer store.SocialMu.Unlock()
 
-	var posts []store.DiaryPost
-	var book []store.SavedGuestbookEntry
-	var rels []store.Friendship
-	keepPosts := make([]store.DiaryPost, 0, len(store.DiaryPosts))
-	for _, p := range store.DiaryPosts {
-		if p.AvatarID == aid {
-			posts = append(posts, p)
-		} else {
-			keepPosts = append(keepPosts, p)
-		}
-	}
-	keepBook := make([]store.SavedGuestbookEntry, 0, len(store.GuestbookEntries))
-	for _, e := range store.GuestbookEntries {
-		if e.HostAvtNo == aid || e.GuestAvtNo == aid {
-			book = append(book, e)
-		} else {
-			keepBook = append(keepBook, e)
-		}
-	}
+	// These lists hold every player's rows and every request waits for the two locks, so only a list that has rows of this
+	// avatar is copied (without).
+	keepPosts, posts := without(store.DiaryPosts, func(p *store.DiaryPost) bool { return p.AvatarID == aid })
+	keepBook, book := without(store.GuestbookEntries, func(e *store.SavedGuestbookEntry) bool {
+		return e.HostAvtNo == aid || e.GuestAvtNo == aid
+	})
 	// Comments and likes the account wrote, and those on its own posts, go. Replies it wrote on the kept entries go;
 	// replies on removed entries are inside those entries in the backup.
-	keepComments, comments := splitIf(store.DiaryComments, func(c store.DiaryComment) bool {
+	keepComments, comments := without(store.DiaryComments, func(c *store.DiaryComment) bool {
 		return c.CommentAvatarID == aid || c.OwnerAvatarID == aid
 	})
-	keepLikes, likes := splitIf(store.DiaryLikes, func(l store.DiaryLike) bool {
+	keepLikes, likes := without(store.DiaryLikes, func(l *store.DiaryLike) bool {
 		return l.LikeAvatarID == aid || l.OwnerAvatarID == aid
 	})
 	var replies []store.GuestbookReply
 	for i := range keepBook {
-		var dropped []store.GuestbookReply
-		keepBook[i].Reply, dropped = splitIf(keepBook[i].Reply, func(r store.GuestbookReply) bool { return r.ReplyAvtNo == aid })
+		kept, dropped := without(keepBook[i].Reply, func(r *store.GuestbookReply) bool { return r.ReplyAvtNo == aid })
+		if len(dropped) == 0 {
+			continue
+		}
+		if len(book) == 0 && len(replies) == 0 {
+			keepBook = slices.Clone(keepBook) // still the live list, which a failed save must leave as it was
+		}
+		keepBook[i].Reply = kept
 		replies = append(replies, dropped...)
 	}
-	newFriends := append([]store.Friendship(nil), store.Friendships...)
-	for i, f := range newFriends {
-		if f.A == aid || f.B == aid {
-			rels = append(rels, f)
-			newFriends[i].State = "removed"
+	var rels []store.Friendship // as they were
+	var relAt []int             // their places in store.Friendships
+	for i := range store.Friendships {
+		if f := &store.Friendships[i]; f.A == aid || f.B == aid {
+			rels, relAt = append(rels, *f), append(relAt, i)
 		}
 	}
 	var recID int64
@@ -225,14 +218,15 @@ func deleteAccount(acc *store.Account) error {
 	if err != nil {
 		return fail(err)
 	}
-	prevPosts, prevBook, prevFriends := store.DiaryPosts, store.GuestbookEntries, store.Friendships
+	prevPosts, prevBook := store.DiaryPosts, store.GuestbookEntries
 	prevComments, prevLikes := store.DiaryComments, store.DiaryLikes
-	prevRead := store.GuestbookRead
-	keepRead := maps.Clone(prevRead)
-	delete(keepRead, aid)
-	store.DiaryPosts, store.GuestbookEntries, store.Friendships = keepPosts, keepBook, newFriends
+	prevRead, hadRead := store.GuestbookRead[aid]
+	store.DiaryPosts, store.GuestbookEntries = keepPosts, keepBook
 	store.DiaryComments, store.DiaryLikes = keepComments, keepLikes
-	store.GuestbookRead = keepRead
+	delete(store.GuestbookRead, aid)
+	for _, i := range relAt {
+		store.Friendships[i].State = "removed"
+	}
 	// The social rows go with the account: the posts, comments, likes and entries it owns or wrote, the replies it wrote,
 	// the friendships it was in (marked removed) and its read marker.
 	change := store.SocialChange{Reads: []string{aid}}
@@ -257,13 +251,38 @@ func deleteAccount(acc *store.Account) error {
 	// The pictures stay (2026-11-21): their rows and files are not touched, so the staff panel shows them and removes them as
 	// before. Their owner is the deleted aid, which no account has again.
 	if err := store.SaveSocialLocked(change); err != nil {
-		store.DiaryPosts, store.GuestbookEntries, store.Friendships = prevPosts, prevBook, prevFriends
+		store.DiaryPosts, store.GuestbookEntries = prevPosts, prevBook
 		store.DiaryComments, store.DiaryLikes = prevComments, prevLikes
-		store.GuestbookRead = prevRead
+		if hadRead {
+			store.GuestbookRead[aid] = prevRead
+		}
+		for n, i := range relAt {
+			store.Friendships[i].State = rels[n].State
+		}
 		if rerr := undo(); rerr != nil {
 			log.Printf("cherry: delete account rollback save failed: %v", rerr)
 		}
 		return fail(err)
 	}
 	return nil
+}
+
+// without returns list without the rows drop picks, and those rows in order. A list with nothing to drop is returned
+// itself, not a copy.
+func without[T any](list []T, drop func(*T) bool) (kept, dropped []T) {
+	for i := range list {
+		if drop(&list[i]) {
+			dropped = append(dropped, list[i])
+		}
+	}
+	if len(dropped) == 0 {
+		return list, nil
+	}
+	kept = make([]T, 0, len(list)-len(dropped))
+	for i := range list {
+		if !drop(&list[i]) {
+			kept = append(kept, list[i])
+		}
+	}
+	return kept, dropped
 }

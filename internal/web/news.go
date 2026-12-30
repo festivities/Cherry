@@ -177,16 +177,16 @@ func collectSocialNews(viewerAid string, cfg *economy.NewsConfig) (pendingFrom m
 		post store.DiaryPost
 	}
 	var friendCandidates []candidate
-	for _, post := range store.DiaryPosts {
+	for i := range store.DiaryPosts {
+		post := &store.DiaryPosts[i]
 		if post.Blind || post.OpenState != "public" {
 			continue
 		}
-		seq, err := strconv.ParseUint(post.DiaryNo, 10, 64)
-		if err != nil {
+		if !friends[post.AvatarID] {
 			continue
 		}
-		if friends[post.AvatarID] {
-			friendCandidates = append(friendCandidates, candidate{seq, post})
+		if seq, err := strconv.ParseUint(post.DiaryNo, 10, 64); err == nil {
+			friendCandidates = append(friendCandidates, candidate{seq, *post})
 		}
 	}
 	sort.Slice(friendCandidates, func(i, j int) bool { return friendCandidates[i].seq > friendCandidates[j].seq })
@@ -545,7 +545,8 @@ func newsBadgeCounts(aid string, now time.Time) (newsUnread, alertUnread int) {
 		}
 	}
 	unreadPosts := 0
-	for _, post := range store.DiaryPosts {
+	for i := range store.DiaryPosts {
+		post := &store.DiaryPosts[i]
 		if post.Blind || post.OpenState != "public" || !friends[post.AvatarID] {
 			continue
 		}
@@ -606,7 +607,8 @@ func resetNewsBadge(r *http.Request, badge string) {
 				friends[f.A] = true
 			}
 		}
-		for _, post := range store.DiaryPosts {
+		for i := range store.DiaryPosts {
+			post := &store.DiaryPosts[i]
 			if post.Blind || post.OpenState != "public" || !friends[post.AvatarID] {
 				continue
 			}

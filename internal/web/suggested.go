@@ -91,6 +91,7 @@ func buildSuggestSnapshot(now time.Time) *suggestSnapshot {
 type suggestPick struct {
 	c     store.SuggestCandidate
 	mut   int    // accepted friends in common with the viewer
+	conn  int64  // the rotation window of the last connection
 	hash  uint64 // the rotation hash for this window
 	fresh bool   // created within new_account_days
 	same  bool   // in the viewer's country
@@ -128,7 +129,7 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 	var fof []suggestPick
 	for aid, n := range mutual {
 		if i, ok := snap.index[aid]; ok {
-			fof = append(fof, suggestPick{c: snap.accounts[i], mut: n, hash: rotation(aid)})
+			fof = append(fof, suggestPick{c: snap.accounts[i], mut: n, conn: connected(snap.accounts[i]), hash: rotation(aid)})
 		}
 	}
 	sort.Slice(fof, func(i, j int) bool {
@@ -136,8 +137,8 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 		switch {
 		case a.mut != b.mut:
 			return a.mut > b.mut
-		case connected(a.c) != connected(b.c):
-			return connected(a.c) > connected(b.c)
+		case a.conn != b.conn:
+			return a.conn > b.conn
 		case a.hash != b.hash:
 			return a.hash < b.hash
 		}
@@ -160,11 +161,12 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 		activeSince := now.Add(-time.Duration(rules.ActiveHours) * time.Hour)
 		newSince := now.Add(-time.Duration(rules.NewAccountDays) * 24 * time.Hour).UnixMilli()
 		for _, c := range snap.accounts {
-			if taken[c.Aid] || excluded(c.Aid) || c.Connected.IsZero() || c.Connected.Before(activeSince) {
+			if c.Connected.IsZero() || c.Connected.Before(activeSince) || taken[c.Aid] || excluded(c.Aid) { // cheap checks first
 				continue
 			}
 			fill = append(fill, suggestPick{
 				c:     c,
+				conn:  connected(c),
 				hash:  rotation(c.Aid),
 				fresh: rules.NewAccountDays > 0 && c.Created > 0 && c.Created >= newSince,
 				same:  rules.SameCountryFirst && viewer.Country != "" && c.Country == viewer.Country,
@@ -177,8 +179,8 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 				return a.fresh
 			case a.same != b.same:
 				return a.same
-			case connected(a.c) != connected(b.c):
-				return connected(a.c) > connected(b.c)
+			case a.conn != b.conn:
+				return a.conn > b.conn
 			case a.hash != b.hash:
 				return a.hash < b.hash
 			}

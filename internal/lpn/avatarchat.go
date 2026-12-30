@@ -737,11 +737,15 @@ func avatarChatPush(roomID int64, to, sender uint64, sn int64, banner string) lo
 func avatarChatListRows(aid uint64) []avatarChatListed {
 	var cands []avatarChatListed
 	avatarChatMu.Lock()
-	for _, id := range slices.Sorted(maps.Keys(avatarChatRooms)) {
-		r := avatarChatRooms[id]
-		if (r.a != aid && r.b != aid) || len(r.msgs) == 0 {
-			continue
+	var own []int64
+	for id, r := range avatarChatRooms {
+		if (r.a == aid || r.b == aid) && len(r.msgs) > 0 {
+			own = append(own, id)
 		}
+	}
+	slices.Sort(own)
+	for _, id := range own {
+		r := avatarChatRooms[id]
 		if sn, deleted := r.hid[aid]; deleted && r.lastSn <= sn {
 			continue
 		}
