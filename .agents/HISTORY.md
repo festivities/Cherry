@@ -7393,7 +7393,7 @@ State as described above, no corrections. Work since then, on the owner's reques
 - **A push may need the owner's word:** the auto-mode classifier refused `git push` three times on 2026-12-27 and let the exact command through after the owner allowed it.
 - **A question about the client:** copy the pristine `libgame.so.i64` to `lib\arm64-v8a\libgame-<job>.i64` (under a second), decompile by name with `idautils.Names()`, close, delete the copy.
 
-## From PLAN.md — handoff pair 2026-12-30 ~04:20 → 2026-12-30 ~18:00 (accepted; moved verbatim 2026-12-30; lag under the host's CPU limit, `1b313ec` and `184d253` live)
+## From PLAN.md — handoff pair 2026-12-30 ~04:20 → 2026-12-30 ~20:05 (accepted; moved verbatim 2026-12-30; lag under the host's CPU limit, `1b313ec` and `184d253` live)
 
 ### HANDOFF INITIATED — 2026-12-30 ~04:20 host time (Claude Code, main agent → next session without context)
 
