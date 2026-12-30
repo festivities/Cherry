@@ -24,7 +24,7 @@ When the user says they are **moving to another conversation whose agent has no 
 - **The web client:** its search loaded every shop tab again at each pause in typing (314 of 336 loads of the largest tab in ten minutes were its own). The owner passed a request to its agent, which changed it (`d216a16`).
 
 **State.**
-- **Production:** code `184d253`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go. Nothing is waiting to deploy.
+- **Production:** code `184d253`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go. **Waiting for a deploy (ask the owner):** `052101c` with `76e09b3`: Delete Avatar copies only the lists it changes, it never takes an avatar made meanwhile, and the profile, News, badge, talk list and Suggested reads do less work. No schema, config or asset change; `cherry-deploy --rollback` alone would go back. Reviewed on 2026-12-30: shop, gacha and social replies were compared with `e1c4724` on the same data and are identical.
 - **Rollback:** `cherry-deploy --rollback` alone returns to `1b313ec` (the Delete Avatar freeze is back); nothing is lost. A build before `1b313ec` brings the lag back too. Going behind the refund of `68ef59c` needs its database copy: AGENTS "Going back".
 - **A player says "my items are gone / why did I get Gems?":** the species refund of 2026-12-29 (`68ef59c`): items of the other species were removed and paid back in Gems (`species:refund:<n>` in the ledger on `/players/{id}`); gifts were removed at 0 Gems.
 - **Repo:** `main` = `origin/main`, CI green. 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference (line endings): stage named paths only.
