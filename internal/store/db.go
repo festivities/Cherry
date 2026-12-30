@@ -53,6 +53,10 @@ func OpenDB(path string) (*DB, error) {
 		d.Close()
 		return nil, err
 	}
+	if _, err := write.Exec(lateTables); err != nil {
+		d.Close()
+		return nil, err
+	}
 	buildLateIndexes(write)
 	// _query_only=1: the read pool cannot write, whatever a caller passes to it.
 	read, err := sql.Open("sqlite", path+"?"+dbPragmas+"&_query_only=1")
@@ -183,6 +187,20 @@ func migrateTo(db *sql.DB, target int) error {
 	}
 	return nil
 }
+
+// lateTables are tables that hold only more of what another table has, made by the first start that lacks them. Like
+// lateIndexes they are no schema step: an older build does not see them and works on.
+//
+// deleted_chat holds the chat lines of a deleted avatar's record (AvatarRecord.ChatKey), JSON lists of at most
+// deletedChatPart lines, in order of id. An older build shows such a record without them.
+const lateTables = `
+CREATE TABLE IF NOT EXISTS deleted_chat (
+	id   INTEGER PRIMARY KEY,
+	key  TEXT NOT NULL,
+	data TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS deleted_chat_key ON deleted_chat(key, id);
+`
 
 // lateIndex is an index on a table that had shipped without it.
 type lateIndex struct{ name, on string }

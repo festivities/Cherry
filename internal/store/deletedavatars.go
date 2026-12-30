@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,8 +59,9 @@ type AvatarRecord struct {
 	Likes         []DiaryLike           `json:"likes"`
 	Replies       []GuestbookReply      `json:"replies"`
 	GuestbookRead uint64                `json:"guestbookRead"`
-	ChatLog       []AvatarChatLine      `json:"chatLog"`
-	ChatRooms     []ChatRoom            `json:"chatRooms"` // 1:1 rooms the avatar was in, with their stored messages (Msgs)
+	ChatLog       []AvatarChatLine      `json:"chatLog"`           // the lines written while the avatar was being deleted; all of them in older records
+	ChatKey       string                `json:"chatKey,omitempty"` // the lines before those, in deleted_chat; DeletedAvatarByID puts them into ChatLog
+	ChatRooms     []ChatRoom            `json:"chatRooms"`         // 1:1 rooms the avatar was in, with their stored messages (Msgs)
 	Treasure      *TreasureRecord       `json:"treasure,omitempty"`
 	Circle        *CircleMembership     `json:"circle,omitempty"`
 	Media         []MediaFile           `json:"media"` // the picture rows the avatar owned
@@ -96,65 +98,107 @@ func AccountOfRecord(s StoredAccount) *Account { return accountFromStored(s) }
 // private lines are already matched by their room (rooms are never deleted), so whisper is the one kind the target branch needs.
 // Its kind is text and not a parameter: only then does SQLite promise to use the partial index. Until 2026-12-30 every whisper of the server was
 // read here (620,000), 2 s from memory and 21 s from disk. An avatar can still have 60,000 lines of its own, so the long read
-// is never done under AccountsMu (ReadAvatarChat).
+// is never done under AccountsMu (KeepAvatarChat).
 const avatarChatLinesQuery = `SELECT id, time, kind, channel, sender, sender_name, target, target_name, text FROM chat_log
 	WHERE id > ? AND (sender = ? OR (kind = '` + ChatWhisper + `' AND target = ?) OR (kind = ? AND channel IN (SELECT CAST(room_id AS TEXT) FROM chat_rooms WHERE aid_a = ? OR aid_b = ?)))
 	ORDER BY id`
 
-// AvatarChat is an avatar's chat_log lines up to the row LastID.
+// AvatarChat is what KeepAvatarChat kept: the chat_log lines of Aid up to the row LastID, in deleted_chat under Key.
 type AvatarChat struct {
 	Aid    string
+	Key    string // "" = there were none
 	LastID int64
-	Lines  []AvatarChatLine
 }
 
-// avatarChatReading lets one ReadAvatarChat run at a time. The read pool has four connections (db.go), and requests that
-// hold AccountsMu need one of them: four long reads at once would make every player wait again.
+// deletedChatPart is how many chat lines one row of deleted_chat holds: about 300 KB, written in a few milliseconds.
+const deletedChatPart = 2000
+
+// avatarChatReading lets one KeepAvatarChat read at a time. The read pool has four connections (db.go), and requests that
+// hold AccountsMu need one of them: four long reads at once would make every player wait.
 var avatarChatReading sync.Mutex
 
-// ReadAvatarChat reads aid's chat lines so far. It can take seconds: call it without any lock, then hand the result to
-// GatherAvatarHistoryLocked, which adds only the lines written since.
-func ReadAvatarChat(aid string) (AvatarChat, error) {
+// KeepAvatarChat copies aid's chat lines so far into deleted_chat, for the record of its deletion. A talkative avatar has
+// tens of thousands (9 MB), so the caller holds no lock, and each part is a transaction of its own that other saves can go
+// between. GatherAvatarHistoryLocked then takes the key and only the lines written since. The caller drops the copy when the
+// avatar stays (DropAvatarChat).
+// ponytail: a crash between the two leaves a copy that no record names; it only takes space.
+func KeepAvatarChat(aid string) (AvatarChat, error) {
 	chat := AvatarChat{Aid: aid}
 	d := attachedDB()
 	if d == nil {
 		return chat, nil
 	}
-	avatarChatReading.Lock()
-	defer avatarChatReading.Unlock()
-	err := d.View(func(q Querier) error { return readAvatarChat(q, &chat) })
-	return chat, err
+	lines, err := func() (lines []AvatarChatLine, err error) {
+		avatarChatReading.Lock()
+		defer avatarChatReading.Unlock()
+		err = d.View(func(q Querier) error {
+			lines, chat.LastID, err = readAvatarChat(q, aid, 0)
+			return err
+		})
+		return lines, err
+	}()
+	if err != nil || len(lines) == 0 {
+		return chat, err
+	}
+	chat.Key = aid + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	for part := range slices.Chunk(lines, deletedChatPart) {
+		data, err := json.Marshal(part)
+		if err == nil {
+			err = d.Update(func(tx *sql.Tx) error {
+				_, err := tx.Exec(`INSERT INTO deleted_chat (key, data) VALUES (?, ?)`, chat.Key, string(data))
+				return err
+			})
+		}
+		if err != nil {
+			DropAvatarChat(chat)
+			return chat, err
+		}
+	}
+	return chat, nil
 }
 
-// readAvatarChat appends the lines after chat.LastID and moves LastID to the newest row of the log.
-func readAvatarChat(q Querier, chat *AvatarChat) error {
-	var newest int64
-	if err := q.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM chat_log`).Scan(&newest); err != nil {
-		return err
+// DropAvatarChat removes what KeepAvatarChat kept for a deletion that did not happen. A failure is logged: the copy only
+// takes space.
+func DropAvatarChat(chat AvatarChat) {
+	d := attachedDB()
+	if d == nil || chat.Key == "" {
+		return
 	}
-	lines, err := q.Query(avatarChatLinesQuery, chat.LastID, chat.Aid, chat.Aid, ChatPrivate, chat.Aid, chat.Aid)
-	if err != nil {
+	if err := d.Update(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`DELETE FROM deleted_chat WHERE key = ?`, chat.Key)
 		return err
+	}); err != nil {
+		log.Printf("cherry: delete account: the kept chat of avatar %s was not removed: %v", chat.Aid, err)
+	}
+}
+
+// readAvatarChat reads aid's lines after the row after, and the newest row of the log it looked at.
+func readAvatarChat(q Querier, aid string, after int64) (out []AvatarChatLine, last int64, err error) {
+	if err := q.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM chat_log`).Scan(&last); err != nil {
+		return nil, 0, err
+	}
+	last = max(last, after)
+	lines, err := q.Query(avatarChatLinesQuery, after, aid, aid, ChatPrivate, aid, aid)
+	if err != nil {
+		return nil, 0, err
 	}
 	defer lines.Close()
-	last := max(chat.LastID, newest)
 	for lines.Next() {
 		var id int64
 		var l AvatarChatLine
 		if err := lines.Scan(&id, &l.Time, &l.Kind, &l.Channel, &l.Sender, &l.SenderName, &l.Target, &l.TargetName, &l.Text); err != nil {
-			return err
+			return nil, 0, err
 		}
-		chat.Lines = append(chat.Lines, l)
+		out = append(out, l)
 		last = max(last, id)
 	}
-	chat.LastID = last
-	return lines.Err()
+	return out, last, lines.Err()
 }
 
 // GatherAvatarHistoryLocked fills the parts of rec that the store keeps for aid: its chat lines (the lines it sent and the
 // lines of its 1:1 rooms), its 1:1 rooms with their stored messages, its Treasure World board, its circle and its picture
 // rows. Caller holds AccountsMu and not SocialMu (the lock order is AccountsMu, CirclesMu, SocialMu). Without a database the
-// database parts stay empty. chat is what ReadAvatarChat read before the lock.
+// database parts stay empty. chat is what KeepAvatarChat kept before the lock.
 func GatherAvatarHistoryLocked(rec *AvatarRecord, aid string, chat AvatarChat) error {
 	if chat.Aid != aid {
 		chat = AvatarChat{Aid: aid}
@@ -177,10 +221,11 @@ func GatherAvatarHistoryLocked(rec *AvatarRecord, aid string, chat AvatarChat) e
 	}
 	var rooms []ChatRoom
 	err = d.View(func(q Querier) error {
-		if err := readAvatarChat(q, &chat); err != nil {
+		var err error
+		if rec.ChatLog, _, err = readAvatarChat(q, aid, chat.LastID); err != nil {
 			return err
 		}
-		rec.ChatLog = chat.Lines
+		rec.ChatKey = chat.Key
 		rr, err := q.Query(`SELECT data FROM chat_rooms WHERE aid_a = ? OR aid_b = ? ORDER BY id`, aid, aid)
 		if err != nil {
 			return err
@@ -229,8 +274,6 @@ func GatherAvatarHistoryLocked(rec *AvatarRecord, aid string, chat AvatarChat) e
 // InsertAvatarRecordLocked keeps rec as the record of acc's avatar: one row of deleted_avatars, whose id it returns. Its
 // account_id is acc's accounts row (cleared by the database when that row is deleted). Caller holds AccountsMu. Without an
 // attached database nothing is kept and the id is 0.
-// ponytail: the chat lines are part of that row, so a very talkative avatar is written under the lock (60,000 lines, 9 MB:
-// 45 ms on a desktop; the largest of 639 records was 3.5 MB). Rows of their own, written before the lock, if that shows.
 func InsertAvatarRecordLocked(acc *Account, rec AvatarRecord) (int64, error) {
 	d := attachedDB()
 	if d == nil {
@@ -375,8 +418,14 @@ func DeletedAvatarByID(id int64) (det DeletedAvatarDetail, found bool, err error
 	}
 	var data string
 	err = d.View(func(q Querier) error {
-		return q.QueryRow(`SELECT id, aid, identity, name, deleted_at, restored_at, COALESCE(restored_account, 0), data FROM deleted_avatars WHERE id = ?`, id).
-			Scan(&det.ID, &det.Aid, &det.Identity, &det.Name, &det.DeletedAt, &det.RestoredAt, &det.RestoredAccount, &data)
+		if err := q.QueryRow(`SELECT id, aid, identity, name, deleted_at, restored_at, COALESCE(restored_account, 0), data FROM deleted_avatars WHERE id = ?`, id).
+			Scan(&det.ID, &det.Aid, &det.Identity, &det.Name, &det.DeletedAt, &det.RestoredAt, &det.RestoredAccount, &data); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(data), &det.Record); err != nil {
+			return fmt.Errorf("deleted avatar %d: %w", id, err)
+		}
+		return addKeptChat(q, &det.Record)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return det, false, nil
@@ -384,10 +433,33 @@ func DeletedAvatarByID(id int64) (det DeletedAvatarDetail, found bool, err error
 	if err != nil {
 		return det, false, err
 	}
-	if err := json.Unmarshal([]byte(data), &det.Record); err != nil {
-		return det, false, fmt.Errorf("deleted avatar %d: %w", id, err)
-	}
 	return det, true, nil
+}
+
+// addKeptChat puts the lines KeepAvatarChat kept for rec in front of its own.
+func addKeptChat(q Querier, rec *AvatarRecord) error {
+	if rec.ChatKey == "" {
+		return nil
+	}
+	rows, err := q.Query(`SELECT data FROM deleted_chat WHERE key = ? ORDER BY id`, rec.ChatKey)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var kept []AvatarChatLine
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return err
+		}
+		var part []AvatarChatLine
+		if err := json.Unmarshal([]byte(data), &part); err != nil {
+			return fmt.Errorf("kept chat %s: %w", rec.ChatKey, err)
+		}
+		kept = append(kept, part...)
+	}
+	rec.ChatLog = append(kept, rec.ChatLog...)
+	return rows.Err()
 }
 
 // DeletedAvatarsOfIdentity returns up to limit deleted avatars that belonged to identity, newest first. An empty identity (a

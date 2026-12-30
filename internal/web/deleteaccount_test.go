@@ -300,13 +300,13 @@ func TestDeleteAccountTouchesOnlyItsRows(t *testing.T) {
 }
 
 // TestDeleteAccountNeverTakesTheNextAvatar: two deletes of one avatar overlap (the first answer was slow and the player asked
-// again). While the second reads the chat history without the lock, the first finishes and the same identity makes a new
+// again). While the second keeps the chat history without the lock, the first finishes and the same identity makes a new
 // avatar on the account. The second must leave that avatar alone.
 func TestDeleteAccountNeverTakesTheNextAvatar(t *testing.T) {
 	f := delSetup(t)
-	read := readAvatarChat
-	t.Cleanup(func() { readAvatarChat = read })
-	readAvatarChat = func(aid string) (store.AvatarChat, error) {
+	keep := keepAvatarChat
+	t.Cleanup(func() { keepAvatarChat = keep })
+	keepAvatarChat = func(aid string) (store.AvatarChat, error) {
 		store.AccountsMu.Lock()
 		f.acc.Aid, f.acc.Name = "9503", "Next"
 		err := store.SaveLocked(nil, f.acc)
@@ -314,7 +314,7 @@ func TestDeleteAccountNeverTakesTheNextAvatar(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return read(aid)
+		return keep(aid)
 	}
 	if rec := f.del(t, "dtok"); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("delete = %d %s, want it refused", rec.Code, rec.Body.String())
@@ -327,6 +327,38 @@ func TestDeleteAccountNeverTakesTheNextAvatar(t *testing.T) {
 	}
 	if rows, _, err := store.DeletedAvatarList(0, 10); err != nil || len(rows) != 0 {
 		t.Fatalf("records = %d (%v), want none", len(rows), err)
+	}
+}
+
+// TestDeleteAccountKeepsItsChat: a delete that fails takes back the chat it kept; the one that works leaves it with the record.
+func TestDeleteAccountKeepsItsChat(t *testing.T) {
+	f := delSetup(t)
+	exec := func(q string) {
+		t.Helper()
+		if err := store.AttachedDB().Update(func(tx *sql.Tx) error { _, err := tx.Exec(q); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parts := func() (n int) {
+		t.Helper()
+		if err := store.AttachedDB().View(func(q store.Querier) error {
+			return q.QueryRow(`SELECT count(*) FROM deleted_chat`).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	exec(`INSERT INTO chat_log (time, kind, channel, sender, sender_name, text) VALUES (1, 'square', '3/1', '9501', 'Del', 'hello')`)
+	refuseSocialDeletes(t)
+	if err := deleteAccount(f.acc); err == nil || parts() != 0 {
+		t.Fatalf("a failed delete = %v and leaves %d parts, want an error and none", err, parts())
+	}
+	exec(`DROP TRIGGER social_refused`)
+	if err := deleteAccount(f.acc); err != nil || parts() != 1 {
+		t.Fatalf("delete = %v, %d parts, want 1", err, parts())
+	}
+	if rec := newestDeleted(t).Record; len(rec.ChatLog) != 1 || rec.ChatLog[0].Text != "hello" {
+		t.Fatalf("the record's chat = %+v", rec.ChatLog)
 	}
 }
 

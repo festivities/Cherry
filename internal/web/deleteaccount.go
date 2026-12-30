@@ -111,8 +111,8 @@ func handleAvatarDelete(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, `{"result":true}`)
 }
 
-// readAvatarChat is store.ReadAvatarChat; a test changes the account while it runs.
-var readAvatarChat = store.ReadAvatarChat
+// keepAvatarChat is store.KeepAvatarChat; a test changes the account while it runs.
+var keepAvatarChat = store.KeepAvatarChat
 
 // deleteAccount removes acc's avatar, its token aliases and its social rows. First the avatar's record (its account, social
 // rows, chat, Treasure World board, circle and picture rows) is kept in deleted_avatars, one row: if that insert fails the
@@ -123,17 +123,21 @@ var readAvatarChat = store.ReadAvatarChat
 // In identity mode the account is not removed: it is reset to its identity and ban (store.ResetIdentityLocked), so the same
 // Discord identity signs in again to a fresh avatar, which is a new player (welcome gift, butler hire, boss book).
 // Lock order: accountsMu, then circlesMu, then socialMu.
-func deleteAccount(acc *store.Account) error {
-	// The chat history is read before the lock: every request waits for AccountsMu, and the read can take seconds.
+func deleteAccount(acc *store.Account) (err error) {
+	// The chat history is kept before the lock: every request waits for AccountsMu, and a talkative avatar has megabytes.
 	store.AccountsMu.Lock()
 	aid, archive := acc.Aid, store.ShouldArchiveDeletedAvatar(acc.AvatarCreated, time.Now().UTC())
 	store.AccountsMu.Unlock()
 	var chat store.AvatarChat
 	if archive && aid != "0" {
-		var err error
-		if chat, err = readAvatarChat(aid); err != nil {
+		if chat, err = keepAvatarChat(aid); err != nil {
 			return err
 		}
+		defer func() { // after the locks below are given back
+			if err != nil {
+				store.DropAvatarChat(chat)
+			}
+		}()
 	}
 
 	store.AccountsMu.Lock()
@@ -189,16 +193,13 @@ func deleteAccount(acc *store.Account) error {
 	}
 	var rels []store.Friendship // as they were
 	var relAt []int             // their places in store.Friendships
-	for i := range store.Friendships {
-		if f := &store.Friendships[i]; f.A == aid || f.B == aid {
-			rels, relAt = append(rels, *f), append(relAt, i)
-		}
+	for i := range store.FriendRows(aid) {
+		rels, relAt = append(rels, store.Friendships[i]), append(relAt, i)
 	}
 	var recID int64
 	if archive {
 		rec.Posts, rec.Guestbook, rec.Friendships, rec.Comments, rec.Likes, rec.Replies = posts, book, rels, comments, likes, replies
 		rec.GuestbookRead = store.GuestbookRead[aid]
-		var err error
 		recID, err = store.InsertAvatarRecordLocked(acc, rec)
 		if err != nil {
 			return err
@@ -214,7 +215,6 @@ func deleteAccount(acc *store.Account) error {
 
 	lines := []store.LedgerLine{{Time: now.Format(time.RFC3339), Aid: aid, Reason: "account deleted"}}
 	var undo func() error
-	var err error
 	if config.IdentityMode() {
 		undo, err = store.ResetIdentityLocked(acc, lines)
 	} else {

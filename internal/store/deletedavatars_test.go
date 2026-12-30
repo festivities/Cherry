@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -257,56 +258,83 @@ func TestGatherAvatarHistoryReadsTheStores(t *testing.T) {
 	}
 }
 
-// TestAvatarChatReadBeforeTheLock: the lines read before the lock and the few written since are each kept once, in order;
-// lines read for another avatar are not used.
-func TestAvatarChatReadBeforeTheLock(t *testing.T) {
+// TestKeepAvatarChat: the lines kept before the lock (in parts) and the few written since come back once each and in order
+// when the record is read; a copy that is dropped is gone, and an avatar without lines keeps nothing.
+func TestKeepAvatarChat(t *testing.T) {
 	d := attachTestDB(t)
-	add := func(kind, sender, target, text string) {
+	add := func(n int, kind, sender, target string) {
 		t.Helper()
 		if err := d.Update(func(tx *sql.Tx) error {
-			_, err := tx.Exec(`INSERT INTO chat_log (time, kind, channel, sender, sender_name, target, target_name, text)
-				VALUES (1, ?, '3/1', ?, 'n', ?, 'n', ?)`, kind, sender, target, text)
-			return err
+			for range n {
+				if _, err := tx.Exec(`INSERT INTO chat_log (time, kind, channel, sender, sender_name, target, target_name, text)
+					SELECT 1, ?, '3/1', ?, 'n', ?, 'n', CAST(COALESCE(MAX(id), 0) + 1 AS TEXT) FROM chat_log`, kind, sender, target); err != nil {
+					return err
+				}
+			}
+			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	gather := func(chat AvatarChat) string {
+	parts := func() (n int) {
 		t.Helper()
-		var rec AvatarRecord
-		AccountsMu.Lock()
-		err := GatherAvatarHistoryLocked(&rec, "8201", chat)
-		AccountsMu.Unlock()
-		if err != nil {
+		if err := d.read.QueryRow(`SELECT count(*) FROM deleted_chat`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
-		var texts []string
-		for _, l := range rec.ChatLog {
-			texts = append(texts, l.Text)
-		}
-		return strings.Join(texts, ",")
+		return n
 	}
-	add(ChatSquare, "8201", "", "a")
-	add(ChatWhisper, "8202", "8201", "b")
-	add(ChatSquare, "8202", "", "not mine")
-	early, err := ReadAvatarChat("8201")
-	if err != nil || len(early.Lines) != 2 || early.LastID != 3 {
-		t.Fatalf("first read = %+v, %v, want two lines up to row 3", early, err)
+	if chat, err := KeepAvatarChat("8201"); err != nil || chat.Key != "" || parts() != 0 {
+		t.Fatalf("no lines: %+v, %v, %d parts", chat, err, parts())
 	}
-	if got := gather(early); got != "a,b" {
-		t.Errorf("nothing new: %s, want a,b", got)
+	add(2*deletedChatPart, ChatSquare, "8201", "")
+	add(1, ChatSquare, "8202", "") // not its own
+	add(1, ChatWhisper, "8202", "8201")
+	chat, err := KeepAvatarChat("8201")
+	if err != nil || chat.LastID != 2*deletedChatPart+2 || parts() != 3 {
+		t.Fatalf("kept = %+v, %v, %d parts, want 3", chat, err, parts())
 	}
-	add(ChatWhisper, "8202", "8201", "c")
-	add(ChatSquare, "8201", "", "d")
-	if got := gather(early); got != "a,b,c,d" {
-		t.Errorf("with later lines: %s, want a,b,c,d", got)
+	add(1, ChatWhisper, "8203", "8201")
+	add(1, ChatSquare, "8202", "")
+	add(1, ChatSquare, "8201", "")
+
+	var rec AvatarRecord
+	acc := &Account{Aid: "8201", Name: "Gia"}
+	AccountsMu.Lock()
+	err = GatherAvatarHistoryLocked(&rec, "8201", chat)
+	if err == nil && (len(rec.ChatLog) != 2 || rec.ChatKey != chat.Key) {
+		t.Errorf("under the lock: %d lines, key %q, want the 2 new ones and %q", len(rec.ChatLog), rec.ChatKey, chat.Key)
 	}
-	other, err := ReadAvatarChat("8202")
-	if err != nil {
-		t.Fatal(err)
+	id, err2 := InsertAvatarRecordLocked(acc, rec)
+	AccountsMu.Unlock()
+	if err != nil || err2 != nil {
+		t.Fatal(err, err2)
 	}
-	if got := gather(other); got != "a,b,c,d" {
-		t.Errorf("with another avatar's lines: %s, want a,b,c,d", got)
+	det, found, err := DeletedAvatarByID(id)
+	if err != nil || !found {
+		t.Fatal(found, err)
+	}
+	var want []string
+	for i := range 2 * deletedChatPart {
+		want = append(want, strconv.Itoa(i+1))
+	}
+	for _, i := range []int{2, 3, 5} {
+		want = append(want, strconv.Itoa(2*deletedChatPart+i))
+	}
+	var got []string
+	for _, l := range det.Record.ChatLog {
+		got = append(got, l.Text)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the record has %d lines ending %v, want %d ending %v", len(got), got[max(0, len(got)-4):], len(want), want[len(want)-4:])
+	}
+
+	again, err := KeepAvatarChat("8201")
+	if err != nil || again.Key == chat.Key || parts() != 6 {
+		t.Fatalf("second copy = %+v, %v, %d parts", again, err, parts())
+	}
+	DropAvatarChat(again)
+	if parts() != 3 {
+		t.Errorf("%d parts after the drop, want the 3 of the record", parts())
 	}
 }
 
