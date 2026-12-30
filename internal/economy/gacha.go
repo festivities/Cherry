@@ -139,7 +139,8 @@ type gachaEntry struct {
 // gachaPool is the RARE and normal tiers of the shop catalog (fashion + interior; no pets, no faces).
 type gachaPool struct{ normal, rare []gachaEntry }
 
-func gachaPoolNow() gachaPool {
+// buildGachaPool sorts every sellable catalog item of the gacha's kinds into its tier.
+func buildGachaPool() gachaPool {
 	var p gachaPool
 	g := ActiveGacha()
 	c := loadCatalog()
@@ -166,6 +167,25 @@ func gachaPoolNow() gachaPool {
 	}
 	return p
 }
+
+// gachaPools are the whole pool and the part each species can wear, shared by every request (shopmemo.go): read only.
+type gachaPools struct{ all, human, animal gachaPool }
+
+func buildGachaPools() gachaPools {
+	p := buildGachaPool()
+	return gachaPools{all: p, human: p.fitting(false), animal: p.fitting(true)}
+}
+
+// of is the pool an avatar of that species draws from.
+func (p gachaPools) of(animal bool) gachaPool {
+	if animal {
+		return p.animal
+	}
+	return p.human
+}
+
+// gachaPoolNow is the pool of both species.
+func gachaPoolNow() gachaPool { return memoAt(NowFunc()).pools().all }
 
 // pick draws one item from the RARE tier when rare is set (the normal tier if the RARE tier is
 // empty), otherwise from the normal tier. The caller guarantees the pool is not empty.
@@ -246,7 +266,7 @@ func gachaRowFor(p gachaPool, off birthdayOffer) gachaRow {
 
 // gachaPoolFor is the pool a request sees: the items its species can wear.
 func gachaPoolFor(r *http.Request) gachaPool {
-	return gachaPoolNow().fitting(requesterAnimal(r))
+	return memoAt(NowFunc()).pools().of(requesterAnimal(r))
 }
 
 // gachaCollectionFor lists the RARE tier, then a normal sample, up to collection_max rows.
@@ -707,8 +727,8 @@ func handleGachaPurchase(bundle bool) http.HandlerFunc {
 			shopError(w, r, raw, errUpdated, "shop updated")
 			return
 		}
-		pool := gachaPoolNow()
-		if len(pool.normal)+len(pool.rare) == 0 {
+		pools := memoAt(NowFunc()).pools() // before the lock: the first request of a day builds them
+		if len(pools.all.normal)+len(pools.all.rare) == 0 {
 			shopError(w, r, raw, errUpdated, "shop updated")
 			return
 		}
@@ -720,7 +740,7 @@ func handleGachaPurchase(bundle bool) http.HandlerFunc {
 			httpx.WriteJSON(w, http.StatusNotFound, httpx.UnknownSessionBody)
 			return
 		}
-		pool = pool.fitting(acc.Gender == "ANIMAL") // refused before any charge if nothing is left
+		pool := pools.of(acc.Gender == "ANIMAL") // refused before any charge if nothing is left
 		if len(pool.normal)+len(pool.rare) == 0 {
 			shopError(w, r, raw, errUpdated, "shop updated")
 			return

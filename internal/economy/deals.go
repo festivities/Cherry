@@ -32,10 +32,12 @@ type dealRanked struct {
 	rank uint64
 }
 
-// dealsOn is the deal set of the game day holding now. Within each kind the deals_per_kind lowest
+// dealsOn is the deal set of the game day holding now, drawn once per game day (shopmemo.go). Callers only read it.
+func dealsOn(now time.Time) dealSet { return memoAt(now).deals() }
+
+// drawDeals draws the deals of the game day holding now. Within each kind the deals_per_kind lowest
 // sha256 ranks of (day, code) win, so the pick depends only on the day and the catalog.
-// ponytail: recomputed per request (about 6,500 catalog rows); cache per game day if a profile shows it.
-func dealsOn(now time.Time) dealSet {
+func drawDeals(now time.Time) dealSet {
 	day := AttendDayKey(now)
 	deals := dealSet{}
 	c := loadCatalog()

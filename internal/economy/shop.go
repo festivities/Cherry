@@ -562,21 +562,15 @@ func handleShopList(kind byte) http.HandlerFunc {
 			return
 		}
 		cat := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-		c := loadCatalog()
 		now := NowFunc()
+		if kind == kindFashion {
+			httpx.WriteJSON(w, http.StatusOK, fashionTab(cat, requesterAnimal(r), now))
+			return
+		}
+		c := loadCatalog()
 		deals := dealsOn(now)
 		var rows []map[string]any
 		switch kind {
-		case kindFashion:
-			prefix, slots := fashionSlots(cat)
-			animal := requesterAnimal(r) // the other species' tabs are empty
-			for _, it := range c.fashion {
-				if it.Code[:2] == prefix && slices.Contains(slots, it.Code[2:4]) && onSale(it.Code, now) && itemcode.Fits(animal, it.Code) {
-					row := priceKeys(it, deals, now)
-					row["itemID"], row["representImageURL"], row["bigRepresentImageURL"] = it.ID, "", ""
-					rows = append(rows, row)
-				}
-			}
 		case kindInterior:
 			owned, _, landscapes := requesterOwned(r)
 			if cat == "URCMD" { // the stock client has no Garden tab: landscapes and Garden decor lead the default tab
@@ -613,21 +607,48 @@ func handleShopList(kind byte) http.HandlerFunc {
 				}
 			}
 		}
-		// Deals and limited items lead their tab; tabs hold hundreds of rows.
-		featured := func(row map[string]any) bool {
-			return row["sellingIconType"] == "SALE" || row["sellingIconType"] == "LIMIT"
-		}
-		slices.SortStableFunc(rows, func(a, b map[string]any) int {
-			switch fa, fb := featured(a), featured(b); {
-			case fa && !fb:
-				return -1
-			case fb && !fa:
-				return 1
-			}
-			return 0
-		})
+		featuredFirst(rows)
 		httpx.WriteJSON(w, http.StatusOK, itemsBody(rows))
 	}
+}
+
+// featuredFirst moves deals and limited items to the top of their tab; tabs hold hundreds of rows.
+func featuredFirst(rows []map[string]any) {
+	featured := func(row map[string]any) bool {
+		return row["sellingIconType"] == "SALE" || row["sellingIconType"] == "LIMIT"
+	}
+	slices.SortStableFunc(rows, func(a, b map[string]any) int {
+		switch fa, fb := featured(a), featured(b); {
+		case fa && !fb:
+			return -1
+		case fb && !fa:
+			return 1
+		}
+		return 0
+	})
+}
+
+// fashionTab is the reply of one clothing tab for a viewer's species. Its rows carry nothing of the player's own, so
+// it is built once per game day (shopmemo.go) and sent to everyone. The other species' tabs are empty.
+func fashionTab(cat string, animal bool, now time.Time) string {
+	prefix, slots := fashionSlots(cat)
+	if len(slots) == 0 {
+		return emptyItems
+	}
+	memo := memoAt(now)
+	return memo.tab(fmt.Sprint(prefix, slots, animal), func() string {
+		deals := memo.deals()
+		var rows []map[string]any
+		for _, it := range loadCatalog().fashion {
+			if it.Code[:2] == prefix && slices.Contains(slots, it.Code[2:4]) && onSale(it.Code, now) && itemcode.Fits(animal, it.Code) {
+				row := priceKeys(it, deals, now)
+				row["itemID"], row["representImageURL"], row["bigRepresentImageURL"] = it.ID, "", ""
+				rows = append(rows, row)
+			}
+		}
+		featuredFirst(rows)
+		return itemsBody(rows)
+	})
 }
 
 // miniPetRow is one Minipet Shop row (sShopInteriorItem + sShopPetItem, spec 3 section 4): the room item's code and

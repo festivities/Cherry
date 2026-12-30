@@ -710,8 +710,9 @@ func TestGachaAnimalNeverDrawsHumanOnly(t *testing.T) {
 	// All the furniture excluded: the animal's pool is empty, so the pull is refused and nothing is charged.
 	g := ActiveGacha()
 	oldExclude := g.Exclude
-	t.Cleanup(func() { g.Exclude = oldExclude })
+	t.Cleanup(func() { g.Exclude = oldExclude; dropShopMemo() })
 	g.Exclude = []string{"RUTD00005", "RUWA000HR", "RUGO00002"}
+	dropShopMemo() // edited in place; the server only ever swaps in a new file
 	store.AccountsMu.Lock()
 	acc.Gender = "ANIMAL"
 	store.AccountsMu.Unlock()
