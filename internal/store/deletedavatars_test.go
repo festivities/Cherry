@@ -233,11 +233,12 @@ func TestGatherAvatarHistoryReadsTheStores(t *testing.T) {
 		t.Fatalf("circle = %+v", rec.Circle)
 	}
 	// Delete Avatar runs this under AccountsMu: it must use the indexes, never scan chat_log (2026-11-25 review).
-	rows, err := d.read.Query("EXPLAIN QUERY PLAN "+avatarChatLinesQuery, 0, "8201", ChatWhisper, "8201", ChatPrivate, "8201", "8201")
+	rows, err := d.read.Query("EXPLAIN QUERY PLAN "+avatarChatLinesQuery, 0, "8201", "8201", ChatPrivate, "8201", "8201")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
+	plan := ""
 	for rows.Next() {
 		var id, parent, notused int
 		var detail string
@@ -246,6 +247,12 @@ func TestGatherAvatarHistoryReadsTheStores(t *testing.T) {
 		}
 		if detail == "SCAN chat_log" || strings.Contains(detail, "chat_log USING INTEGER PRIMARY KEY") { // the id bound alone reads it all too
 			t.Fatalf("avatar chat lines scan chat_log")
+		}
+		plan += detail + "\n"
+	}
+	for _, index := range []string{"chat_log_sender (sender=?", "chat_log_whisper_target (target=?", "chat_rooms_a (aid_a=?", "chat_rooms_b (aid_b=?"} {
+		if !strings.Contains(plan, index) {
+			t.Errorf("the plan does not use %s:\n%s", index, plan)
 		}
 	}
 }

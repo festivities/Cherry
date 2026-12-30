@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -52,6 +53,7 @@ func OpenDB(path string) (*DB, error) {
 		d.Close()
 		return nil, err
 	}
+	buildLateIndexes(write)
 	// _query_only=1: the read pool cannot write, whatever a caller passes to it.
 	read, err := sql.Open("sqlite", path+"?"+dbPragmas+"&_query_only=1")
 	if err != nil {
@@ -180,6 +182,48 @@ func migrateTo(db *sql.DB, target int) error {
 		_, _ = db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 	}
 	return nil
+}
+
+// lateIndex is an index on a table that had shipped without it.
+type lateIndex struct{ name, on string }
+
+// lateIndexes are built by the first start that lacks them. They are no schema steps on purpose: a build that does not know
+// them reads and writes the database as before and SQLite keeps them current, so going back to it needs no copy of the
+// database (a schema step would be refused by it). Only an index that no code depends on for its result belongs here.
+var lateIndexes = []lateIndex{
+	// Delete Avatar keeps the whispers an avatar received (avatarChatLinesQuery, which has the condition as text for it).
+	{"chat_log_whisper_target", "chat_log(target) WHERE kind = '" + ChatWhisper + "'"},
+	// The 1:1 rooms of one avatar: Delete Avatar, a report's chat.
+	{"chat_rooms_a", "chat_rooms(aid_a)"},
+	{"chat_rooms_b", "chat_rooms(aid_b)"},
+}
+
+// buildLateIndexes creates the missing ones. The one on chat_log reads the whole table once (13 million rows on production),
+// so that start takes longer. A failure is logged and the start goes on: the queries give the same rows without it.
+func buildLateIndexes(db *sql.DB) {
+	built := false
+	for _, ix := range lateIndexes {
+		var have int
+		err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, ix.name).Scan(&have)
+		if err == nil && have > 0 {
+			continue
+		}
+		start := time.Now()
+		if err == nil {
+			_, err = db.Exec("CREATE INDEX IF NOT EXISTS " + ix.name + " ON " + ix.on)
+		}
+		if err != nil {
+			log.Printf("cherry: database index %s not built, reads that want it are slow: %v", ix.name, err)
+			continue
+		}
+		built = true
+		if took := time.Since(start); took > time.Second {
+			log.Printf("cherry: database index %s built in %s", ix.name, took.Round(100*time.Millisecond))
+		}
+	}
+	if built {
+		_, _ = db.Exec("PRAGMA wal_checkpoint(TRUNCATE)") // as after a schema step (migrateTo)
+	}
 }
 
 // schemaV1 holds the tables of the stores. Each list keeps its slice order in the ordinal id; a row's JSON is the exact

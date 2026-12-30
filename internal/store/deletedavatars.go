@@ -90,14 +90,15 @@ func AvatarAccountOf(acc *Account) StoredAccount {
 // figures). It takes no lock and is never put in the account table.
 func AccountOfRecord(s StoredAccount) *Account { return accountFromStored(s) }
 
-// avatarChatLinesQuery is every chat_log line of one avatar: sent, whispered to it, or in one of its 1:1 rooms. Every OR
-// branch has an index (chat_log_sender, chat_log_channel), so it never scans the table; a bare "target = ?" has none and
-// would scan all of chat_log. Only whisper and private lines carry a target, and private lines are already
-// matched by their room (rooms are never deleted), so whisper is the one kind the target branch needs.
-// That branch reads every whisper after the given id: all of them (620,000 on 2026-12-30) took 2 s from memory and froze the
-// whole server for 21 s from disk, so the long read is never done under AccountsMu (ReadAvatarChat).
+// avatarChatLinesQuery is every chat_log line of one avatar after an id: sent, whispered to it, or in one of its 1:1 rooms.
+// Every OR branch has an index (chat_log_sender, chat_log_whisper_target, chat_log_kind_channel), so it reads the avatar's own
+// lines only; a bare "target = ?" has none and would scan all of chat_log. Only whisper and private lines carry a target, and
+// private lines are already matched by their room (rooms are never deleted), so whisper is the one kind the target branch needs.
+// Its kind is text and not a parameter: only then does SQLite promise to use the partial index. Until 2026-12-30 every whisper of the server was
+// read here (620,000), 2 s from memory and 21 s from disk. An avatar can still have 60,000 lines of its own, so the long read
+// is never done under AccountsMu (ReadAvatarChat).
 const avatarChatLinesQuery = `SELECT id, time, kind, channel, sender, sender_name, target, target_name, text FROM chat_log
-	WHERE id > ? AND (sender = ? OR (kind = ? AND target = ?) OR (kind = ? AND channel IN (SELECT CAST(room_id AS TEXT) FROM chat_rooms WHERE aid_a = ? OR aid_b = ?)))
+	WHERE id > ? AND (sender = ? OR (kind = '` + ChatWhisper + `' AND target = ?) OR (kind = ? AND channel IN (SELECT CAST(room_id AS TEXT) FROM chat_rooms WHERE aid_a = ? OR aid_b = ?)))
 	ORDER BY id`
 
 // AvatarChat is an avatar's chat_log lines up to the row LastID.
@@ -131,7 +132,7 @@ func readAvatarChat(q Querier, chat *AvatarChat) error {
 	if err := q.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM chat_log`).Scan(&newest); err != nil {
 		return err
 	}
-	lines, err := q.Query(avatarChatLinesQuery, chat.LastID, chat.Aid, ChatWhisper, chat.Aid, ChatPrivate, chat.Aid, chat.Aid)
+	lines, err := q.Query(avatarChatLinesQuery, chat.LastID, chat.Aid, chat.Aid, ChatPrivate, chat.Aid, chat.Aid)
 	if err != nil {
 		return err
 	}
@@ -228,6 +229,8 @@ func GatherAvatarHistoryLocked(rec *AvatarRecord, aid string, chat AvatarChat) e
 // InsertAvatarRecordLocked keeps rec as the record of acc's avatar: one row of deleted_avatars, whose id it returns. Its
 // account_id is acc's accounts row (cleared by the database when that row is deleted). Caller holds AccountsMu. Without an
 // attached database nothing is kept and the id is 0.
+// ponytail: the chat lines are part of that row, so a very talkative avatar is written under the lock (60,000 lines, 9 MB:
+// 45 ms on a desktop; the largest of 639 records was 3.5 MB). Rows of their own, written before the lock, if that shows.
 func InsertAvatarRecordLocked(acc *Account, rec AvatarRecord) (int64, error) {
 	d := attachedDB()
 	if d == nil {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -82,6 +83,52 @@ func TestWriteTransactionsBeginImmediate(t *testing.T) {
 	if _, err := c.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err == nil {
 		c.ExecContext(context.Background(), "ROLLBACK")
 		t.Fatal("a second writer began while a write transaction was open: the transactions are not IMMEDIATE")
+	}
+}
+
+// TestLateIndexes: a database without them (made by an older build) gets every late index at its next start, keeps its schema
+// version, so that the older build still opens it, and the next start builds nothing again. A failure does not stop a start.
+func TestLateIndexes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), DBFileName)
+	have := func(d *DB) (n int) {
+		t.Helper()
+		for _, ix := range lateIndexes {
+			var one int
+			if err := d.write.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, ix.name).Scan(&one); err != nil {
+				t.Fatal(err)
+			}
+			n += one
+		}
+		return n
+	}
+	d, err := OpenDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if have(d) != len(lateIndexes) {
+		t.Fatalf("a new database has %d late indexes, want %d", have(d), len(lateIndexes))
+	}
+	for _, ix := range lateIndexes {
+		if _, err := d.write.Exec("DROP INDEX " + ix.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Close()
+	for start := range 2 {
+		if d, err = OpenDB(path); err != nil {
+			t.Fatal(err)
+		}
+		var v int
+		if err := d.write.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != len(migrations) || have(d) != len(lateIndexes) {
+			t.Fatalf("start %d: %d late indexes at version %d (%v)", start, have(d), v, err)
+		}
+		if start == 1 {
+			old := lateIndexes
+			lateIndexes = append(slices.Clone(old), lateIndex{"broken", "no_such_table(x)"})
+			buildLateIndexes(d.write) // logs, no panic
+			lateIndexes = old
+		}
+		d.Close()
 	}
 }
 

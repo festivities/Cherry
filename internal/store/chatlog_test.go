@@ -92,7 +92,7 @@ func TestMigrationV4ToV5KeepsRows(t *testing.T) {
 		names = append(names, n)
 	}
 	rows.Close()
-	if strings.Join(names, ",") != "chat_log_channel,chat_log_kind,chat_log_kind_channel,chat_log_sender,chat_log_time" {
+	if strings.Join(names, ",") != "chat_log_channel,chat_log_kind,chat_log_kind_channel,chat_log_sender,chat_log_time,chat_log_whisper_target" {
 		t.Fatalf("chat_log indexes = %v", names)
 	}
 	if _, err := d.write.Exec(`INSERT INTO chat_log (time, kind, channel, sender, sender_name, text) VALUES (1, 'bogus', '1', '1', 'x', 'x')`); err == nil {
@@ -434,7 +434,7 @@ func TestMigrationV10ToV11KeepsRows(t *testing.T) {
 		names = append(names, n)
 	}
 	idxRows.Close()
-	if strings.Join(names, ",") != "chat_log_channel,chat_log_kind,chat_log_kind_channel,chat_log_sender,chat_log_time" {
+	if strings.Join(names, ",") != "chat_log_channel,chat_log_kind,chat_log_kind_channel,chat_log_sender,chat_log_time,chat_log_whisper_target" {
 		t.Fatalf("chat_log indexes = %v", names)
 	}
 }
