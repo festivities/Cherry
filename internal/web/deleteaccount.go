@@ -121,6 +121,18 @@ func handleAvatarDelete(w http.ResponseWriter, r *http.Request) {
 // Discord identity signs in again to a fresh avatar, which is a new player (welcome gift, butler hire, boss book).
 // Lock order: accountsMu, then circlesMu, then socialMu.
 func deleteAccount(acc *store.Account) error {
+	// The chat history is read before the lock: every request waits for AccountsMu, and the read can take seconds.
+	store.AccountsMu.Lock()
+	readAid, keep := acc.Aid, store.ShouldArchiveDeletedAvatar(acc.AvatarCreated, time.Now().UTC())
+	store.AccountsMu.Unlock()
+	var chat store.AvatarChat
+	if keep && readAid != "0" {
+		var err error
+		if chat, err = store.ReadAvatarChat(readAid); err != nil {
+			return err
+		}
+	}
+
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
 
@@ -137,7 +149,7 @@ func deleteAccount(acc *store.Account) error {
 	var rec store.AvatarRecord
 	if archive {
 		rec = store.AvatarRecord{Time: now.Format(time.RFC3339), Account: store.AvatarAccountOf(acc)}
-		if err := store.GatherAvatarHistoryLocked(&rec, aid); err != nil {
+		if err := store.GatherAvatarHistoryLocked(&rec, aid, chat); err != nil {
 			return err
 		}
 	}

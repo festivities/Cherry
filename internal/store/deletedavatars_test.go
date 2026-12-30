@@ -214,7 +214,7 @@ func TestGatherAvatarHistoryReadsTheStores(t *testing.T) {
 
 	var rec AvatarRecord
 	AccountsMu.Lock()
-	err := GatherAvatarHistoryLocked(&rec, "8201")
+	err := GatherAvatarHistoryLocked(&rec, "8201", AvatarChat{})
 	AccountsMu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +233,7 @@ func TestGatherAvatarHistoryReadsTheStores(t *testing.T) {
 		t.Fatalf("circle = %+v", rec.Circle)
 	}
 	// Delete Avatar runs this under AccountsMu: it must use the indexes, never scan chat_log (2026-11-25 review).
-	rows, err := d.read.Query("EXPLAIN QUERY PLAN "+avatarChatLinesQuery, "8201", ChatWhisper, "8201", ChatPrivate, "8201", "8201")
+	rows, err := d.read.Query("EXPLAIN QUERY PLAN "+avatarChatLinesQuery, 0, "8201", ChatWhisper, "8201", ChatPrivate, "8201", "8201")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,6 +247,59 @@ func TestGatherAvatarHistoryReadsTheStores(t *testing.T) {
 		if detail == "SCAN chat_log" {
 			t.Fatalf("avatar chat lines scan chat_log")
 		}
+	}
+}
+
+// TestAvatarChatReadBeforeTheLock: the lines read before the lock and the few written since are each kept once, in order;
+// lines read for another avatar are not used.
+func TestAvatarChatReadBeforeTheLock(t *testing.T) {
+	d := attachTestDB(t)
+	add := func(kind, sender, target, text string) {
+		t.Helper()
+		if err := d.Update(func(tx *sql.Tx) error {
+			_, err := tx.Exec(`INSERT INTO chat_log (time, kind, channel, sender, sender_name, target, target_name, text)
+				VALUES (1, ?, '3/1', ?, 'n', ?, 'n', ?)`, kind, sender, target, text)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gather := func(chat AvatarChat) string {
+		t.Helper()
+		var rec AvatarRecord
+		AccountsMu.Lock()
+		err := GatherAvatarHistoryLocked(&rec, "8201", chat)
+		AccountsMu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var texts []string
+		for _, l := range rec.ChatLog {
+			texts = append(texts, l.Text)
+		}
+		return strings.Join(texts, ",")
+	}
+	add(ChatSquare, "8201", "", "a")
+	add(ChatWhisper, "8202", "8201", "b")
+	add(ChatSquare, "8202", "", "not mine")
+	early, err := ReadAvatarChat("8201")
+	if err != nil || len(early.Lines) != 2 || early.LastID != 3 {
+		t.Fatalf("first read = %+v, %v, want two lines up to row 3", early, err)
+	}
+	if got := gather(early); got != "a,b" {
+		t.Errorf("nothing new: %s, want a,b", got)
+	}
+	add(ChatWhisper, "8202", "8201", "c")
+	add(ChatSquare, "8201", "", "d")
+	if got := gather(early); got != "a,b,c,d" {
+		t.Errorf("with later lines: %s, want a,b,c,d", got)
+	}
+	other, err := ReadAvatarChat("8202")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gather(other); got != "a,b,c,d" {
+		t.Errorf("with another avatar's lines: %s, want a,b,c,d", got)
 	}
 }
 

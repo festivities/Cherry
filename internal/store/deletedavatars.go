@@ -91,17 +91,66 @@ func AccountOfRecord(s StoredAccount) *Account { return accountFromStored(s) }
 
 // avatarChatLinesQuery is every chat_log line of one avatar: sent, whispered to it, or in one of its 1:1 rooms. Every OR
 // branch has an index (chat_log_sender, chat_log_channel), so it never scans the table; a bare "target = ?" has none and
-// would scan all of chat_log under AccountsMu. Only whisper and private lines carry a target, and private lines are already
+// would scan all of chat_log. Only whisper and private lines carry a target, and private lines are already
 // matched by their room (rooms are never deleted), so whisper is the one kind the target branch needs.
-const avatarChatLinesQuery = `SELECT time, kind, channel, sender, sender_name, target, target_name, text FROM chat_log
-	WHERE sender = ? OR (kind = ? AND target = ?) OR (kind = ? AND channel IN (SELECT CAST(room_id AS TEXT) FROM chat_rooms WHERE aid_a = ? OR aid_b = ?))
+// That branch reads every whisper after the given id: all of them (620,000 on 2026-12-30) took 2 s from memory and froze the
+// whole server for 21 s from disk, so the long read is never done under AccountsMu (ReadAvatarChat).
+const avatarChatLinesQuery = `SELECT id, time, kind, channel, sender, sender_name, target, target_name, text FROM chat_log
+	WHERE id > ? AND (sender = ? OR (kind = ? AND target = ?) OR (kind = ? AND channel IN (SELECT CAST(room_id AS TEXT) FROM chat_rooms WHERE aid_a = ? OR aid_b = ?)))
 	ORDER BY id`
+
+// AvatarChat is an avatar's chat_log lines up to the row LastID.
+type AvatarChat struct {
+	Aid    string
+	LastID int64
+	Lines  []AvatarChatLine
+}
+
+// ReadAvatarChat reads aid's chat lines so far. It can take seconds: call it without any lock, then hand the result to
+// GatherAvatarHistoryLocked, which adds only the lines written since.
+func ReadAvatarChat(aid string) (AvatarChat, error) {
+	chat := AvatarChat{Aid: aid}
+	d := attachedDB()
+	if d == nil {
+		return chat, nil
+	}
+	err := d.View(func(q Querier) error { return readAvatarChat(q, &chat) })
+	return chat, err
+}
+
+// readAvatarChat appends the lines after chat.LastID and moves LastID to the newest row of the log.
+func readAvatarChat(q Querier, chat *AvatarChat) error {
+	var newest int64
+	if err := q.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM chat_log`).Scan(&newest); err != nil {
+		return err
+	}
+	lines, err := q.Query(avatarChatLinesQuery, chat.LastID, chat.Aid, ChatWhisper, chat.Aid, ChatPrivate, chat.Aid, chat.Aid)
+	if err != nil {
+		return err
+	}
+	defer lines.Close()
+	last := max(chat.LastID, newest)
+	for lines.Next() {
+		var id int64
+		var l AvatarChatLine
+		if err := lines.Scan(&id, &l.Time, &l.Kind, &l.Channel, &l.Sender, &l.SenderName, &l.Target, &l.TargetName, &l.Text); err != nil {
+			return err
+		}
+		chat.Lines = append(chat.Lines, l)
+		last = max(last, id)
+	}
+	chat.LastID = last
+	return lines.Err()
+}
 
 // GatherAvatarHistoryLocked fills the parts of rec that the store keeps for aid: its chat lines (the lines it sent and the
 // lines of its 1:1 rooms), its 1:1 rooms with their stored messages, its Treasure World board, its circle and its picture
 // rows. Caller holds AccountsMu and not SocialMu (the lock order is AccountsMu, CirclesMu, SocialMu). Without a database the
-// database parts stay empty.
-func GatherAvatarHistoryLocked(rec *AvatarRecord, aid string) error {
+// database parts stay empty. chat is what ReadAvatarChat read before the lock.
+func GatherAvatarHistoryLocked(rec *AvatarRecord, aid string, chat AvatarChat) error {
+	if chat.Aid != aid {
+		chat = AvatarChat{Aid: aid}
+	}
 	if tr, ok := TreasureRecordOf(aid); ok {
 		c := tr.Clone()
 		rec.Treasure = &c
@@ -120,21 +169,10 @@ func GatherAvatarHistoryLocked(rec *AvatarRecord, aid string) error {
 	}
 	var rooms []ChatRoom
 	err = d.View(func(q Querier) error {
-		lines, err := q.Query(avatarChatLinesQuery, aid, ChatWhisper, aid, ChatPrivate, aid, aid)
-		if err != nil {
+		if err := readAvatarChat(q, &chat); err != nil {
 			return err
 		}
-		defer lines.Close()
-		for lines.Next() {
-			var l AvatarChatLine
-			if err := lines.Scan(&l.Time, &l.Kind, &l.Channel, &l.Sender, &l.SenderName, &l.Target, &l.TargetName, &l.Text); err != nil {
-				return err
-			}
-			rec.ChatLog = append(rec.ChatLog, l)
-		}
-		if err := lines.Err(); err != nil {
-			return err
-		}
+		rec.ChatLog = chat.Lines
 		rr, err := q.Query(`SELECT data FROM chat_rooms WHERE aid_a = ? OR aid_b = ? ORDER BY id`, aid, aid)
 		if err != nil {
 			return err
