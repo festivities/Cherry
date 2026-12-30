@@ -111,6 +111,9 @@ func handleAvatarDelete(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, `{"result":true}`)
 }
 
+// readAvatarChat is store.ReadAvatarChat; a test changes the account while it runs.
+var readAvatarChat = store.ReadAvatarChat
+
 // deleteAccount removes acc's avatar, its token aliases and its social rows. First the avatar's record (its account, social
 // rows, chat, Treasure World board, circle and picture rows) is kept in deleted_avatars, one row: if that insert fails the
 // delete fails with nothing changed. The record stays for the staff panel, no expiry (2026-11-21). The avatar's pictures stay
@@ -123,12 +126,12 @@ func handleAvatarDelete(w http.ResponseWriter, r *http.Request) {
 func deleteAccount(acc *store.Account) error {
 	// The chat history is read before the lock: every request waits for AccountsMu, and the read can take seconds.
 	store.AccountsMu.Lock()
-	readAid, keep := acc.Aid, store.ShouldArchiveDeletedAvatar(acc.AvatarCreated, time.Now().UTC())
+	aid, archive := acc.Aid, store.ShouldArchiveDeletedAvatar(acc.AvatarCreated, time.Now().UTC())
 	store.AccountsMu.Unlock()
 	var chat store.AvatarChat
-	if keep && readAid != "0" {
+	if archive && aid != "0" {
 		var err error
-		if chat, err = store.ReadAvatarChat(readAid); err != nil {
+		if chat, err = readAvatarChat(aid); err != nil {
 			return err
 		}
 	}
@@ -142,9 +145,11 @@ func deleteAccount(acc *store.Account) error {
 	if config.IdentityMode() && acc.Aid == "0" {
 		return fmt.Errorf("no avatar to delete") // an identity without an avatar: nothing to remove
 	}
-	aid := acc.Aid
+	if acc.Aid != aid {
+		// Another delete finished during the read and the same identity has made a new avatar: that one was not asked for.
+		return fmt.Errorf("avatar %s is already gone", aid)
+	}
 	now := time.Now().UTC()
-	archive := store.ShouldArchiveDeletedAvatar(acc.AvatarCreated, now)
 	// The parts of the record that take the circle and Treasure World locks go before the social lock (the lock order).
 	var rec store.AvatarRecord
 	if archive {

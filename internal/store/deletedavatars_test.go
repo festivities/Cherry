@@ -244,7 +244,7 @@ func TestGatherAvatarHistoryReadsTheStores(t *testing.T) {
 		if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
 			t.Fatal(err)
 		}
-		if detail == "SCAN chat_log" {
+		if detail == "SCAN chat_log" || strings.Contains(detail, "chat_log USING INTEGER PRIMARY KEY") { // the id bound alone reads it all too
 			t.Fatalf("avatar chat lines scan chat_log")
 		}
 	}

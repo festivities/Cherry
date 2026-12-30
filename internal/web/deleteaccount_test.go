@@ -299,6 +299,37 @@ func TestDeleteAccountTouchesOnlyItsRows(t *testing.T) {
 	}
 }
 
+// TestDeleteAccountNeverTakesTheNextAvatar: two deletes of one avatar overlap (the first answer was slow and the player asked
+// again). While the second reads the chat history without the lock, the first finishes and the same identity makes a new
+// avatar on the account. The second must leave that avatar alone.
+func TestDeleteAccountNeverTakesTheNextAvatar(t *testing.T) {
+	f := delSetup(t)
+	read := readAvatarChat
+	t.Cleanup(func() { readAvatarChat = read })
+	readAvatarChat = func(aid string) (store.AvatarChat, error) {
+		store.AccountsMu.Lock()
+		f.acc.Aid, f.acc.Name = "9503", "Next"
+		err := store.SaveLocked(nil, f.acc)
+		store.AccountsMu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return read(aid)
+	}
+	if rec := f.del(t, "dtok"); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("delete = %d %s, want it refused", rec.Code, rec.Body.String())
+	}
+	store.AccountsMu.Lock()
+	next := store.AccountByTokenLocked("dtok")
+	store.AccountsMu.Unlock()
+	if next == nil || next.Aid != "9503" || next.Name != "Next" {
+		t.Fatalf("the new avatar was deleted: %+v", next)
+	}
+	if rows, _, err := store.DeletedAvatarList(0, 10); err != nil || len(rows) != 0 {
+		t.Fatalf("records = %d (%v), want none", len(rows), err)
+	}
+}
+
 // newestDeleted is the record the last delete kept.
 func newestDeleted(t *testing.T) store.DeletedAvatarDetail {
 	t.Helper()

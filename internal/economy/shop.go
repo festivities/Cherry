@@ -562,11 +562,12 @@ func handleShopList(kind byte) http.HandlerFunc {
 			return
 		}
 		cat := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-		now := NowFunc()
 		if kind == kindFashion {
-			httpx.WriteJSON(w, http.StatusOK, fashionTab(cat, requesterAnimal(r), now))
+			animal := requesterAnimal(r) // it can wait for the accounts lock, so the time is read after it
+			httpx.WriteJSON(w, http.StatusOK, fashionTab(cat, animal, NowFunc()))
 			return
 		}
+		now := NowFunc()
 		c := loadCatalog()
 		deals := dealsOn(now)
 		var rows []map[string]any
@@ -612,7 +613,7 @@ func handleShopList(kind byte) http.HandlerFunc {
 	}
 }
 
-// featuredFirst moves deals and limited items to the top of their tab; tabs hold hundreds of rows.
+// featuredFirst moves deals and limited items to the top of their tab: a tab can hold over 20,000 rows.
 func featuredFirst(rows []map[string]any) {
 	featured := func(row map[string]any) bool {
 		return row["sellingIconType"] == "SALE" || row["sellingIconType"] == "LIMIT"

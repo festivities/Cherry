@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -106,6 +107,10 @@ type AvatarChat struct {
 	Lines  []AvatarChatLine
 }
 
+// avatarChatReading lets one ReadAvatarChat run at a time. The read pool has four connections (db.go), and requests that
+// hold AccountsMu need one of them: four long reads at once would make every player wait again.
+var avatarChatReading sync.Mutex
+
 // ReadAvatarChat reads aid's chat lines so far. It can take seconds: call it without any lock, then hand the result to
 // GatherAvatarHistoryLocked, which adds only the lines written since.
 func ReadAvatarChat(aid string) (AvatarChat, error) {
@@ -114,6 +119,8 @@ func ReadAvatarChat(aid string) (AvatarChat, error) {
 	if d == nil {
 		return chat, nil
 	}
+	avatarChatReading.Lock()
+	defer avatarChatReading.Unlock()
 	err := d.View(func(q Querier) error { return readAvatarChat(q, &chat) })
 	return chat, err
 }
