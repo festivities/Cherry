@@ -101,7 +101,7 @@ func handleGuestbookWrite(w http.ResponseWriter, r *http.Request) {
 		RegYmdt: strconv.FormatInt(time.Now().UnixMilli(), 10), Secret: *req.Secret,
 		Blind: false, IsPenalty: false, GuestIsExist: true, Reply: []store.GuestbookReply{}, Look: look,
 	}
-	store.GuestbookEntries = append([]store.SavedGuestbookEntry{entry}, store.GuestbookEntries...)
+	store.AddEntryLocked(entry)
 	err = store.SaveSocialLocked(store.SocialChange{Entries: []string{entry.GuestHistNo}, Scalars: true})
 	if err != nil {
 		store.GuestbookEntries = store.GuestbookEntries[1:]
@@ -299,8 +299,8 @@ func handleGuestbookErase(w http.ResponseWriter, r *http.Request) {
 	}
 	store.SocialMu.Lock()
 	index := -1
-	for i, entry := range store.GuestbookEntries {
-		if entry.HostAvtNo == parts[0] && entry.GuestHistNo == parts[1] {
+	for i := range store.EntryRows(parts[0]) {
+		if entry := &store.GuestbookEntries[i]; entry.GuestHistNo == parts[1] {
 			if actor.Aid != parts[0] && actor.Aid != entry.GuestAvtNo {
 				store.SocialMu.Unlock()
 				httpx.ServeNotFound(w)
@@ -311,11 +311,10 @@ func handleGuestbookErase(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if index >= 0 {
-		previous := append([]store.SavedGuestbookEntry(nil), store.GuestbookEntries...)
-		store.GuestbookEntries = append(store.GuestbookEntries[:index], store.GuestbookEntries[index+1:]...)
+		_, undo := store.TakeEntriesLocked(index)
 		err = store.SaveSocialLocked(store.SocialChange{Entries: []string{parts[1]}})
 		if err != nil {
-			store.GuestbookEntries = previous
+			undo()
 		}
 	}
 	store.SocialMu.Unlock()
@@ -370,8 +369,8 @@ func handleGuestbookReplyWrite(w http.ResponseWriter, r *http.Request) {
 
 	store.SocialMu.Lock()
 	index := -1
-	for i, entry := range store.GuestbookEntries {
-		if entry.HostAvtNo == req.HostAvtNo && entry.GuestHistNo == req.ParentHistNo {
+	for i := range store.EntryRows(req.HostAvtNo) {
+		if store.GuestbookEntries[i].GuestHistNo == req.ParentHistNo {
 			index = i
 			break
 		}

@@ -4,10 +4,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,6 +42,7 @@ func resetAvatarChat(t *testing.T) {
 	defer avatarChatMu.Unlock()
 	avatarChatRooms = map[int64]*avatarChatRoom{}
 	avatarChatPairs = map[[2]uint64]int64{}
+	avatarChatOf = map[uint64][]int64{}
 	avatarChatNext = CherryChatRoomFirst
 	avatarChatHere = map[uint64]avatarChatSeenAt{}
 	avatarChatUnsaved = map[int64]int64{}
@@ -274,6 +277,24 @@ func TestAvatarChatSendPushAndHistory(t *testing.T) {
 	wantList(t, payload, "msgList", 0)
 }
 
+// checkChatRoomsOf compares each member's list of rooms with the registry.
+func checkChatRoomsOf(t *testing.T) {
+	t.Helper()
+	avatarChatMu.Lock()
+	defer avatarChatMu.Unlock()
+	want := map[uint64][]int64{}
+	for _, id := range slices.Sorted(maps.Keys(avatarChatRooms)) {
+		for _, m := range []uint64{avatarChatRooms[id].a, avatarChatRooms[id].b} {
+			want[m] = append(want[m], id)
+		}
+	}
+	got := maps.Clone(avatarChatOf)
+	maps.DeleteFunc(got, func(_ uint64, ids []int64) bool { return len(ids) == 0 })
+	if !maps.EqualFunc(got, want, slices.Equal[[]int64]) {
+		t.Errorf("rooms by member = %v, want %v", got, want)
+	}
+}
+
 // TestAvatarChatRoomCapPerAccount: an account in avatarChatRoomsMax rooms cannot open another, and the refusal makes no room.
 func TestAvatarChatRoomCapPerAccount(t *testing.T) {
 	avSetup(t)
@@ -284,6 +305,8 @@ func TestAvatarChatRoomCapPerAccount(t *testing.T) {
 		avatarChatNext++
 		avatarChatRooms[id] = &avatarChatRoom{a: pair[0], b: pair[1]}
 		avatarChatPairs[pair] = id
+		avatarChatOf[pair[0]] = append(avatarChatOf[pair[0]], id)
+		avatarChatOf[pair[1]] = append(avatarChatOf[pair[1]], id)
 	}
 	avatarChatMu.Unlock()
 	rep, _ := avatarChatCall(acCreate, json.RawMessage(avMembers("9981", "9982")), 9981, true)
@@ -589,6 +612,7 @@ func TestAvatarChatLoadOldAndBadFiles(t *testing.T) {
 	if err := avatarChatRestore(old); err != nil {
 		t.Fatalf("restore old registry: %v", err)
 	}
+	checkChatRoomsOf(t)
 	rep, _ := avatarChatRoomInfo("1960000000", 9981)
 	if info := rep.result.(map[string]any); info["lastMsgSn"] != int64(100) || info["peerAckMsgSn"] != int64(100) {
 		t.Fatalf("old room: lastMsgSn %v peerAckMsgSn %v, want 100 and 100 (the ack clamped)", info["lastMsgSn"], info["peerAckMsgSn"])
@@ -696,6 +720,7 @@ func TestAvatarChatSaveFailureRefuses(t *testing.T) {
 		t.Fatalf("failed open left %d rooms, next %d", len(avatarChatRooms), avatarChatNext)
 	}
 	avatarChatMu.Unlock()
+	checkChatRoomsOf(t)
 
 	failWrites(false)
 	room := avOpen(t, "9981", "9982")

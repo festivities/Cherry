@@ -46,7 +46,7 @@ func handleBrandList(w http.ResponseWriter, r *http.Request) {
 	for _, e := range list {
 		aids = append(aids, e.Aid)
 	}
-	live := store.SuggestLive(aids)
+	live := store.SuggestLive("", aids)
 	has := store.DiaryAuthors(aids)
 	stamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
 	rows := []brandRow{}

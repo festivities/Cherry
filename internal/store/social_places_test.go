@@ -7,9 +7,9 @@ import (
 
 // TestPlacesOf: one key and many keys find the same first rows; missing keys are -1.
 func TestPlacesOf(t *testing.T) {
-	list := []string{"a", "b", "c", "b"}
+	list := []string{"a", "b", "c", "d"} // numbers are unique
 	key := func(s *string) string { return *s }
-	for _, k := range []string{"a", "b", "c", "x"} {
+	for _, k := range []string{"a", "b", "d", "x"} {
 		if got, want := placesOf(list, []string{k}, key)[0], slices.Index(list, k); got != want {
 			t.Errorf("one key %s = %d, want %d", k, got, want)
 		}

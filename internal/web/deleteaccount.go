@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"log"
 	"math/big"
 	"net/http"
@@ -165,31 +166,33 @@ func deleteAccount(acc *store.Account) (err error) {
 	store.SocialMu.Lock()
 	defer store.SocialMu.Unlock()
 
-	// These lists hold every player's rows and every request waits for the two locks, so only a list that has rows of this
-	// avatar is copied (without).
-	keepPosts, posts := without(store.DiaryPosts, func(p *store.DiaryPost) bool { return p.AvatarID == aid })
-	keepBook, book := without(store.GuestbookEntries, func(e *store.SavedGuestbookEntry) bool {
-		return e.HostAvtNo == aid || e.GuestAvtNo == aid
-	})
-	// Comments and likes the account wrote, and those on its own posts, go. Replies it wrote on the kept entries go;
-	// replies on removed entries are inside those entries in the backup.
-	keepComments, comments := without(store.DiaryComments, func(c *store.DiaryComment) bool {
-		return c.CommentAvatarID == aid || c.OwnerAvatarID == aid
-	})
-	keepLikes, likes := without(store.DiaryLikes, func(l *store.DiaryLike) bool {
-		return l.LikeAvatarID == aid || l.OwnerAvatarID == aid
-	})
+	// Everything the avatar has or wrote is found by index (store/rowindex.go): the lists hold every player's rows, and every
+	// request waits for the two locks.
+	postAt := slices.Collect(store.PostRows(aid))
+	entryAt := places(store.EntryRows(aid), store.GuestRows(aid))
+	// The comments and likes the avatar wrote, and those on its posts.
+	comments, likes := []iter.Seq[int]{store.CommenterRows(aid)}, []iter.Seq[int]{store.LikerRows(aid)}
+	for _, i := range postAt {
+		comments = append(comments, store.CommentRows(store.DiaryPosts[i].DiaryNo))
+		likes = append(likes, store.LikeRows(store.DiaryPosts[i].DiaryNo))
+	}
+	commentAt, likeAt := places(comments...), places(likes...)
+	// The replies it wrote in other guestbooks. Only an entry's host and guest can reply, so there should be none outside
+	// entryAt; replies on removed entries are inside those entries in the record.
 	var replies []store.GuestbookReply
-	for i := range keepBook {
-		kept, dropped := without(keepBook[i].Reply, func(r *store.GuestbookReply) bool { return r.ReplyAvtNo == aid })
-		if len(dropped) == 0 {
+	replyAt := map[int][]store.GuestbookReply{} // entry -> its replies as they were
+	for i := range store.GuestbookEntries {
+		e := &store.GuestbookEntries[i]
+		mine := func(r store.GuestbookReply) bool { return r.ReplyAvtNo == aid }
+		if len(e.Reply) == 0 || e.HostAvtNo == aid || e.GuestAvtNo == aid || !slices.ContainsFunc(e.Reply, mine) {
 			continue
 		}
-		if len(book) == 0 && len(replies) == 0 {
-			keepBook = slices.Clone(keepBook) // still the live list, which a failed save must leave as it was
+		replyAt[i] = e.Reply
+		for _, r := range e.Reply {
+			if mine(r) {
+				replies = append(replies, r)
+			}
 		}
-		keepBook[i].Reply = kept
-		replies = append(replies, dropped...)
 	}
 	var rels []store.Friendship // as they were
 	var relAt []int             // their places in store.Friendships
@@ -198,7 +201,9 @@ func deleteAccount(acc *store.Account) (err error) {
 	}
 	var recID int64
 	if archive {
-		rec.Posts, rec.Guestbook, rec.Friendships, rec.Comments, rec.Likes, rec.Replies = posts, book, rels, comments, likes, replies
+		rec.Posts, rec.Guestbook = rowsAt(store.DiaryPosts, postAt), rowsAt(store.GuestbookEntries, entryAt)
+		rec.Comments, rec.Likes = rowsAt(store.DiaryComments, commentAt), rowsAt(store.DiaryLikes, likeAt)
+		rec.Friendships, rec.Replies = rels, replies
 		rec.GuestbookRead = store.GuestbookRead[aid]
 		recID, err = store.InsertAvatarRecordLocked(acc, rec)
 		if err != nil {
@@ -223,11 +228,14 @@ func deleteAccount(acc *store.Account) (err error) {
 	if err != nil {
 		return fail(err)
 	}
-	prevPosts, prevBook := store.DiaryPosts, store.GuestbookEntries
-	prevComments, prevLikes := store.DiaryComments, store.DiaryLikes
+	for i, was := range replyAt { // before the entries move
+		store.GuestbookEntries[i].Reply = slices.DeleteFunc(slices.Clone(was), func(r store.GuestbookReply) bool { return r.ReplyAvtNo == aid })
+	}
+	posts, undoPosts := store.TakePostsLocked(postAt...)
+	book, undoBook := store.TakeEntriesLocked(entryAt...)
+	goneComments, undoComments := store.TakeCommentsLocked(commentAt...)
+	goneLikes, undoLikes := store.TakeLikesLocked(likeAt...)
 	prevRead, hadRead := store.GuestbookRead[aid]
-	store.DiaryPosts, store.GuestbookEntries = keepPosts, keepBook
-	store.DiaryComments, store.DiaryLikes = keepComments, keepLikes
 	delete(store.GuestbookRead, aid)
 	for _, i := range relAt {
 		store.Friendships[i].State = "removed"
@@ -238,10 +246,10 @@ func deleteAccount(acc *store.Account) (err error) {
 	for _, p := range posts {
 		change.Posts = append(change.Posts, p.DiaryNo)
 	}
-	for _, c := range comments {
+	for _, c := range goneComments {
 		change.Comments = append(change.Comments, c.CommentNo)
 	}
-	for _, l := range likes {
+	for _, l := range goneLikes {
 		change.Likes = append(change.Likes, l.LikeNo)
 	}
 	for _, e := range book {
@@ -256,8 +264,13 @@ func deleteAccount(acc *store.Account) (err error) {
 	// The pictures stay (2026-11-21): their rows and files are not touched, so the staff panel shows them and removes them as
 	// before. Their owner is the deleted aid, which no account has again.
 	if err := store.SaveSocialLocked(change); err != nil {
-		store.DiaryPosts, store.GuestbookEntries = prevPosts, prevBook
-		store.DiaryComments, store.DiaryLikes = prevComments, prevLikes
+		undoPosts()
+		undoBook()
+		undoComments()
+		undoLikes()
+		for i, was := range replyAt {
+			store.GuestbookEntries[i].Reply = was
+		}
 		if hadRead {
 			store.GuestbookRead[aid] = prevRead
 		}
@@ -272,22 +285,21 @@ func deleteAccount(acc *store.Account) (err error) {
 	return nil
 }
 
-// without returns list without the rows drop picks, and those rows in order. A list with nothing to drop is returned
-// itself, not a copy.
-func without[T any](list []T, drop func(*T) bool) (kept, dropped []T) {
-	for i := range list {
-		if drop(&list[i]) {
-			dropped = append(dropped, list[i])
-		}
+// places are the places that any of the lookups gives, ascending and once each.
+func places(lookups ...iter.Seq[int]) []int {
+	var all []int
+	for _, l := range lookups {
+		all = slices.AppendSeq(all, l)
 	}
-	if len(dropped) == 0 {
-		return list, nil
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+// rowsAt copies the rows at places.
+func rowsAt[T any](list []T, places []int) []T {
+	var rows []T
+	for _, i := range places {
+		rows = append(rows, list[i])
 	}
-	kept = make([]T, 0, len(list)-len(dropped))
-	for i := range list {
-		if !drop(&list[i]) {
-			kept = append(kept, list[i])
-		}
-	}
-	return kept, dropped
+	return rows
 }

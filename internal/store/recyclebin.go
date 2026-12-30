@@ -126,14 +126,12 @@ func EraseDiaryCommentLocked(i int, aid string) error { return eraseCommentLocke
 
 // eraseCommentLocked is EraseDiaryCommentLocked, with the audit row of a staff removal when audit is set.
 func eraseCommentLocked(i int, aid string, audit *staffAudit) error {
-	prev := DiaryComments
-	gone := prev[i]
-	DiaryComments = append(append(make([]DiaryComment, 0, len(prev)-1), prev[:i]...), prev[i+1:]...)
-	err := saveSocialExtraLocked(SocialChange{Comments: []string{gone.CommentNo}}, func(tx *sql.Tx) error {
-		return binCommentsTx(tx, deletedBy(aid, audit), gone)
+	gone, undo := TakeCommentsLocked(i)
+	err := saveSocialExtraLocked(SocialChange{Comments: []string{gone[0].CommentNo}}, func(tx *sql.Tx) error {
+		return binCommentsTx(tx, deletedBy(aid, audit), gone...)
 	}, audit)
 	if err != nil {
-		DiaryComments = prev
+		undo()
 	}
 	return err
 }

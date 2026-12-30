@@ -132,6 +132,7 @@ var (
 	avatarChatMu    sync.Mutex
 	avatarChatRooms = map[int64]*avatarChatRoom{}
 	avatarChatPairs = map[[2]uint64]int64{} // members (low, high) -> room id
+	avatarChatOf    = map[uint64][]int64{}  // member -> its rooms, by id
 	avatarChatNext  = CherryChatRoomFirst
 	avatarChatHere  = map[uint64]avatarChatSeenAt{} // member -> where they were last seen (memory only)
 	// avatarChatUnsaved maps a room whose serial a failed send advanced to the newest serial the database still holds. The
@@ -353,11 +354,17 @@ func avatarChatOpen(members []avatarChatUser, aid uint64) (tcReply, int64) {
 		avatarChatNext++
 		avatarChatRooms[id] = &avatarChatRoom{a: pair[0], b: pair[1]}
 		avatarChatPairs[pair] = id
+		for _, m := range pair {
+			avatarChatOf[m] = append(avatarChatOf[m], id) // the newest room has the highest id
+		}
 		if err := avatarChatSaveLocked(id, nil, 0); err != nil {
 			// Not persisted, so the id must not be handed out: take the room back and refuse the open.
 			avatarChatNext--
 			delete(avatarChatRooms, id)
 			delete(avatarChatPairs, pair)
+			for _, m := range pair {
+				avatarChatOf[m] = avatarChatOf[m][:len(avatarChatOf[m])-1]
+			}
 			return avatarChatErr(acInternal), 0
 		}
 	}
@@ -484,20 +491,18 @@ func avatarChatRestore(book store.ChatRoomBook) error {
 	avatarChatMu.Lock()
 	defer avatarChatMu.Unlock()
 	avatarChatRooms, avatarChatPairs, avatarChatNext = rooms, pairs, next
+	avatarChatOf = map[uint64][]int64{}
+	for _, id := range slices.Sorted(maps.Keys(rooms)) {
+		for _, m := range []uint64{rooms[id].a, rooms[id].b} {
+			avatarChatOf[m] = append(avatarChatOf[m], id)
+		}
+	}
 	avatarChatUnsaved = map[int64]int64{} // the book is the database's: nothing is unsaved
 	return nil
 }
 
-// avatarChatRoomCount is how many rooms aid is in (under avatarChatMu). It runs only when a room is created.
-func avatarChatRoomCount(aid uint64) int {
-	n := 0
-	for _, r := range avatarChatRooms {
-		if r.a == aid || r.b == aid {
-			n++
-		}
-	}
-	return n
-}
+// avatarChatRoomCount is how many rooms aid is in (under avatarChatMu).
+func avatarChatRoomCount(aid uint64) int { return len(avatarChatOf[aid]) }
 
 // avatarChatRoomOf is the room roomID names when aid is one of its members, and the id parsed from roomID (0 when it is
 // not a number). Caller holds avatarChatMu.
@@ -737,15 +742,11 @@ func avatarChatPush(roomID int64, to, sender uint64, sn int64, banner string) lo
 func avatarChatListRows(aid uint64) []avatarChatListed {
 	var cands []avatarChatListed
 	avatarChatMu.Lock()
-	var own []int64
-	for id, r := range avatarChatRooms {
-		if (r.a == aid || r.b == aid) && len(r.msgs) > 0 {
-			own = append(own, id)
-		}
-	}
-	slices.Sort(own)
-	for _, id := range own {
+	for _, id := range avatarChatOf[aid] {
 		r := avatarChatRooms[id]
+		if len(r.msgs) == 0 {
+			continue
+		}
 		if sn, deleted := r.hid[aid]; deleted && r.lastSn <= sn {
 			continue
 		}

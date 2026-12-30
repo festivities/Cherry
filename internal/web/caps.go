@@ -59,7 +59,7 @@ func postsToday(aid string, day int64) int {
 // entriesToday counts the guestbook entries aid wrote on day. Caller holds SocialMu.
 func entriesToday(aid string, day int64) int {
 	n := 0
-	for i := range store.GuestbookEntries {
+	for i := range store.GuestRows(aid) {
 		e := &store.GuestbookEntries[i]
 		if e.GuestAvtNo == aid && onGameDay(e.RegYmdt, day) {
 			n++
@@ -71,7 +71,7 @@ func entriesToday(aid string, day int64) int {
 // commentsToday counts the diary comments aid wrote on day. Caller holds SocialMu.
 func commentsToday(aid string, day int64) int {
 	n := 0
-	for i := range store.DiaryComments {
+	for i := range store.CommenterRows(aid) {
 		c := &store.DiaryComments[i]
 		if c.CommentAvatarID == aid && onGameDay(c.Date, day) {
 			n++
@@ -83,7 +83,7 @@ func commentsToday(aid string, day int64) int {
 // likesToday counts the diary likes aid made on day. Caller holds SocialMu.
 func likesToday(aid string, day int64) int {
 	n := 0
-	for i := range store.DiaryLikes {
+	for i := range store.LikerRows(aid) {
 		l := &store.DiaryLikes[i]
 		if l.LikeAvatarID == aid && onGameDay(l.Date, day) {
 			n++

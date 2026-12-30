@@ -101,12 +101,11 @@ func wearing(acc store.AccountSnapshot, look *store.GuestbookLook) store.Account
 }
 
 // guestbookLookByKey finds the look with key among the Guestbook entries acc wrote.
-// ponytail: scans every entry, as the list route does; index the looks by avatar if the Guestbook grows tenfold.
 func guestbookLookByKey(acc store.AccountSnapshot, key string) (thumbs.AvatarLook, bool) {
 	var looks []*store.GuestbookLook
 	store.SocialMu.Lock()
-	for i := range store.GuestbookEntries {
-		if e := &store.GuestbookEntries[i]; e.Look != nil && e.GuestAvtNo == acc.Aid {
+	for i := range store.GuestRows(acc.Aid) {
+		if e := &store.GuestbookEntries[i]; e.Look != nil {
 			looks = append(looks, e.Look)
 		}
 	}

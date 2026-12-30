@@ -485,12 +485,7 @@ func RoomDecorInfo(r *http.Request, aid, level string) map[string]any {
 	if aid == "" {
 		acc = store.AccountByTokenLocked(httpx.CookieValue(r, "AV_AUTH"))
 	} else {
-		for _, a := range store.AllAccountsLocked() {
-			if a.Aid == aid {
-				acc = a
-				break
-			}
-		}
+		acc = store.AccountByAidLocked(aid)
 	}
 	if acc == nil || EnsureRoomLocked(acc) != nil {
 		return nil

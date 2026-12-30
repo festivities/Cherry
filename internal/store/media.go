@@ -429,32 +429,32 @@ func EraseDiaryPost(aid, no string) error {
 // erasePostLocked moves diary post no of aid with its comments, its likes and the pictures only it named to the Recycle Bin, in one
 // save (with audit when set). found is false when the post is not aid's (nothing is saved). Caller holds AccountsMu and SocialMu.
 func erasePostLocked(aid, no string, audit *staffAudit) (found bool, err error) {
-	i := slices.IndexFunc(DiaryPosts, func(p DiaryPost) bool { return p.DiaryNo == no && p.AvatarID == aid })
+	i := -1
+	for at := range PostRows(aid) {
+		if DiaryPosts[at].DiaryNo == no {
+			i = at
+			break
+		}
+	}
 	if i < 0 {
 		return false, nil
 	}
-	prevPosts, prevComments, prevLikes := DiaryPosts, DiaryComments, DiaryLikes
 	var comments, likes []string
-	var goneComments []DiaryComment
-	var goneLikes []DiaryLike
-	keptComments := []DiaryComment{}
-	for _, c := range prevComments {
-		if c.OwnerAvatarID == aid && c.DiaryNo == no {
-			comments, goneComments = append(comments, c.CommentNo), append(goneComments, c)
-		} else {
-			keptComments = append(keptComments, c)
+	var commentAt, likeAt []int
+	for at := range CommentRows(no) {
+		if c := &DiaryComments[at]; c.OwnerAvatarID == aid {
+			comments, commentAt = append(comments, c.CommentNo), append(commentAt, at)
 		}
 	}
-	keptLikes := []DiaryLike{}
-	for _, l := range prevLikes {
-		if l.OwnerAvatarID == aid && l.DiaryNo == no {
-			likes, goneLikes = append(likes, l.LikeNo), append(goneLikes, l)
-		} else {
-			keptLikes = append(keptLikes, l)
+	for at := range LikeRows(no) {
+		if l := &DiaryLikes[at]; l.OwnerAvatarID == aid {
+			likes, likeAt = append(likes, l.LikeNo), append(likeAt, at)
 		}
 	}
-	gone := prevPosts[i]
-	DiaryPosts, DiaryComments, DiaryLikes = slices.Delete(slices.Clone(prevPosts), i, i+1), keptComments, keptLikes
+	gonePosts, undoPosts := TakePostsLocked(i)
+	goneComments, undoComments := TakeCommentsLocked(commentAt...)
+	goneLikes, undoLikes := TakeLikesLocked(likeAt...)
+	gone := gonePosts[0]
 	media, err := unusedMediaLocked(aid, []DiaryPost{gone})
 	if err == nil {
 		err = saveSocialExtraLocked(SocialChange{Posts: []string{no}, Comments: comments, Likes: likes}, func(tx *sql.Tx) error {
@@ -463,7 +463,9 @@ func erasePostLocked(aid, no string, audit *staffAudit) (found bool, err error) 
 		}, audit)
 	}
 	if err != nil {
-		DiaryPosts, DiaryComments, DiaryLikes = prevPosts, prevComments, prevLikes
+		undoPosts()
+		undoComments()
+		undoLikes()
 	}
 	return true, err
 }

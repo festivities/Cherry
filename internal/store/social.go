@@ -391,6 +391,10 @@ func placesOf[T any](list []T, keys []string, key func(*T) string) []int {
 	at := make([]int, len(keys))
 	if len(keys) == 1 { // nearly every save
 		at[0] = -1
+		if n := len(list); n > 0 && key(&list[n-1]) == keys[0] { // a new comment or like is the last
+			at[0] = n - 1
+			return at
+		}
 		for i := range list {
 			if key(&list[i]) == keys[0] {
 				at[0] = i

@@ -25,8 +25,9 @@ type shopMemo struct {
 	deals func() dealSet
 	pools func() gachaPools
 
-	mu   sync.Mutex
-	tabs map[string]func() string // clothing tab replies (fashionTab)
+	mu    sync.Mutex
+	tabs  map[string]func() string  // clothing tab replies (fashionTab)
+	gifts map[string]func() giftDay // the Gift Shop's day (giftDayOf)
 }
 
 var (
@@ -50,6 +51,7 @@ func memoAt(now time.Time) *shopMemo {
 			deals: sync.OnceValue(func() dealSet { return drawDeals(now) }),
 			pools: sync.OnceValue(buildGachaPools),
 			tabs:  map[string]func() string{},
+			gifts: map[string]func() giftDay{},
 		}
 	}
 	return shopMemoNow
@@ -57,12 +59,21 @@ func memoAt(now time.Time) *shopMemo {
 
 // tab returns the reply kept under key, built by build the first time. Keys must come from a fixed set.
 func (m *shopMemo) tab(key string, build func() string) string {
-	m.mu.Lock()
-	f := m.tabs[key]
+	return kept(&m.mu, m.tabs, key, build)
+}
+
+// gift is tab for the Gift Shop's day.
+func (m *shopMemo) gift(key string, build func() giftDay) giftDay {
+	return kept(&m.mu, m.gifts, key, build)
+}
+
+func kept[T any](mu *sync.Mutex, in map[string]func() T, key string, build func() T) T {
+	mu.Lock()
+	f := in[key]
 	if f == nil {
 		f = sync.OnceValue(build)
-		m.tabs[key] = f
+		in[key] = f
 	}
-	m.mu.Unlock()
+	mu.Unlock()
 	return f()
 }

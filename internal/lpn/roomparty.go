@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"log"
 	"maps"
-	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strconv"
@@ -1875,28 +1874,20 @@ func HandleRandomGardenHost(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteObj(w, map[string]any{"result": map[string]any{"hostAvatarId": host}})
 }
 
-// randomRoomHost picks a random account other than exclude that lets everyone visit and that the Global switches allow, once
-// per aid (an account may hold several token aliases). ok is false when there is no such account.
+// randomRoomHost picks a random account other than exclude that lets everyone visit and that the Global switches allow. ok is
+// false when there is no such account.
 func randomRoomHost(exclude string) (string, bool) {
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
 	viewer := store.AccountByAidLocked(exclude)
-	seen := map[string]bool{}
-	var aids []string
-	for _, acc := range store.AllAccountsLocked() {
-		if acc == nil || acc.Aid == exclude || acc.Aid == "0" || !store.ValidAvatarID(acc.Aid) || seen[acc.Aid] {
-			continue
-		}
-		seen[acc.Aid] = true
-		if !store.PrivacyOnLocked(acc, store.PrivacyVisit) || !store.MayMeetGlobally(viewer, acc, store.PrivacyGlobalVisit, store.PrivacyOnGlobalVisit) {
-			continue
-		}
-		aids = append(aids, acc.Aid)
-	}
-	if len(aids) == 0 {
+	acc := store.RandomAccountLocked(func(acc *store.Account) bool {
+		return acc.Aid != exclude && acc.Aid != "0" && store.ValidAvatarID(acc.Aid) && store.PrivacyOnLocked(acc, store.PrivacyVisit) &&
+			store.MayMeetGlobally(viewer, acc, store.PrivacyGlobalVisit, store.PrivacyOnGlobalVisit)
+	})
+	if acc == nil {
 		return "", false
 	}
-	return aids[rand.IntN(len(aids))], true
+	return acc.Aid, true
 }
 
 // Pets in a Room Party. Scene 303 skips the HTTP pet loads (NaMyRoomBaseScene::

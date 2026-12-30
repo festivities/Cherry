@@ -33,17 +33,11 @@ func CodeHash(code string) string {
 }
 
 // IdentityAccountLocked returns the account of a provider identity, or nil. Caller holds AccountsMu.
-// ponytail: linear scan; index by identity when the account table grows.
 func IdentityAccountLocked(identity string) *Account {
 	if identity == "" {
 		return nil
 	}
-	for _, acc := range accountList {
-		if acc.Identity == identity {
-			return acc
-		}
-	}
-	return nil
+	return foundByIdentity.find(identity, func(a *Account) bool { return a.Identity == identity })
 }
 
 // IdentityBanned reports whether a provider identity's account is banned (the callback refuses it before any ticket).
@@ -104,18 +98,14 @@ func MintIdentityCode(identity, codeHash string, mayCreate bool) (aid string, is
 // The newest sign-in wins, as on LINE's servers (client string 10066: "The same account has been used on another device"):
 // it ends every earlier login of the account and every other code (endLoginsLocked), then OnTakeover tells the older
 // device and closes its live connections. Only a fresh Discord sign-in (exchange) brings an older device back.
-// ponytail: linear scan over accounts; index the hashes when the account table grows.
 func CodeLogin(code string) (string, error) {
 	h := CodeHash(code)
 	AccountsMu.Lock()
-	var acc *Account
-	for _, a := range accountList {
-		for _, stored := range a.CodeHashes {
-			if subtle.ConstantTimeCompare([]byte(stored), []byte(h)) == 1 {
-				acc = a
-			}
-		}
-	}
+	acc := foundByCode.find(h, func(a *Account) bool {
+		return slices.ContainsFunc(a.CodeHashes, func(stored string) bool {
+			return subtle.ConstantTimeCompare([]byte(stored), []byte(h)) == 1
+		})
+	})
 	if acc == nil {
 		AccountsMu.Unlock()
 		return "", ErrUnknownCode

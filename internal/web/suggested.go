@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -37,9 +38,10 @@ type newbieRow struct {
 // the next rebuild.
 type suggestSnapshot struct {
 	built    time.Time
-	accounts []store.SuggestCandidate
-	index    map[string]int      // avatar id -> position in accounts
-	friends  map[string][]string // accepted friendships, both directions
+	accounts []store.SuggestCandidate // the last connected first
+	index    map[string]int           // avatar id -> position in accounts
+	friends  map[string][]string      // accepted friendships, both directions
+	blockers map[string][]string      // avatar id -> who blocked it
 }
 
 // suggestStale is how old a snapshot may be before the next request rebuilds it.
@@ -76,9 +78,14 @@ func buildSuggestSnapshot(now time.Time) *suggestSnapshot {
 		accounts: pool,
 		index:    make(map[string]int, len(pool)),
 		friends:  make(map[string][]string, 2*len(edges)),
+		blockers: map[string][]string{},
 	}
+	slices.SortStableFunc(pool, func(a, b store.SuggestCandidate) int { return b.Connected.Compare(a.Connected) })
 	for i, c := range pool {
 		s.index[c.Aid] = i
+		for _, b := range c.Blocked {
+			s.blockers[b] = append(s.blockers[b], c.Aid)
+		}
 	}
 	for _, e := range edges {
 		s.friends[e[0]] = append(s.friends[e[0]], e[1])
@@ -103,6 +110,9 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 	rules := economy.SuggestRulesInUse()
 	snap := suggestSnapshotAt(now)
 	rel := store.SuggestRelationsOf(viewer.Aid)
+	for _, aid := range snap.blockers[viewer.Aid] {
+		rel.Excluded[aid] = true
+	}
 	official := economy.OfficialAidSet()
 	excluded := func(aid string) bool { return rel.Excluded[aid] || official[aid] }
 	windowSecs := int64(rules.RotateMinutes * 60)
@@ -161,7 +171,10 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 		activeSince := now.Add(-time.Duration(rules.ActiveHours) * time.Hour)
 		newSince := now.Add(-time.Duration(rules.NewAccountDays) * 24 * time.Hour).UnixMilli()
 		for _, c := range snap.accounts {
-			if c.Connected.IsZero() || c.Connected.Before(activeSince) || taken[c.Aid] || excluded(c.Aid) { // cheap checks first
+			if c.Connected.IsZero() || c.Connected.Before(activeSince) {
+				break // so are all after it
+			}
+			if taken[c.Aid] || excluded(c.Aid) {
 				continue
 			}
 			fill = append(fill, suggestPick{
@@ -199,7 +212,7 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 	for _, p := range fill {
 		aids = append(aids, p.c.Aid)
 	}
-	live := store.SuggestLive(aids)
+	live := store.SuggestLive(viewer.Aid, aids) // also drops who blocked the viewer since the snapshot
 	rows := make([]newbieRow, 0, len(aids))
 	for _, p := range fof {
 		if live[p.c.Aid] {

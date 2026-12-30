@@ -85,23 +85,16 @@ func shareableLocked(owner, diaryNo string) (store.DiaryPost, bool) {
 }
 
 // scrapPrepLocked reads, for each post, its original (shared posts only) and how often it was shared. Caller holds
-// SocialMu. ponytail: one pass over every post per page; index shares per original if the post list grows large.
+// SocialMu.
 func scrapPrepLocked(items []store.DiaryPost) (origs []scrapOrig, counts []int) {
 	origs = make([]scrapOrig, len(items))
 	counts = make([]int, len(items))
-	index := make(map[string]int, len(items))
 	for i, p := range items {
-		index[p.AvatarID+"/"+p.DiaryNo] = i
+		for range store.ShareRows(p.AvatarID, p.DiaryNo) {
+			counts[i]++
+		}
 		if p.ScrapDiaryNo != "" {
 			origs[i].post, origs[i].ok = shareableLocked(p.ScrapAvatarID, p.ScrapDiaryNo)
-		}
-	}
-	for _, p := range store.DiaryPosts {
-		if p.ScrapDiaryNo == "" {
-			continue
-		}
-		if i, hit := index[p.ScrapAvatarID+"/"+p.ScrapDiaryNo]; hit {
-			counts[i]++
 		}
 	}
 	return origs, counts
@@ -305,7 +298,8 @@ func handleScrapList(w http.ResponseWriter, r *http.Request) {
 	store.SocialMu.Lock()
 	var shares []store.DiaryPost
 	total := 0
-	for _, p := range store.DiaryPosts { // newest first
+	for i := range store.ShareRows(parts[0], parts[1]) { // newest first
+		p := store.DiaryPosts[i]
 		if p.ScrapAvatarID != parts[0] || p.ScrapDiaryNo != parts[1] || p.Blind || p.OpenState != "public" {
 			continue
 		}

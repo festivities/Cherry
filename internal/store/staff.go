@@ -469,12 +469,11 @@ func RemovePlayerGuestbookEntry(id int64, no, reason, actor string) error {
 	if i < 0 {
 		return ErrNoItem
 	}
-	host := GuestbookEntries[i].HostAvtNo
-	prev := GuestbookEntries
-	GuestbookEntries = slices.Delete(slices.Clone(prev), i, i+1)
+	gone, undo := TakeEntriesLocked(i)
+	host := gone[0].HostAvtNo
 	audit := staffAudit{actor, "remove-guestbook", playerTarget(id), map[string]any{"aid": acc.Aid, "number": no, "host": host, "reason": reason}}
 	if err := saveSocialAuditedLocked(SocialChange{Entries: []string{no}}, audit); err != nil {
-		GuestbookEntries = prev
+		undo()
 		return err
 	}
 	return nil

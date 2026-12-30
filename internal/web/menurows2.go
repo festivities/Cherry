@@ -128,7 +128,7 @@ type bestPost struct {
 // distinct player other than the post's owner who likes the post adds cfg.BestLikePoints, each who commented on it
 // adds cfg.BestCommentPoints. With cfg.BestWindowHours > 0 only posts made within that many hours count; the window
 // is on the wall clock, like a post's RegDate (social.go), not the game clock. Caller holds store.SocialMu.
-// ponytail: scans every like and comment per call (fine at a few thousand posts); keep per-post counters if it shows.
+// It reads the posts of the window with their likes and comments, not the whole Diary.
 func bestRankLocked(cfg *economy.NewsConfig, keep func(store.DiaryPost) bool) []bestPost {
 	since := int64(0)
 	if cfg.BestWindowHours > 0 {
@@ -139,10 +139,11 @@ func bestRankLocked(cfg *economy.NewsConfig, keep func(store.DiaryPost) bool) []
 		seq uint64
 	}
 	var found []*candidate
-	byNo := make(map[string]*candidate)
-	for _, post := range store.DiaryPosts {
+	seen := map[string]bool{} // who counted already for the post and kind of activity at hand
+	for i := range store.PostsSince(since) {
+		post := &store.DiaryPosts[i]
 		seq, err := strconv.ParseUint(post.DiaryNo, 10, 64)
-		if err != nil || !keep(post) {
+		if err != nil || !keep(*post) {
 			continue
 		}
 		if since > 0 {
@@ -150,30 +151,24 @@ func bestRankLocked(cfg *economy.NewsConfig, keep func(store.DiaryPost) bool) []
 				continue
 			}
 		}
-		c := &candidate{bestPost{post: post}, seq}
+		c := &candidate{bestPost{post: *post}, seq}
 		found = append(found, c)
-		byNo[post.DiaryNo] = c
-	}
-	type actorKey struct {
-		diaryNo, actor string
-		comment        bool
-	}
-	seen := make(map[actorKey]bool)
-	add := func(key actorKey, points int) {
-		c := byNo[key.diaryNo]
-		if c == nil || points == 0 || key.actor == "" || key.actor == c.post.AvatarID || seen[key] {
-			return
+		add := func(actor string, points int) {
+			if points != 0 && actor != "" && actor != post.AvatarID && !seen[actor] {
+				seen[actor] = true
+				c.score += points
+			}
 		}
-		seen[key] = true
-		c.score += points
-	}
-	for _, like := range store.DiaryLikes {
-		if like.LikeType > 0 { // an unlike deletes the row; 0 would be one anyway
-			add(actorKey{like.DiaryNo, like.LikeAvatarID, false}, cfg.BestLikePoints)
+		clear(seen)
+		for j := range store.LikeRows(post.DiaryNo) {
+			if like := &store.DiaryLikes[j]; like.LikeType > 0 { // an unlike deletes the row; 0 would be one anyway
+				add(like.LikeAvatarID, cfg.BestLikePoints)
+			}
 		}
-	}
-	for _, comment := range store.DiaryComments {
-		add(actorKey{comment.DiaryNo, comment.CommentAvatarID, true}, cfg.BestCommentPoints)
+		clear(seen)
+		for j := range store.CommentRows(post.DiaryNo) {
+			add(store.DiaryComments[j].CommentAvatarID, cfg.BestCommentPoints)
+		}
 	}
 	sort.Slice(found, func(i, j int) bool {
 		if found[i].score != found[j].score {

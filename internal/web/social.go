@@ -531,12 +531,13 @@ func handleFriendRemove(w http.ResponseWriter, r *http.Request) {
 	removed := []string{}
 	store.SocialMu.Lock()
 	prevRemoved, prevMarked := store.FriendRemoved, store.FriendBookmarked
-	prevFriendships := append([]store.Friendship(nil), store.Friendships...)
+	var undo []func()
 	var changed [][2]string
 	scalarsChanged := false
 	for _, aid := range aids {
 		if i := store.FriendshipIndex(actor.Aid, aid, ""); i >= 0 {
 			if store.Friendships[i].State != "removed" {
+				undo = append(undo, store.UndoFriendLocked(i))
 				store.Friendships[i].State = "removed"
 				changed = append(changed, [2]string{actor.Aid, aid})
 			}
@@ -561,7 +562,9 @@ func handleFriendRemove(w http.ResponseWriter, r *http.Request) {
 		err = store.SaveSocialLocked(store.SocialChange{Friends: changed, Scalars: scalarsChanged})
 		if err != nil {
 			store.FriendRemoved, store.FriendBookmarked = prevRemoved, prevMarked
-			store.Friendships = prevFriendships
+			for _, u := range undo {
+				u()
+			}
 			removed = nil
 		}
 	}
@@ -756,9 +759,10 @@ func handleChatBlock(w http.ResponseWriter, r *http.Request) {
 	// Mark any existing friendship removed, or record a "removed" tombstone for strangers so
 	// unblocking later emits status:-1 in sync/friends to clear status=4 from artsdata.db.
 	store.SocialMu.Lock()
-	prevFriendships := append([]store.Friendship(nil), store.Friendships...)
 	socialChanged := false
-	if i := store.FriendshipIndex(actor.Aid, aid, ""); i >= 0 {
+	i := store.FriendshipIndex(actor.Aid, aid, "")
+	undo := store.UndoFriendLocked(i)
+	if i >= 0 {
 		if store.Friendships[i].State != "removed" {
 			store.Friendships[i].State = "removed"
 			socialChanged = true
@@ -770,7 +774,7 @@ func handleChatBlock(w http.ResponseWriter, r *http.Request) {
 	if socialChanged {
 		err = store.SaveSocialLocked(store.SocialChange{Friends: [][2]string{{actor.Aid, aid}}})
 		if err != nil {
-			store.Friendships = prevFriendships
+			undo()
 		}
 	}
 	store.SocialMu.Unlock()
@@ -1510,7 +1514,7 @@ func insertDiaryPostLocked(post *store.DiaryPost) bool {
 	}
 	store.NextDiaryNo++
 	post.DiaryNo = strconv.FormatUint(store.NextDiaryNo, 10)
-	store.DiaryPosts = append([]store.DiaryPost{*post}, store.DiaryPosts...)
+	store.AddPostLocked(*post)
 	if err := store.SaveSocialLocked(store.SocialChange{Posts: []string{post.DiaryNo}, Scalars: true}); err != nil {
 		store.DiaryPosts = store.DiaryPosts[1:]
 		store.NextDiaryNo--
@@ -2019,8 +2023,8 @@ func handleFriendAccept(w http.ResponseWriter, r *http.Request) {
 
 func acceptFriendNews(w http.ResponseWriter, actor, actorName, other string) {
 	store.SocialMu.Lock()
-	prev := append([]store.Friendship(nil), store.Friendships...)
 	i := store.FriendshipIndex(actor, other, "")
+	undo := store.UndoFriendLocked(i)
 	switch {
 	case i >= 0 && store.Friendships[i].State == "accepted":
 		store.SocialMu.Unlock()
@@ -2042,7 +2046,7 @@ func acceptFriendNews(w http.ResponseWriter, actor, actorName, other string) {
 	store.Friendships[i].State = "accepted"
 	err := store.SaveSocialLocked(store.SocialChange{Friends: [][2]string{{actor, other}}})
 	if err != nil {
-		store.Friendships = prev
+		undo()
 	}
 	store.SocialMu.Unlock()
 	if err != nil {
@@ -2076,8 +2080,8 @@ func incomingFriendRequestsLocked(aid string) int {
 // setFriendship handles a real-account apply (accept=false) or accept (accept=true) by actor toward other.
 func setFriendship(w http.ResponseWriter, actor, actorName, other string, accept bool) {
 	store.SocialMu.Lock()
-	prev := append([]store.Friendship(nil), store.Friendships...)
 	i := store.FriendshipIndex(actor, other, "")
+	undo := store.UndoFriendLocked(i)
 	if refusal := friendRefusalLocked(actor, other, accept, i); refusal != "" {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusBadRequest, refusal)
@@ -2104,7 +2108,7 @@ func setFriendship(w http.ResponseWriter, actor, actorName, other string, accept
 	}
 	err := store.SaveSocialLocked(store.SocialChange{Friends: [][2]string{{actor, other}}})
 	if err != nil {
-		store.Friendships = prev
+		undo()
 	}
 	ifrd := 0
 	if err == nil && notifyType == "FRR" {
@@ -2141,8 +2145,8 @@ func setFriendship(w http.ResponseWriter, actor, actorName, other string, accept
 // Enforces the caller's friend limit (not the official account's) and stays idempotent when already friends.
 func autoAcceptOfficialFriendship(w http.ResponseWriter, actor, actorName, other string) {
 	store.SocialMu.Lock()
-	prev := append([]store.Friendship(nil), store.Friendships...)
 	i := store.FriendshipIndex(actor, other, "")
+	undo := store.UndoFriendLocked(i)
 	if i >= 0 && store.Friendships[i].State == "accepted" {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusOK, `{"result":1}`)
@@ -2161,7 +2165,7 @@ func autoAcceptOfficialFriendship(w http.ResponseWriter, actor, actorName, other
 	}
 	err := store.SaveSocialLocked(store.SocialChange{Friends: [][2]string{{actor, other}}})
 	if err != nil {
-		store.Friendships = prev
+		undo()
 	}
 	store.SocialMu.Unlock()
 	if err != nil {

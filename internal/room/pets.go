@@ -98,15 +98,11 @@ func petAccount(w http.ResponseWriter, r *http.Request) *store.Account {
 func PetsOfAid(aid string) []store.PetItem {
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
-	for _, acc := range store.AllAccountsLocked() {
-		if acc.Aid == aid {
-			if EnsurePetsLocked(acc) != nil {
-				return nil
-			}
-			return slices.Clone(acc.Pets)
-		}
+	acc := store.AccountByAidLocked(aid)
+	if acc == nil || EnsurePetsLocked(acc) != nil {
+		return nil
 	}
-	return nil
+	return slices.Clone(acc.Pets)
 }
 
 // petRepRow is the ResRepresentPetInfo element (ints as ints, ids as strings:

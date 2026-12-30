@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"cherry/internal/httpx"
@@ -134,21 +135,53 @@ const (
 	giftGradeNormal  = "N"
 )
 
+// giftDay is what one category's Gift Shop has for one species on one game day: every item that may be given, where each is
+// in the catalog, and the items in the day's draw (dayRank), animated and not. Shared by every request: read only.
+type giftDay struct {
+	giftable      []shopItem
+	at            map[string]int
+	premium, rest []shopItem
+}
+
+// giftDayOf is the day of category cat ("DRESS", "ROOM") for a species, kept with the other shop values (shopmemo.go).
+func giftDayOf(cat string, animal bool, now time.Time) giftDay {
+	return memoAt(now).gift(fmt.Sprint(cat, animal), func() giftDay {
+		list := loadCatalog().fashion
+		if cat == "ROOM" {
+			list = loadCatalog().interior
+		}
+		day := AttendDayKey(now)
+		g := giftDay{at: map[string]int{}}
+		var ranked []dealRanked
+		for _, it := range list {
+			if !itemcode.Fits(animal, it.Code) {
+				continue // a shop shows the viewer's own species; the other's gifts go through its wish list
+			}
+			if _, ok := giftCatalogItem(it.Code, now); ok {
+				g.at[it.Code] = len(g.giftable)
+				g.giftable = append(g.giftable, it)
+				ranked = append(ranked, dealRanked{code: it.Code, rank: dayRank(day, it.Code)})
+			}
+		}
+		slices.SortFunc(ranked, func(a, b dealRanked) int { return cmp.Compare(a.rank, b.rank) })
+		for _, d := range ranked {
+			if it := g.giftable[g.at[d.code]]; it.Animated {
+				g.premium = append(g.premium, it)
+			} else {
+				g.rest = append(g.rest, it)
+			}
+		}
+		return g
+	})
+}
+
 // giftShopSelection is one category's Gift Shop: the giftable deals of the day, the most-wished items (BEST), a daily
 // pick of animated items (PREMIUM) and a daily pick of the rest, each item once. The whole catalog went out until
 // 2026-11-28 (19,385 clothing rows, 9.2 MB, 1 to 8 s to build): phones timed out and the shop stayed empty. The client
 // has no paging for this list (ReqGiftShopItemList 0x1b97f60 sends only the category and tab).
-// ponytail: recomputed per request (a sha256 per catalog item, one pass over the accounts); cache per game day if it shows.
-func giftShopSelection(list []shopItem, deals dealSet, now time.Time) ([]shopItem, map[string]string) {
+func giftShopSelection(g giftDay, deals dealSet) ([]shopItem, map[string]string) {
 	counts := giftShopRows()
 	wished := wishCounts()
-	day := AttendDayKey(now)
-	var giftable []shopItem
-	for _, it := range list {
-		if _, ok := giftCatalogItem(it.Code, now); ok {
-			giftable = append(giftable, it)
-		}
-	}
 	grades := map[string]string{}
 	var out []shopItem
 	take := func(cands []shopItem, n int, grade func(shopItem) string) {
@@ -170,22 +203,49 @@ func giftShopSelection(list []shopItem, deals dealSet, now time.Time) ([]shopIte
 		}
 		return giftGradeNormal
 	}
-	take(slices.DeleteFunc(slices.Clone(giftable), func(it shopItem) bool { _, d := deals[it.Code]; return !d }), len(deals), byAnimation)
-	best := slices.DeleteFunc(slices.Clone(giftable), func(it shopItem) bool { return wished[it.Code] == 0 })
-	slices.SortStableFunc(best, func(a, b shopItem) int { return cmp.Compare(wished[b.Code], wished[a.Code]) })
-	take(best, counts.Best, func(shopItem) string { return giftGradeBest })
-	rank := make(map[string]uint64, len(giftable))
-	for _, it := range giftable {
-		rank[it.Code] = dayRank(day, it.Code)
+	var onDeal, best []shopItem
+	for code := range deals {
+		if i, ok := g.at[code]; ok {
+			onDeal = append(onDeal, g.giftable[i])
+		}
 	}
-	slices.SortFunc(giftable, func(a, b shopItem) int { return cmp.Compare(rank[a.Code], rank[b.Code]) })
-	take(slices.DeleteFunc(slices.Clone(giftable), func(it shopItem) bool { return !it.Animated }), counts.Premium, byAnimation)
-	take(slices.DeleteFunc(slices.Clone(giftable), func(it shopItem) bool { return it.Animated }), counts.Daily, byAnimation)
+	for code := range wished {
+		if i, ok := g.at[code]; ok {
+			best = append(best, g.giftable[i])
+		}
+	}
+	catalogOrder := func(a, b shopItem) int { return cmp.Compare(g.at[a.Code], g.at[b.Code]) }
+	slices.SortFunc(onDeal, catalogOrder)
+	slices.SortFunc(best, func(a, b shopItem) int {
+		return cmp.Or(cmp.Compare(wished[b.Code], wished[a.Code]), catalogOrder(a, b))
+	})
+	take(onDeal, len(deals), byAnimation)
+	take(best, counts.Best, func(shopItem) string { return giftGradeBest })
+	take(g.premium, counts.Premium, byAnimation)
+	take(g.rest, counts.Daily, byAnimation)
 	return out, grades
 }
 
-// wishCounts counts every account's wish list codes (Account.Wishes, at most four each).
+// wishCountsKeep is how long wishCounts keeps its count: the BEST tab may be that much behind. The tests set 0.
+var wishCountsKeep = time.Minute
+
+var wishCounted struct {
+	sync.Mutex
+	at     time.Time
+	counts map[string]int
+}
+
+// wishCounts counts every account's wish list codes (Account.Wishes, at most four each), once a minute. Read only.
 func wishCounts() map[string]int {
+	wishCounted.Lock()
+	defer wishCounted.Unlock()
+	if wishCounted.counts == nil || time.Since(wishCounted.at) >= wishCountsKeep {
+		wishCounted.counts, wishCounted.at = countWishes(), time.Now()
+	}
+	return wishCounted.counts
+}
+
+func countWishes() map[string]int {
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
 	counts := map[string]int{}
@@ -206,19 +266,14 @@ func HandleGiftShopList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cat, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v4/shop/gift/list/"), "/")
-	c := loadCatalog()
-	var list []shopItem
-	switch cat {
-	case "DRESS":
-		list = c.fashion
-	case "ROOM":
-		list = c.interior
+	if cat != "DRESS" && cat != "ROOM" {
+		httpx.WriteJSON(w, http.StatusOK, emptyItems)
+		return
 	}
+	animal := requesterAnimal(r)
 	now := NowFunc()
 	deals := dealsOn(now)
-	animal := requesterAnimal(r) // a shop shows the viewer's own species; the other's gifts go through its wish list
-	list = slices.DeleteFunc(slices.Clone(list), func(it shopItem) bool { return !itemcode.Fits(animal, it.Code) })
-	items, grades := giftShopSelection(list, deals, now)
+	items, grades := giftShopSelection(giftDayOf(cat, animal, now), deals)
 	rows := make([]map[string]any, 0, len(items))
 	for _, it := range items {
 		row := giftRow(it, r.Host, deals, now)

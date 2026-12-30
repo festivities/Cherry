@@ -485,7 +485,6 @@ func insertAccountLocked(acc *Account) (*Account, error) {
 func forgetAccountLocked(acc *Account) []string {
 	accountList = slices.DeleteFunc(accountList, func(a *Account) bool { return a == acc })
 	delete(accountRows, acc)
-	delete(foundByAid, acc.Aid)
 	pendingTokens = slices.DeleteFunc(pendingTokens, func(p pendingToken) bool { return p.acc == acc })
 	var hashes []string
 	for h, a := range accountsByHash {
@@ -552,18 +551,12 @@ func ValidGuestCode(code string) bool {
 
 // GuestAccountLocked returns the account bound to a device uniqueCode, or nil. A deleted account is not in the store, so
 // it is never returned. Caller holds AccountsMu.
-// ponytail: linear scan; index by guest code hash if the account table grows.
 func GuestAccountLocked(code string) *Account {
 	if code == "" {
 		return nil
 	}
 	h := CodeHash(code)
-	for _, acc := range accountList {
-		if acc.GuestCodeHash == h {
-			return acc
-		}
-	}
-	return nil
+	return foundByCode.find("guest:"+h, func(a *Account) bool { return a.GuestCodeHash == h })
 }
 
 // BindGuestLocked binds a device uniqueCode to acc (the staff tool and tests). A failed save leaves acc as it was.
@@ -700,7 +693,6 @@ func ResetIdentityLocked(acc *Account, lines []LedgerLine) (undo func() error, e
 		delete(accountsByHash, h)
 	}
 	pendingTokens = slices.DeleteFunc(pendingTokens, func(p pendingToken) bool { return p.acc == acc })
-	delete(foundByAid, prev.Aid)
 	own := RandomToken(32)
 	*acc = Account{
 		AccessToken: own, Mid: prev.Mid, AvatarUserID: prev.AvatarUserID, Aid: "0",

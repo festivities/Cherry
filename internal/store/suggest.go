@@ -17,6 +17,7 @@ type SuggestCandidate struct {
 	Created   int64
 	Connected time.Time
 	Profile   ProfileImage
+	Blocked   []string // whom it blocked
 }
 
 // SuggestPool returns every live account (a real avatar, not banned) that may be suggested, in account table order.
@@ -34,7 +35,7 @@ func SuggestPool() []SuggestCandidate {
 		}
 		out = append(out, SuggestCandidate{
 			Aid: acc.Aid, Name: acc.Name, Country: acc.Country, Created: acc.AvatarCreated,
-			Connected: connected, Profile: acc.ProfileImage,
+			Connected: connected, Profile: acc.ProfileImage, Blocked: acc.Blocked, // replaced as a whole, never edited
 		})
 	}
 	return out
@@ -56,7 +57,7 @@ func AcceptedEdges() [][2]string {
 // SuggestRelations is the viewer's live social state for the Suggested tab.
 type SuggestRelations struct {
 	Friends  []string        // the viewer's accepted friends
-	Excluded map[string]bool // the viewer, any avatar with a friendship row with the viewer (any state), blocks either way, the synthetic friend and the retired ids
+	Excluded map[string]bool // the viewer, any avatar with a friendship row with the viewer (any state), whom the viewer blocked, the synthetic friend and the retired ids
 }
 
 // SuggestRelationsOf reads the viewer's relations as they are now.
@@ -70,11 +71,6 @@ func SuggestRelationsOf(viewer string) SuggestRelations {
 	if acc := AccountByAidLocked(viewer); acc != nil {
 		for _, aid := range acc.Blocked {
 			rel.Excluded[aid] = true
-		}
-	}
-	for _, acc := range accountList {
-		if acc.Aid != viewer && slices.Contains(acc.Blocked, viewer) {
-			rel.Excluded[acc.Aid] = true
 		}
 	}
 	SocialMu.Lock()
@@ -98,18 +94,18 @@ func SuggestRelationsOf(viewer string) SuggestRelations {
 	return rel
 }
 
-// SuggestLive returns the avatar ids among aids that are live accounts now (a real avatar, not banned).
-func SuggestLive(aids []string) map[string]bool {
-	want := make(map[string]bool, len(aids))
-	for _, aid := range aids {
-		want[aid] = true
-	}
+// SuggestLive returns the avatar ids among aids that are live accounts now (a real avatar, not banned) and have not blocked
+// viewer ("" = nobody).
+func SuggestLive(viewer string, aids []string) map[string]bool {
 	out := make(map[string]bool, len(aids))
 	AccountsMu.Lock()
 	defer AccountsMu.Unlock()
-	for _, acc := range accountList {
-		if want[acc.Aid] && acc.Aid != "0" && acc.Ban == nil {
-			out[acc.Aid] = true
+	for _, aid := range aids {
+		if aid == "0" || aid == "" {
+			continue
+		}
+		if acc := AccountByAidLocked(aid); acc != nil && acc.Ban == nil && (viewer == "" || !slices.Contains(acc.Blocked, viewer)) {
+			out[aid] = true
 		}
 	}
 	return out

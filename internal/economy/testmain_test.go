@@ -18,6 +18,7 @@ func TestMain(m *testing.M) {
 	}
 	assets.GeneratedItemRoot = dir
 	testutil.InstallArchive()
+	wishCountsKeep = 0 // a wish counts at once
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)

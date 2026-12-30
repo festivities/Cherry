@@ -80,10 +80,8 @@ func likeRows(items []store.DiaryLike) []likeRow {
 func profilePicture(aid string) (img, wb, bg string) {
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
-	for _, acc := range store.AllAccountsLocked() {
-		if acc.Aid == aid {
-			return acc.ProfileImage.Fields()
-		}
+	if acc := store.AccountByAidLocked(aid); acc != nil {
+		return acc.ProfileImage.Fields()
 	}
 	return "", "", ""
 }
@@ -156,7 +154,7 @@ func diaryCountsLocked(owner, diaryNo, viewer string) (comments, likes, mine int
 // walking the list backwards is newest first.
 func commentPageLocked(owner, diaryNo string, lastSeq int64, size int) ([]store.DiaryComment, bool) {
 	var items []store.DiaryComment
-	for i := len(store.DiaryComments) - 1; i >= 0; i-- {
+	for _, i := range slices.Backward(slices.Collect(store.CommentRows(diaryNo))) {
 		c := store.DiaryComments[i]
 		if c.OwnerAvatarID != owner || c.DiaryNo != diaryNo || (lastSeq >= 0 && guestbookSeq(c.CommentNo) >= uint64(lastSeq)) {
 			continue
@@ -172,7 +170,7 @@ func commentPageLocked(owner, diaryNo string, lastSeq int64, size int) ([]store.
 
 // likePageLocked is commentPageLocked for likes; total counts every like on the post. Caller holds SocialMu.
 func likePageLocked(owner, diaryNo string, lastSeq int64, size int) (items []store.DiaryLike, total int, lastData bool) {
-	for i := len(store.DiaryLikes) - 1; i >= 0; i-- {
+	for _, i := range slices.Backward(slices.Collect(store.LikeRows(diaryNo))) {
 		l := store.DiaryLikes[i]
 		if l.OwnerAvatarID != owner || l.DiaryNo != diaryNo {
 			continue
@@ -355,9 +353,13 @@ func handleDiaryCommentErase(w http.ResponseWriter, r *http.Request) {
 	owner, diaryNo, commentNo := parts[0], parts[1], parts[2]
 
 	store.SocialMu.Lock()
-	index := slices.IndexFunc(store.DiaryComments, func(c store.DiaryComment) bool {
-		return c.OwnerAvatarID == owner && c.DiaryNo == diaryNo && c.CommentNo == commentNo
-	})
+	index := -1
+	for i := range store.CommentRows(diaryNo) {
+		if c := &store.DiaryComments[i]; c.OwnerAvatarID == owner && c.CommentNo == commentNo {
+			index = i
+			break
+		}
+	}
 	if index >= 0 && actor.Aid != owner && actor.Aid != store.DiaryComments[index].CommentAvatarID {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
@@ -425,39 +427,43 @@ func handleDiaryLikeSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prev, prevNo := store.DiaryLikes, store.NextLikeNo
-	index := slices.IndexFunc(prev, func(l store.DiaryLike) bool {
-		return l.OwnerAvatarID == owner && l.DiaryNo == diaryNo && l.LikeAvatarID == actor.Aid
-	})
+	index := -1
+	for i := range store.LikeRows(diaryNo) {
+		if l := &prev[i]; l.OwnerAvatarID == owner && l.LikeAvatarID == actor.Aid {
+			index = i
+			break
+		}
+	}
 	if index < 0 && kind > 0 && reached(likesToday(actor.Aid, todayKey()), playerCaps().DiaryLikesPerDay) {
 		store.SocialMu.Unlock()
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.BadRequestBody)
 		return
 	}
-	next := slices.Clone(prev)
+	change := store.SocialChange{}
+	undo := func() {}
 	switch {
-	case kind == 0 && index >= 0:
-		next = slices.Delete(next, index, index+1)
-	case kind > 0 && index >= 0:
-		next[index].LikeType = kind
+	case index >= 0 && kind == 0:
+		change.Likes = []string{prev[index].LikeNo}
+		_, undo = store.TakeLikesLocked(index)
+	case index >= 0:
+		change.Likes = []string{prev[index].LikeNo}
+		was := prev[index].LikeType
+		prev[index].LikeType = kind
+		undo = func() { prev[index].LikeType = was }
 	case kind > 0:
 		store.NextLikeNo++
-		next = append(next, store.DiaryLike{
-			LikeNo: strconv.FormatUint(store.NextLikeNo, 10), DiaryNo: diaryNo, OwnerAvatarID: owner,
+		no := strconv.FormatUint(store.NextLikeNo, 10)
+		change.Likes, change.Scalars = []string{no}, true
+		store.DiaryLikes = append(prev, store.DiaryLike{
+			LikeNo: no, DiaryNo: diaryNo, OwnerAvatarID: owner,
 			LikeAvatarID: actor.Aid, Nickname: nickname, LikeType: kind,
 			Date: strconv.FormatInt(time.Now().UnixMilli(), 10),
 		})
-	}
-	store.DiaryLikes = next
-	change := store.SocialChange{Scalars: store.NextLikeNo != prevNo}
-	switch {
-	case index >= 0:
-		change.Likes = []string{prev[index].LikeNo}
-	case kind > 0:
-		change.Likes = []string{next[len(next)-1].LikeNo}
+		undo = func() { store.DiaryLikes, store.NextLikeNo = prev, prevNo }
 	}
 	err = store.SaveSocialLocked(change)
 	if err != nil {
-		store.DiaryLikes, store.NextLikeNo = prev, prevNo
+		undo()
 	}
 	store.SocialMu.Unlock()
 	if err != nil {

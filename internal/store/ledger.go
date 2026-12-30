@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -85,27 +86,61 @@ func ApplyDeltasLocked(acc *Account, d LedgerDeltas, reason string) error {
 	return nil
 }
 
-// foundByAid is where AccountByAidLocked found an aid the last time. An entry counts only while that account is in the store
-// and still has the aid, so whatever changes an aid need not know of it.
-var foundByAid = map[string]*Account{}
+// accountHints remembers which account a lookup found for a key. A hint counts only while that account is in the store and is
+// still what is looked for, so whatever changes an account need not know of it. AccountsMu guards it.
+// ponytail: a key that no account has (a deleted avatar) is searched in the whole list every time.
+type accountHints map[string]*Account
 
-// AccountByAidLocked finds an account by aid. Caller holds AccountsMu.
-// ponytail: an aid that no account has (a deleted avatar) is searched in the whole list every time.
-func AccountByAidLocked(aid string) *Account {
-	if acc := foundByAid[aid]; acc != nil {
-		if acc.Aid == aid && accountRows[acc] != nil {
-			return acc
-		}
-		delete(foundByAid, aid)
+var foundByAid, foundByIdentity, foundByCode = accountHints{}, accountHints{}, accountHints{}
+
+// find returns the first account that is(acc), trying the one it found for key before.
+func (h accountHints) find(key string, is func(*Account) bool) *Account {
+	if acc := h[key]; acc != nil && accountRows[acc] != nil && is(acc) {
+		return acc
 	}
-	i := slices.IndexFunc(accountList, func(a *Account) bool { return a.Aid == aid })
+	i := slices.IndexFunc(accountList, is)
 	if i < 0 {
+		delete(h, key)
 		return nil
 	}
-	if aid != "0" && aid != "" { // many accounts have no avatar: always the first of them, as before
-		foundByAid[aid] = accountList[i]
+	if len(h) > 2*len(accountList)+1000 {
+		clear(h) // keys of avatars and sign-ins that are gone
 	}
+	h[key] = accountList[i]
 	return accountList[i]
+}
+
+// AccountByAidLocked finds an account by aid. Caller holds AccountsMu.
+func AccountByAidLocked(aid string) *Account {
+	if aid == "0" || aid == "" { // many accounts have no avatar: the first of them
+		if i := slices.IndexFunc(accountList, func(a *Account) bool { return a.Aid == aid }); i >= 0 {
+			return accountList[i]
+		}
+		return nil
+	}
+	return foundByAid.find(aid, func(a *Account) bool { return a.Aid == aid })
+}
+
+// RandomAccountLocked is a random account that fits, every one with the same chance, or nil. Caller holds AccountsMu.
+func RandomAccountLocked(fits func(*Account) bool) *Account {
+	for range 200 {
+		if len(accountList) == 0 {
+			return nil
+		}
+		if acc := accountList[rand.IntN(len(accountList))]; fits(acc) {
+			return acc
+		}
+	}
+	var all []*Account // few or none fit
+	for _, acc := range accountList {
+		if fits(acc) {
+			all = append(all, acc)
+		}
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	return all[rand.IntN(len(all))]
 }
 
 // LedgerLines returns the ledger rows of the attached database in append order, none when the store is memory-only.

@@ -224,12 +224,16 @@ func handleSessionFrame(conn *lockedConn, remote string, payload []byte, logger 
 
 // sessionAccount is the aid of the account whose SessionKey is the sendInit's sessionKey (0 when no account has it).
 func sessionAccount(body []byte) uint64 {
-	_, key := sendInitIdentity(body)
+	named, key := sendInitIdentity(body)
 	if key == "" {
 		return 0
 	}
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
+	if acc := store.AccountByAidLocked(named); named != "0" && store.HoldsSessionKeyLocked(acc, []byte(key)) { // nearly always
+		aid, _ := strconv.ParseUint(acc.Aid, 10, 64)
+		return aid
+	}
 	for _, acc := range store.AllAccountsLocked() {
 		if store.HoldsSessionKeyLocked(acc, []byte(key)) {
 			aid, err := strconv.ParseUint(acc.Aid, 10, 64)
