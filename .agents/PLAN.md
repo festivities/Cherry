@@ -16,7 +16,7 @@ When the user says they are **moving to another conversation whose agent has no 
 
 **HANDOFF ACCEPTED — 2026-12-30 ~17:20 (Claude Code, main agent).** State as described. New since then:
 - **Players reported lag on 2026-12-30.** Two causes: (1) the host's provider applies an automatic CPU limit (fair use) after sustained high use; it shows as `%steal` in `sar -u` (4 % at 01:10, 50 % from 15:00) and is lifted only after the use has stayed low for a while. (2) Cherry's CPU use had grown about 2.6 times from 12-26 to 12-29 for 35 % more requests, because every shop list and purchase ranked the whole catalog.
-- **Fix for (2):** AGENTS code map, "Kept shop values". No schema, config or asset change. **Not deployed until the owner says so**; after the deploy compare `%user` and `%steal` in `sar -u` with the same hour of the day before.
+- **Fix for (2):** AGENTS code map, "Kept shop values". No schema, config or asset change. **Live since 2026-12-30 17:25 (`1b313ec`)**, numbers in AGENTS "Going back". Still to check: the evening peak, whether `%steal` falls below about 10 % and stays there (then the limit is lifted), and the first shop opens after 05:00 host time (06:00 JST, the new day's deals).
 - **CPU use is now a budget:** look at `sar -u` after every deploy and asset import. `perf` is installed on the host: `perf record -F 99 -g -p <pid> -- sleep 12` shows what costs the time.
 
 **What this session did (live since 2026-12-30 04:09 as `e1c4724`, on the owner's go; a request of Strawberry's agent, the web client in `D:\Dev\projects\Strawberry`):**
