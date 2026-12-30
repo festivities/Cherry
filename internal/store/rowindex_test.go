@@ -253,3 +253,43 @@ func TestRandomAccount(t *testing.T) {
 		t.Error("an account that does not fit")
 	}
 }
+
+// TestGoneAids: an aid without an account is searched once; a number not given yet, a restored avatar and the undo of a
+// failed delete are found all the same.
+func TestGoneAids(t *testing.T) {
+	restore := ClearMemoryForTest()
+	defer restore()
+	AccountsMu.Lock()
+	defer AccountsMu.Unlock()
+	defer func(n uint64) { NextAvatarID = n }(NextAvatarID)
+	NextAvatarID = 7002
+	acc, err := insertAccountLocked(&Account{AccessToken: "gone-tok", Aid: "0", Identity: "dev:gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if AccountByAidLocked("7002") != nil || AccountByAidLocked("7003") != nil {
+			t.Fatal("an account for an aid nobody has")
+		}
+	}
+	if !goneAids["7002"] || goneAids["7003"] {
+		t.Fatalf("gone = %v, want 7002 only: 7003 is not given yet", goneAids)
+	}
+	NextAvatarID, acc.Aid = 7003, "7003" // as create/avatar gives it
+	if AccountByAidLocked("7003") != acc {
+		t.Fatal("the new avatar is not found")
+	}
+	undo, err := ResetIdentityLocked(acc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if AccountByAidLocked("7003") != nil || !goneAids["7003"] {
+		t.Fatal("the deleted avatar is still there")
+	}
+	if err := undo(); err != nil {
+		t.Fatal(err)
+	}
+	if AccountByAidLocked("7003") != acc {
+		t.Fatal("the avatar of an undone delete is not found")
+	}
+}

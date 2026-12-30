@@ -96,12 +96,12 @@ func buildSuggestSnapshot(now time.Time) *suggestSnapshot {
 
 // suggestPick is a candidate with its ranking keys.
 type suggestPick struct {
-	c     store.SuggestCandidate
-	mut   int    // accepted friends in common with the viewer
-	conn  int64  // the rotation window of the last connection
-	hash  uint64 // the rotation hash for this window
-	fresh bool   // created within new_account_days
-	same  bool   // in the viewer's country
+	c     *store.SuggestCandidate // in the snapshot; small to move in the sorts
+	mut   int                     // accepted friends in common with the viewer
+	conn  int64                   // the rotation window of the last connection
+	hash  uint64                  // the rotation hash for this window
+	fresh bool                    // created within new_account_days
+	same  bool                    // in the viewer's country
 }
 
 // suggestedRows is newbieRecommendList for viewer at now: at most rules.MaxRows rows, friends of friends first. It returns a
@@ -120,7 +120,7 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 	rotation := func(cand string) uint64 { return suggestRotation(viewer.Aid, cand, window) }
 	// Connection times are compared by rotation window: exact times almost never tie, so the rotation hash would never
 	// apply. Players connected in the same window are ordered by the hash, which changes once per window.
-	connected := func(c store.SuggestCandidate) int64 {
+	connected := func(c *store.SuggestCandidate) int64 {
 		if c.Connected.IsZero() {
 			return 0
 		}
@@ -139,11 +139,11 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 	var fof []suggestPick
 	for aid, n := range mutual {
 		if i, ok := snap.index[aid]; ok {
-			fof = append(fof, suggestPick{c: snap.accounts[i], mut: n, conn: connected(snap.accounts[i]), hash: rotation(aid)})
+			fof = append(fof, suggestPick{c: &snap.accounts[i], mut: n, conn: connected(&snap.accounts[i]), hash: rotation(aid)})
 		}
 	}
 	sort.Slice(fof, func(i, j int) bool {
-		a, b := fof[i], fof[j]
+		a, b := &fof[i], &fof[j]
 		switch {
 		case a.mut != b.mut:
 			return a.mut > b.mut
@@ -170,7 +170,8 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 	if need := rules.MaxRows - len(fof); need > 0 {
 		activeSince := now.Add(-time.Duration(rules.ActiveHours) * time.Hour)
 		newSince := now.Add(-time.Duration(rules.NewAccountDays) * 24 * time.Hour).UnixMilli()
-		for _, c := range snap.accounts {
+		for i := range snap.accounts {
+			c := &snap.accounts[i]
 			if c.Connected.IsZero() || c.Connected.Before(activeSince) {
 				break // so are all after it
 			}
@@ -186,7 +187,7 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 			})
 		}
 		sort.Slice(fill, func(i, j int) bool {
-			a, b := fill[i], fill[j]
+			a, b := &fill[i], &fill[j]
 			switch {
 			case a.fresh != b.fresh:
 				return a.fresh
@@ -228,7 +229,7 @@ func suggestedRows(viewer store.AccountSnapshot, now time.Time) []newbieRow {
 }
 
 // newSuggestRow is one newbieRecommendList row: sDataBuddy fields with status -1 and birthDayTime "".
-func newSuggestRow(c store.SuggestCandidate, intro string) newbieRow {
+func newSuggestRow(c *store.SuggestCandidate, intro string) newbieRow {
 	img, _, bg := c.Profile.Fields()
 	return newbieRow{
 		buddyRow: buddyRow{

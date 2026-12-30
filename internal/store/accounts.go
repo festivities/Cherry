@@ -311,6 +311,7 @@ func reloadLocked(d *DB) error {
 		rows[acc] = &rowState{id: st.rowIDs[acc], sum: sum}
 	}
 	accountsByHash, accountList, accountRows = st.ByToken, st.Accounts, rows
+	aidsBackLocked()
 	pendingTokens = nil
 	LatestAcc, NextAvatarID = st.Latest, st.NextAvatarID
 	savedLatest, savedNext = LatestAcc, NextAvatarID
@@ -691,6 +692,7 @@ func captureLocked() accountsState {
 
 func (s accountsState) restoreLocked() {
 	accountsByHash, accountList, accountRows, pendingTokens = s.byHash, s.list, s.rows, s.pending
+	aidsBackLocked()
 	LatestAcc, NextAvatarID, savedLatest, savedNext = s.latest, s.next, s.savedL, s.savedN
 	database.Store(s.db)
 	badgeCat = s.badges
@@ -705,6 +707,7 @@ func SwapAccountsForTest(entries map[string]*Account) (restore func(), err error
 	prev := captureLocked()
 	clearPlayerIPs()
 	accountsByHash, accountList, accountRows, pendingTokens = map[string]*Account{}, nil, map[*Account]*rowState{}, nil
+	aidsBackLocked()
 	for _, token := range slices.Sorted(maps.Keys(entries)) {
 		acc := entries[token]
 		if accountRows[acc] == nil {
@@ -754,6 +757,7 @@ func ClearMemoryForTest() func() {
 	prev := captureLocked()
 	clearPlayerIPs()
 	accountsByHash, accountList, accountRows, pendingTokens = map[string]*Account{}, nil, map[*Account]*rowState{}, nil
+	aidsBackLocked()
 	LatestAcc, savedLatest, savedNext = nil, nil, 0
 	return func() {
 		AccountsMu.Lock()

@@ -468,6 +468,7 @@ func bindGuest(acc *Account, code string) {
 // leaves no account behind. Caller holds AccountsMu.
 func insertAccountLocked(acc *Account) (*Account, error) {
 	accountList = append(accountList, acc)
+	aidsBackLocked()
 	accountRows[acc] = &rowState{}
 	addTokenLocked(acc, acc.AccessToken, true)
 	previous := LatestAcc
@@ -658,6 +659,7 @@ func DeleteAccountLocked(acc *Account, lines []LedgerLine) (undo func() error, e
 	}
 	undo = func() error {
 		accountList = slices.Insert(accountList, min(pos, len(accountList)), acc)
+		aidsBackLocked()
 		accountRows[acc] = &rowState{}
 		for _, h := range hashes {
 			accountsByHash[h] = acc
@@ -713,6 +715,7 @@ func ResetIdentityLocked(acc *Account, lines []LedgerLine) (undo func() error, e
 	return func() error {
 		dropTokenLocked(CodeHash(acc.AccessToken)) // the fresh own token goes with the reset
 		*acc = prev
+		aidsBackLocked()
 		for _, h := range prevHashes {
 			// A reload leaves prev.AccessToken "" (clear tokens are not stored), so such a token comes back as an alias: the
 			// database keeps at most one own row per account (tokens_own) and nothing reads the kind otherwise.

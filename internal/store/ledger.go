@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strconv"
+	"testing"
 	"time"
 
 	"cherry/internal/config"
@@ -88,7 +90,7 @@ func ApplyDeltasLocked(acc *Account, d LedgerDeltas, reason string) error {
 
 // accountHints remembers which account a lookup found for a key. A hint counts only while that account is in the store and is
 // still what is looked for, so whatever changes an account need not know of it. AccountsMu guards it.
-// ponytail: a key that no account has (a deleted avatar) is searched in the whole list every time.
+// A key that no account has is searched in the whole list every time; for aids see goneAids.
 type accountHints map[string]*Account
 
 var foundByAid, foundByIdentity, foundByCode = accountHints{}, accountHints{}, accountHints{}
@@ -110,6 +112,15 @@ func (h accountHints) find(key string, is func(*Account) bool) *Account {
 	return accountList[i]
 }
 
+// goneAids are aids that no account has: deleted avatars, whose alerts, friendships and entries others keep. A number is never
+// given twice, so one that was given (at or below NextAvatarID) stays gone until a staff restore or the undo of a failed
+// delete brings its avatar back; those, and whatever replaces the accounts, call aidsBackLocked. Test builds search anyway
+// and panic when an aid is not gone.
+var goneAids = map[string]bool{}
+
+// aidsBackLocked forgets which aids are gone. Caller holds AccountsMu.
+func aidsBackLocked() { clear(goneAids) }
+
 // AccountByAidLocked finds an account by aid. Caller holds AccountsMu.
 func AccountByAidLocked(aid string) *Account {
 	if aid == "0" || aid == "" { // many accounts have no avatar: the first of them
@@ -118,7 +129,20 @@ func AccountByAidLocked(aid string) *Account {
 		}
 		return nil
 	}
-	return foundByAid.find(aid, func(a *Account) bool { return a.Aid == aid })
+	if goneAids[aid] {
+		if testing.Testing() && slices.ContainsFunc(accountList, func(a *Account) bool { return a.Aid == aid }) {
+			panic("store: avatar " + aid + " is back and was taken for gone")
+		}
+		return nil
+	}
+	acc := foundByAid.find(aid, func(a *Account) bool { return a.Aid == aid })
+	if n, err := strconv.ParseUint(aid, 10, 64); acc == nil && err == nil && n <= NextAvatarID {
+		if len(goneAids) > 100000 {
+			clear(goneAids)
+		}
+		goneAids[aid] = true
+	}
+	return acc
 }
 
 // RandomAccountLocked is a random account that fits, every one with the same chance, or nil. Caller holds AccountsMu.

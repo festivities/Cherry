@@ -309,6 +309,7 @@ func restoreAvatar(recID int64, to, actor string) (RestorePlan, error) {
 		rs.revoke = true // the save deletes the target's token rows (its earlier logins) before the new own token is written
 	}
 	*tgt = *restoredAccount(w.rec.Account, tgt)
+	aidsBackLocked() // a deleted avatar's number has an account again
 	addTokenLocked(tgt, tgt.AccessToken, true)
 
 	prevPosts, prevBook, prevFriends := DiaryPosts, GuestbookEntries, Friendships
