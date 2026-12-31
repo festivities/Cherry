@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-31 ~21:10 (Antigravity, main agent; built hot `listed_squares` in `countdown.json` and `"Send as"` on Staff Mail + live Postbox `senderAvatar`, awaiting deploy approval; `b92db51` still live)
+Last revision: 2026-12-31 ~21:36 (Antigravity, main agent; deployed `0368413` with hot `listed_squares` in `countdown.json`, `"Send as"` on Staff Mail + live Postbox `senderAvatar`, and published `prices.json` v1 / `gacha.json` v1 hat exclusions)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -31,8 +31,8 @@ When the user says they are **moving to another conversation whose agent has no 
 **Tonight, watch:** at each midnight `grep "SQUARE countdown"` in `/var/log/cherry/cherry-YYYYMMDD-HH.log` must show per LINE City room `begin` (15 s before), `firework` (at 0) and `end` (12 s after); a billboard status 2 follows after New York. Status changes and fields: REFERENCE "LINE City New Year countdown". `calendars.json` `newyear` starts at 05:00 host time.
 
 **State.**
-- **Production:** **`b92db51`** since 2026-12-31 20:26, schema v16, public sign-ups open; `squares.json` un-published first (its v2 lacked the season). Never deploy, restart or touch the database without the owner's go.
-- **Rollback:** `cherry-deploy --rollback` returns to `fd197fd`, nothing is lost; documents it cannot read (`exclude` in a published `prices.json`, `countdown.json`) are skipped one by one.
+- **Production:** **`0368413`** since 2026-12-31 21:34, schema v16, public sign-ups open; `prices.json` v1 and `gacha.json` v1 published (`exclude` `CUAH004J8`, `CAAH004UZ`), `squares.json` un-published (embedded used), `countdown.json` embedded until owner publishes `listed_squares`. Never deploy, restart or touch the database without the owner's go.
+- **Rollback:** `cherry-deploy --rollback` returns to `b92db51`, nothing is lost; a published `countdown.json` carrying `listed_squares` is skipped cleanly by older builds in favor of their embedded copy.
 - **A player says "my items are gone / why did I get Gems?":** the species refund of 2026-12-29 (`68ef59c`): `species:refund:<n>` in the ledger on `/players/{id}`; gifts were removed at 0 Gems.
 - **Repo:** `main` = `origin/main`; the gate and CI were green for `b92db51`, only docs since. 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified (line endings only): stage named paths only.
 - **Backups:** the next weekly B2 run is Monday 2027-01-04. **Asset export base:** AGENTS "Production", last line.
@@ -42,7 +42,7 @@ When the user says they are **moving to another conversation whose agent has no 
 2. **Deferred by the owner, do not start unasked:** Fashionistas Unite! (REFERENCE "Home menu"); the 64 original landscapes not offered (REFERENCE "Garden landscapes"); decor thumbnails `composeRoomDP`; pushes to a closed app (REFERENCE "Notifications"); `miaw-recordings-20240517` (leave alone).
 3. **Offered, not decided:** the strip of round event icons (`eventIconList`); animal clothes for the Boss Coin office, Ride Point shop, spins and Atelier; a minimum avatar size for fitted Guestbook pictures (`a22fc98`).
 4. `PUT setting/sound/<true|false>` has no route (404): not reported by a player.
-5. No phone has confirmed `68ef59c`, `35f4833`, `d31e6fe`, `fadd76f`, `5440664`, `56036b2`, `6fc452e` or `b92db51`.
+5. No phone has confirmed `68ef59c`, `35f4833`, `d31e6fe`, `fadd76f`, `5440664`, `56036b2`, `6fc452e`, `b92db51` or `0368413`.
 
 **Closed by the owner. Do not bring these up; the facts are only for a player report or a question:**
 - **No Hearts for Diary profile pictures; Guestbook "Write Back" stays as-is** (owner, 2026-12-29; REFERENCE "Diary profile pictures", "Guestbook Write Back and Reply").
