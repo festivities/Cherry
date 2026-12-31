@@ -4,7 +4,8 @@
 // same name in the config folder of the data directory (%LOCALAPPDATA%\Cherry\config by default), and the embedded
 // default from data/. Files decode strictly (unknown keys are an error) and are validated at startup. A bad config
 // file stops Cherry before its listeners open, naming the file and the entry. A published database version that
-// fails its checks falls back to the next source for that one document, and is listed as rejected (Live).
+// fails its checks falls back to the next source for that one document, and is listed as rejected (Live). So does one
+// beside which another document cannot load. links.go holds the documents that must agree when one is published.
 // documents.go holds the registry the database and the staff API use.
 package opdata
 
@@ -155,7 +156,8 @@ func (f *File[T]) apply(raw []byte, where string, u use) error {
 
 // Load is the startup load. A published database version offered for the document (Offer) is used when it passes its
 // checks. Otherwise, or when it fails them (it is then listed as rejected and only this document falls back), the
-// operator file in Dir() is used when it exists, else the embedded default. A refused config file is an error.
+// operator file in Dir() is used when it exists, else the embedded default. A refused config file is an error, unless a
+// published version of another document is what it does not fit (dropPublished).
 func (f *File[T]) Load() error {
 	if o, ok := offered(f.name); ok {
 		u := use{source: fmt.Sprintf("database v%d", o.version), version: o.version}
@@ -166,32 +168,46 @@ func (f *File[T]) Load() error {
 		reject(f.name, o.version, err)
 		log.Printf("cherry: document %s rejected at startup, next source used: %v", f.name, err)
 	}
-	return f.loadFallback()
+	err := f.loadFallback()
+	if err != nil && dropPublished(f.name, err, f.loadFallback) {
+		return nil
+	}
+	return err
 }
 
 // loadFallback loads the source below the database: the operator file in Dir() when it exists, else the embedded default.
-func (f *File[T]) loadFallback() error {
-	path := ""
+func (f *File[T]) loadFallback() error { return f.LoadFrom(f.configPath()) }
+
+// configPath is the operator file of the document ("" without a config dir). It need not exist.
+func (f *File[T]) configPath() string {
 	if dir := Dir(); dir != "" {
-		path = filepath.Join(dir, f.name)
+		return filepath.Join(dir, f.name)
 	}
-	return f.LoadFrom(path)
+	return ""
 }
 
 // LoadFrom makes the file at path the one in use when it exists (the embedded default when path is "" or missing). A
 // refused file is an error naming it, and the active value stays.
 func (f *File[T]) LoadFrom(path string) error {
-	raw, where, u := f.embedded, "embedded data/"+f.name, use{source: "embedded default"}
+	raw, where, u, err := f.read(path)
+	if err != nil {
+		return err
+	}
+	return f.apply(raw, where, u)
+}
+
+// read returns the file at path, or the embedded default when path is "" or missing, with its name for errors and its use.
+func (f *File[T]) read(path string) (raw []byte, where string, u use, err error) {
 	if path != "" {
 		b, err := os.ReadFile(path)
 		switch {
 		case err == nil:
-			raw, where, u = b, path, use{source: "config file"}
+			return b, path, use{source: "config file"}, nil
 		case !errors.Is(err, fs.ErrNotExist):
-			return fmt.Errorf("read %s: %w", path, err)
+			return nil, "", use{}, fmt.Errorf("read %s: %w", path, err)
 		}
 	}
-	return f.apply(raw, where, u)
+	return f.embedded, "embedded data/" + f.name, use{source: "embedded default"}, nil
 }
 
 // Reset drops the loaded file and its source, so Get returns the embedded default again (tests).

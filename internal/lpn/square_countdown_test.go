@@ -1,6 +1,7 @@
 package lpn
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -144,8 +145,8 @@ func TestCountdownValidation(t *testing.T) {
 	okListed := strings.Replace(base, `"listed_squares": []`, `"listed_squares": ["LINE City", "line cafe", "6"]`, 1)
 	if cfg, err := opdata.Decode([]byte(okListed), checkCountdown); err != nil {
 		t.Fatalf("valid listed_squares refused: %v", err)
-	} else if !cfg.listedThemes[squareCityThemeID] || !cfg.listedThemes[3] || !cfg.listedThemes[squareThemeID] || len(cfg.listedThemes) != 3 {
-		t.Fatalf("listedThemes = %v, want {1, 3, 6}", cfg.listedThemes)
+	} else if themes, err := cfg.listedThemes(squaresFile.Get().listed()); err != nil || !themes[squareCityThemeID] || !themes[3] || !themes[squareThemeID] || len(themes) != 3 {
+		t.Fatalf("listedThemes = %v, %v, want {1, 3, 6}", themes, err)
 	}
 	// Valid RFC3339 override_target_utc is accepted and parsed.
 	okOverride := strings.Replace(base, `"override_target_utc": ""`, `"override_target_utc": "2027-01-01T05:00:00Z"`, 1)
@@ -468,5 +469,74 @@ func TestCountdownListedSquaresFilter(t *testing.T) {
 	}
 	if got := readThemes(a); len(got) != 20 {
 		t.Fatalf("restored themelist len = %d, want 20", len(got))
+	}
+}
+
+// TestSquaresPublishIsLive: a published squares.json changes the Square list and new enters at once, an open room keeps its
+// map, and a Square countdown.json lists cannot be hidden or renamed while it is listed there.
+func TestSquaresPublishIsLive(t *testing.T) {
+	testutil.InstallAccounts(t, withLoginAccounts(nil, 7311, 7312, 7313))
+	t.Cleanup(squaresFile.Reset)
+	rooms := &squareRooms{}
+	themes := func() (out []uint64) {
+		for _, sq := range listedSquares() {
+			out = append(out, sq.Theme)
+		}
+		return out
+	}
+	enter := func(aid uint64, sid byte) *sqClient {
+		c := newSqClientIn(t, rooms, sid)
+		c.joinTheme(aid, 3)
+		return c
+	}
+	swap := func(version int, body string) {
+		t.Helper()
+		if hot, err := opdata.Swap("squares.json", version, []byte(body)); !hot || err != nil {
+			t.Fatalf("Swap = %v, %v", hot, err)
+		}
+	}
+	all := string(data.SquaresJSON)
+	own := squaresFile.Get().current(3).Map
+	first := enter(7311, 1)
+
+	swap(1, strings.ReplaceAll(all, `"`+own+`"`, `"9912312359"`))
+	second := enter(7312, 2)
+	if first.sess.square.Map != own || second.sess.square.Map != "9912312359" || first.sess.room == second.sess.room {
+		t.Fatalf("maps = %s (open room), %s (newcomer), same room = %v; want %s and the new map in rooms of their own",
+			first.sess.square.Map, second.sess.square.Map, first.sess.room == second.sess.room, own)
+	}
+
+	var doc map[string]any
+	if err := json.Unmarshal(data.SquaresJSON, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range doc["squares"].([]any) {
+		if sq := e.(map[string]any); sq["theme"] == float64(3) {
+			sq["visible"] = false
+		}
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden := string(b)
+	swap(2, hidden)
+	if got := themes(); len(got) != 19 || slices.Contains(got, 3) {
+		t.Fatalf("list without theme 3 = %v", got)
+	}
+	third := newSqClientIn(t, rooms, 3)
+	third.send(0, loginBody(7313))
+	third.read()
+	third.send(2, pbVar(nil, 1, 3))
+	if id, body := third.read(); id != 6 || squareUint(t, body, 4) != squareThemeID {
+		t.Fatalf("enter of a hidden Square = msgid %d theme %d, want Treasure Island", id, squareUint(t, body, 4))
+	}
+
+	listsCafe := strings.Replace(string(data.CountdownJSON), `"listed_squares": []`, `"listed_squares": ["LINE Café"]`, 1)
+	if err := opdata.CheckLinks("squares.json", map[string][]byte{"squares.json": []byte(hidden), "countdown.json": []byte(listsCafe)}); err == nil || !strings.Contains(err.Error(), `unknown Square "LINE Café"`) {
+		t.Fatalf("hiding a Square countdown.json lists: %v", err)
+	}
+	if err := opdata.CheckLinks("squares.json", map[string][]byte{"squares.json": []byte(hidden)}); err != nil {
+		t.Fatalf("hiding a Square nothing lists: %v", err)
 	}
 }

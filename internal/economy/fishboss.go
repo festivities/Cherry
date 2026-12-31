@@ -192,12 +192,7 @@ func BossBookState(aid string) (caught int64, claimed bool) {
 // verifyFishBoss runs at startup, after the fish file: the boss picture is served by the fish
 // picture route, so the boss id must not be a fish id.
 func verifyFishBoss(f *FishBoss) error {
-	for _, fd := range ActiveFishing().Fish {
-		if fd.ID == f.Boss.ID {
-			return fmt.Errorf("boss id %d is also a fish id", fd.ID)
-		}
-	}
-	return nil
+	return fishBossFitsFishing(f, ActiveFishing())
 }
 
 // fishBossTint is the picture colour of the boss with id, when id is the boss.

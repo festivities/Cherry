@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -230,17 +231,13 @@ func handleVoucherPurchase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	price, priceOK := lenientInt(req.Price)
-	idx := -1
-	for i, p := range ActivePrices().FaceTickets {
-		if p.Code == req.ProductCode {
-			idx = i
-		}
-	}
-	if idx < 0 || !priceOK || req.CoinUnit != "GEM" || price != ActivePrices().FaceTickets[idx].Price {
+	products := ActivePrices().FaceTickets // read once: a publish may replace the file at any moment
+	idx := slices.IndexFunc(products, func(p FaceTicket) bool { return p.Code == req.ProductCode })
+	if idx < 0 || !priceOK || req.CoinUnit != "GEM" || price != products[idx].Price {
 		httpx.WriteJSON(w, http.StatusBadRequest, errBadProductBody)
 		return
 	}
-	p := ActivePrices().FaceTickets[idx]
+	p := products[idx]
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
 	acc := store.AccountByTokenLocked(httpx.CookieValue(r, "AV_AUTH"))

@@ -93,7 +93,11 @@ type Tile struct {
 	Y uint64 `json:"y"`
 }
 
-var squaresFile = opdata.New("squares.json", data.SquaresJSON, checkSquares, verifySquares)
+// squaresFile is hot: the list and every enter read it anew, and an open room keeps the Square it opened with. The patcher's
+// map list follows it too (cmd/cherry listMapPacks); a phone gets a map that is new in the list at its next app start.
+var squaresFile = opdata.NewHot("squares.json", data.SquaresJSON, checkSquares, verifySquares)
+
+func init() { opdata.Link(countdownFile, squaresFile, countdownFitsSquares) }
 
 // ReferencedSquarePacks returns the "world/<stem>.mworldpack" names referenced by the active squares.json (including all
 // seasonal map revisions).
@@ -236,7 +240,6 @@ func checkSeasons(sq Square) error {
 	return nil
 }
 
-// listed returns the visible Squares in list order.
 // SquareName is the name the operator file gives the Square with that theme, hidden ones included ("" for none). The staff
 // Online page names a room with it.
 func SquareName(theme uint64) string {
@@ -248,6 +251,7 @@ func SquareName(theme uint64) string {
 	return ""
 }
 
+// listed returns the visible Squares in list order.
 func (s *Squares) listed() []Square {
 	out := []Square{}
 	for _, sq := range s.Squares {

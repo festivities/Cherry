@@ -225,9 +225,6 @@ func (a *Atelier) check() error {
 		if g.ID < 1 || goods[g.ID] {
 			return fmt.Errorf("good %d: id must be unique and positive", g.ID)
 		}
-		if _, gathered := gatherDropByID(g.ID); gathered {
-			return fmt.Errorf("good %d: id is a gathering drop", g.ID)
-		}
 		if g.Name == "" {
 			return fmt.Errorf("good %d: name must not be empty", g.ID)
 		}
@@ -278,10 +275,6 @@ func (a *Atelier) check() error {
 				return fmt.Errorf("design %d: input %d is listed twice", d.ID, in.Item)
 			}
 			seen[in.Item] = true
-			_, gathered := gatherDropByID(in.Item)
-			if !gathered && !goods[in.Item] {
-				return fmt.Errorf("design %d: input %d is neither a gathering drop nor a good in goods", d.ID, in.Item)
-			}
 		}
 		if d.Stamina < 0 {
 			return fmt.Errorf("design %d: stamina must not be negative", d.ID)
@@ -297,7 +290,7 @@ func (a *Atelier) check() error {
 			return fmt.Errorf("theme %d has no designs (the client faults on an empty theme)", t.ID)
 		}
 	}
-	return nil
+	return atelierFitsGathering(a, ActiveGathering())
 }
 
 // checkAtelierProducts refuses a clothing product the item archive cannot serve (not clothing, not

@@ -85,7 +85,13 @@ type FaceTicket struct {
 	Name     string `json:"name"`
 }
 
-var pricesFile = opdata.New("prices.json", data.PricesJSON, checkPrices, nil)
+// pricesFile is hot: what the shops derive from it follows (shopKey, itemCatalogSnapshot).
+var pricesFile = opdata.NewHot("prices.json", data.PricesJSON, checkPrices, nil)
+
+// clothingCategories are the clothing category letters of the Fashion Shop tabs (fashionSlots). prices.json must price each:
+// without its price a category cannot be sold, and exchange.json, spin.json and others that name such an item are refused at
+// the next start.
+var clothingCategories = []string{"HA", "ON", "TO", "PA", "SH", "AH", "AE", "FE"}
 
 // ActivePrices is the price file in use.
 func ActivePrices() *Prices { return pricesFile.Get() }
@@ -96,6 +102,11 @@ func checkPrices(p *Prices) error {
 	}
 	if err := checkCategoryMap("clothing_prices", p.ClothingPrices); err != nil {
 		return err
+	}
+	for _, k := range clothingCategories {
+		if _, ok := p.ClothingPrices[k]; !ok {
+			return fmt.Errorf("clothing_prices: %s has no price", k)
+		}
 	}
 	if err := checkCategoryMap("interior_prices", p.InteriorPrices); err != nil {
 		return err
@@ -234,7 +245,11 @@ func classifyWith(p *Prices, code string) (base int64, kind byte) {
 // Items without art keep their price here so that owned ones still sell back; the catalog
 // (scanCatalog) is what keeps them out of shops, gacha, mail and season rewards.
 func ItemPrice(code string) (price int64, cash bool, grade string, ok bool) {
-	base, kind := classify(code)
+	return itemPriceWith(ActivePrices(), code)
+}
+
+func itemPriceWith(p *Prices, code string) (price int64, cash bool, grade string, ok bool) {
+	base, kind := classifyWith(p, code)
 	if kind == 0 {
 		return 0, false, "N", false
 	}
@@ -251,12 +266,12 @@ func ItemPrice(code string) (price int64, cash bool, grade string, ok bool) {
 			return spec.Price, spec.Currency == "CASH", grade, true
 		}
 		if animated {
-			return ActivePrices().AnimatedPetCash, true, "R", true
+			return p.AnimatedPetCash, true, "R", true
 		}
 		return base, false, "N", true
 	}
 	if animated {
-		return (base*ActivePrices().AnimatedPercent + 50) / 100, false, "R", true
+		return (base*p.AnimatedPercent + 50) / 100, false, "R", true
 	}
 	return base, false, "N", true
 }

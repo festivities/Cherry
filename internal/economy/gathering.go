@@ -166,8 +166,10 @@ func GatherMaterialByID(item int64) (GatherDrop, bool) {
 }
 
 // gatherDropByID returns the gathering drop with item id.
-func gatherDropByID(item int64) (GatherDrop, bool) {
-	for _, drops := range ActiveGathering().Drops {
+func gatherDropByID(item int64) (GatherDrop, bool) { return ActiveGathering().drop(item) }
+
+func (g *Gathering) drop(item int64) (GatherDrop, bool) {
+	for _, drops := range g.Drops {
 		for _, d := range drops {
 			if d.Item == item {
 				return d, true

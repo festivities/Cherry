@@ -82,7 +82,8 @@ const (
 	placeholderRim     = 6
 )
 
-var popupsFile = opdata.New("popups.json", data.PopupsJSON, checkOperatorPopups, nil)
+// popupsFile is hot, for the reasons of newsFile.
+var popupsFile = opdata.NewHot("popups.json", data.PopupsJSON, checkOperatorPopups, nil)
 
 // ActiveOperatorPopups is the operator popup file in use.
 func ActiveOperatorPopups() *OperatorPopups { return popupsFile.Get() }

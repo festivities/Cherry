@@ -333,26 +333,19 @@ func verifySpin(s *Spin) error {
 					}
 				}
 			}
-			if t.Currency != "GEM" {
-				continue
-			}
-			sum, total := spinPayout(t)
-			if sum >= t.Price*total {
-				return fmt.Errorf("%s tier %d: expected Gem payout %.2f is not below the %d-Gem price", g.name, i+1, float64(sum)/float64(total), t.Price)
-			}
 		}
 	}
-	return nil
+	return spinFitsPrices(s, ActivePrices())
 }
 
-// spinPayout is the expected Gems one play of a tier pays: a Gem slot its amount, an item slot its sell-back (a duplicate
-// pays it, and a new item is valued the same). It returns the weighted sum and the total weight, so the expectation is
-// exactly sum/total.
-func spinPayout(t SpinTier) (sum, total int64) {
+// spinPayout is the expected Gems one play of a tier pays at the prices p: a Gem slot its amount, an item slot its
+// sell-back (a duplicate pays it, and a new item is valued the same). It returns the weighted sum and the total weight, so
+// the expectation is exactly sum/total.
+func spinPayout(p *Prices, t SpinTier) (sum, total int64) {
 	for _, s := range t.Slots {
 		v := s.Gems
 		if s.Item != "" {
-			v = sellBackGems(s.Item)
+			v = soldPriceWith(p, s.Item, 0)
 		}
 		sum += v * s.Weight
 		total += s.Weight

@@ -131,15 +131,11 @@ func verifyExchange(e *Exchange) error {
 		return err
 	}
 	for i, ev := range e.Events {
-		where := fmt.Sprintf("events[%d] (%s)", i+1, ev.Season)
-		if !slices.ContainsFunc(seasons(), func(s calSchedule) bool { return s.Name == ev.Season }) {
-			return fmt.Errorf("%s: season %q is not a season in calendars.json", where, ev.Season)
-		}
-		if err := check(where, ev.Rows); err != nil {
+		if err := check(fmt.Sprintf("events[%d] (%s)", i+1, ev.Season), ev.Rows); err != nil {
 			return err
 		}
 	}
-	return nil
+	return exchangeFitsCalendars(e, ActiveCalendars())
 }
 
 // ExchangeRowsAt is the group the office sells at now: the standing rows, then the rows of every

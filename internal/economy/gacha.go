@@ -69,7 +69,8 @@ type gachaKeyword struct {
 	Name string `json:"name"`
 }
 
-var gachaFile = opdata.New("gacha.json", data.GachaJSON, checkGacha, nil)
+// gachaFile is hot: the pools follow it (shopKey).
+var gachaFile = opdata.NewHot("gacha.json", data.GachaJSON, checkGacha, nil)
 
 // ActiveGacha is the gacha file in use.
 func ActiveGacha() *Gacha { return gachaFile.Get() }

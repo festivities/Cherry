@@ -92,7 +92,8 @@ type ActiveNewsBanner struct {
 	EndingSoon bool
 }
 
-var newsFile = opdata.New("news.json", data.NewsJSON, checkNewsConfig, verifyNewsIcons)
+// newsFile is hot: every reader asks for it anew, and the pictures are kept by file or colour, not by banner.
+var newsFile = opdata.NewHot("news.json", data.NewsJSON, checkNewsConfig, verifyNewsIcons)
 
 // ActiveNews returns the active NewsConfig document.
 func ActiveNews() *NewsConfig { return newsFile.Get() }

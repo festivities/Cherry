@@ -142,7 +142,7 @@ func TestSpinDefaultsAreValidAndPayLessThanPrice(t *testing.T) {
 		name string
 		tier SpinTier
 	}{{"lucky", s.Lucky.Tiers[0]}, {"jackpot tier 1", s.Jackpot.Tiers[0]}, {"jackpot tier 2", s.Jackpot.Tiers[1]}} {
-		sum, total := spinPayout(c.tier)
+		sum, total := spinPayout(ActivePrices(), c.tier)
 		ev := float64(sum) / float64(total)
 		t.Logf("%s: expected Gem payout %.2f per play, price %d %s (CASH tiers are not Gem-priced)", c.name, ev, c.tier.Price, c.tier.Currency)
 		if c.tier.Currency == "GEM" && sum >= c.tier.Price*total {

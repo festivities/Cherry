@@ -88,12 +88,9 @@ func checkSpecialOrder(s SpecialOrder) error {
 		case m.Grade < 1 || m.Grade > 3:
 			return fmt.Errorf("special_order: material %d: grade must be 1 to 3", m.Item)
 		}
-		if _, ok := gatherDropByID(m.Item); !ok {
-			return fmt.Errorf("special_order: material %d is not a gathering drop", m.Item)
-		}
 		seen[m.Item] = true
 	}
-	return nil
+	return specialOrderFitsGathering(s, ActiveGathering())
 }
 
 // specialOrderGrades returns the distinct star grades of the materials, ascending.

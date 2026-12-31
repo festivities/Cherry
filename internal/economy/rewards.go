@@ -231,10 +231,6 @@ func checkRewards(r *Rewards) error {
 	if hearts != 1 {
 		return fmt.Errorf("quests need exactly one hearts row (display true), not %d", hearts)
 	}
-	seasonNames := map[string]bool{}
-	for _, s := range seasons() {
-		seasonNames[s.Name] = true
-	}
 	eventKeys := map[string]map[string]bool{} // season -> keys of its event quests
 	for _, e := range r.EventQuests {
 		switch {
@@ -242,8 +238,6 @@ func checkRewards(r *Rewards) error {
 			return fmt.Errorf("event quest %d: id must be unique and inside the Cherry block %d-%d", e.ID, CherryQuestFirst, CherryQuestLast)
 		case e.Name == "":
 			return fmt.Errorf("event quest %d: name must not be empty", e.ID)
-		case !seasonNames[e.Season]:
-			return fmt.Errorf("event quest %d: season %q is not a season in calendars.json", e.ID, e.Season)
 		case e.Key == "" || keys[e.Key] || eventKeys[e.Season][e.Key]:
 			return fmt.Errorf("event quest %d: key %q must be unique within its season and not a daily quest key", e.ID, e.Key)
 		case !slices.Contains(questTriggers, e.Key):
@@ -256,6 +250,9 @@ func checkRewards(r *Rewards) error {
 			eventKeys[e.Season] = map[string]bool{}
 		}
 		eventKeys[e.Season][e.Key] = true
+	}
+	if err := rewardsFitCalendars(r, ActiveCalendars()); err != nil {
+		return err
 	}
 	if r.RequestRules != nil {
 		switch {

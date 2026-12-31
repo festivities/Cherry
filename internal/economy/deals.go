@@ -85,15 +85,17 @@ func saleKeys(row map[string]any, code string, deals dealSet, now time.Time) {
 // soldPrice is what an owned item pays back: sell_back_percent of what it cost, the Gems it was
 // bought for when that was a deal (paid, 0 = no record) else its table price. Only a paid price
 // below the table price counts. A negative paid is a player's Gift Shop gift (giftPaid): it pays nothing.
-func soldPrice(code string, paid int64) int64 {
+func soldPrice(code string, paid int64) int64 { return soldPriceWith(ActivePrices(), code, paid) }
+
+func soldPriceWith(p *Prices, code string, paid int64) int64 {
 	if paid < 0 {
 		return 0
 	}
-	price, _, _, _ := ItemPrice(code)
+	price, _, _, _ := itemPriceWith(p, code)
 	if paid > 0 && paid < price {
 		price = paid
 	}
-	return price * ActivePrices().SellBackPercent / 100
+	return price * p.SellBackPercent / 100
 }
 
 // RoomItemPrice is the Room Deco row price and grade of an owned furniture item: what the room

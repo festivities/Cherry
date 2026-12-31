@@ -15,8 +15,9 @@ import (
 
 // Operator documents (PLAN Roadmap 8, P3; slice 8.5). An operator data file is a document: its versions live in the
 // documents table. A draft is stored and checked for JSON and the name only. Publishing checks the full validator
-// (refused when it fails, always) and makes one version the one a restart loads from the database; rollback re-publishes
-// the version it replaced. Precedence at start (opdata): published database version, config file, embedded default.
+// (refused when it fails, always) and the documents linked to it (checkLinks), and makes one version the one a restart loads
+// from the database; rollback re-publishes the version it replaced, with the same checks. Precedence at start (opdata):
+// published database version, config file, embedded default.
 // Publishing changes the running process only for a hot document (opdata.NewHot): it is swapped in once the transaction
 // commits (opdata.Swap) and the result says it is live. Every other document applies at the next restart.
 
@@ -154,6 +155,25 @@ func validateBody(name string, body []byte) (artSkipped bool, err error) {
 	return opdata.HasArtChecks(name) && assets.Archive == nil, nil
 }
 
+// checkLinks refuses body as the published version of document name (nil = none published any more) when a linked document
+// does not fit it. Every document counts as the next start loads it: its published version, else its config file or default.
+func checkLinks(q Querier, name string, body []byte) error {
+	next := map[string][]byte{name: body}
+	for _, other := range opdata.Linked(name) {
+		_, b, ok, err := publishedRow(q, other)
+		if err != nil {
+			return err
+		}
+		if ok {
+			next[other] = []byte(b)
+		}
+	}
+	if err := opdata.CheckLinks(name, next); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidDocument, err)
+	}
+	return nil
+}
+
 // SaveDraft stores body as the next draft version of document name. The body must be JSON; the full validator runs when
 // the version is published, so a draft may hold work in progress. Drafts older than the newest docKeep versions go; a version
 // that is or was published stays. The audit row records the version and the hash, never the body.
@@ -275,7 +295,10 @@ func Validate(name string, version int) (artSkipped bool, err error) {
 	}); err != nil {
 		return false, err
 	}
-	return validateBody(name, []byte(body))
+	if artSkipped, err = validateBody(name, []byte(body)); err != nil {
+		return false, err
+	}
+	return artSkipped, d.View(func(q Querier) error { return checkLinks(q, name, []byte(body)) })
 }
 
 // Publish makes version the published one: the version a restart loads from the database. A version that fails the
@@ -311,6 +334,9 @@ func Publish(name string, version int, actor string) (DocResult, error) {
 		}
 		if ok && cur.Version == version {
 			return fmt.Errorf("%w: %s v%d is already published", ErrDocumentState, name, version)
+		}
+		if err := checkLinks(tx, name, []byte(body)); err != nil {
+			return err
 		}
 		replaces := 0
 		if ok {
@@ -368,6 +394,9 @@ func PublishDocument(name string, body []byte, actor, note string, base int) (Do
 		}
 		if current != base {
 			return fmt.Errorf("%w: %s changed since this page was loaded; reload and try again", ErrDocumentState, name)
+		}
+		if err := checkLinks(tx, name, body); err != nil {
+			return err
 		}
 		next, err := nextDocVersionTx(tx, name)
 		if err != nil {
@@ -452,6 +481,10 @@ func Rollback(name, actor string) (DocResult, error) {
 			return DocResult{}, err
 		}
 	}
+	var raw []byte // nil: nothing published any more
+	if cur.Replaces != 0 {
+		raw = []byte(target)
+	}
 	swapMu.Lock()
 	defer swapMu.Unlock()
 	var res DocResult
@@ -462,6 +495,9 @@ func Rollback(name, actor string) (DocResult, error) {
 		}
 		if !ok || now.Version != cur.Version {
 			return fmt.Errorf("%w: %s changed while rolling back, try again", ErrDocumentState, name)
+		}
+		if err := checkLinks(tx, name, raw); err != nil {
+			return err
 		}
 		if err := retireDocTx(tx, name, cur.Version); err != nil {
 			return err
@@ -477,10 +513,6 @@ func Rollback(name, actor string) (DocResult, error) {
 	})
 	if err != nil {
 		return res, err
-	}
-	var raw []byte // nil: nothing published now
-	if cur.Replaces != 0 {
-		raw = []byte(target)
 	}
 	return swapLive(res, raw)
 }
