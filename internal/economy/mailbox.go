@@ -327,8 +327,16 @@ func handleAdminMail(w http.ResponseWriter, r *http.Request) {
 	defer store.AccountsMu.Unlock()
 	var targets []*store.Account
 	if req.Aid == "all" {
-		targets = store.AllAccountsLocked()
+		for _, a := range store.AllAccountsLocked() {
+			if order.fitsAccount(a) {
+				targets = append(targets, a)
+			}
+		}
 	} else if a := store.AccountByAidLocked(req.Aid); a != nil {
+		if !order.fitsAccount(a) {
+			httpx.WriteJSON(w, http.StatusBadRequest, `{"errorCode":"400","errorMessage":"cherry: item does not fit avatar species"}`)
+			return
+		}
 		targets = []*store.Account{a}
 	}
 	if len(targets) == 0 {

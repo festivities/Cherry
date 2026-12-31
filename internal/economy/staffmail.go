@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"cherry/internal/itemcode"
 	"cherry/internal/store"
 )
 
@@ -100,15 +101,75 @@ func restoreAccounts(targets []*store.Account, prevs []store.Account) {
 	}
 }
 
-// MailRecipients is how many accounts a send to player (a row id) or, with player 0, to every account reaches. ok is false for an
-// unknown player.
-func MailRecipients(player int64) (n int, ok bool) {
+// SpeciesScope returns "human" for a human-only clothing item (CU...), "animal" for an animal-only clothing
+// item (CA...), or "" when the order fits every avatar (currencies, furniture, pets, Garden items).
+func (o MailOrder) SpeciesScope() string {
+	if o.Type != store.MailTypeItem {
+		return ""
+	}
+	human := itemcode.Fits(false, o.Item)
+	animal := itemcode.Fits(true, o.Item)
+	switch {
+	case human && !animal:
+		return "human"
+	case animal && !human:
+		return "animal"
+	default:
+		return ""
+	}
+}
+
+// fitsAccount reports whether acc can receive o: currencies and non-clothing items fit every avatar; clothing
+// items (CU... human, CA... animal) fit only avatars of that species (itemcode.Fits).
+func (o MailOrder) fitsAccount(acc *store.Account) bool {
+	if o.Type != store.MailTypeItem {
+		return true
+	}
+	return itemcode.Fits(acc.Gender == "ANIMAL", o.Item)
+}
+
+// mailTargetsLocked returns the accounts that a staff mail to player (a row id, or 0 for every matching account)
+// reaches. Caller holds store.AccountsMu.
+func mailTargetsLocked(player int64, order MailOrder) ([]*store.Account, error) {
+	if player > 0 {
+		acc := store.PlayerAccountLocked(player)
+		if acc == nil {
+			return nil, store.ErrNoPlayer
+		}
+		if !order.fitsAccount(acc) {
+			if acc.Gender == "ANIMAL" {
+				return nil, fmt.Errorf("%w: player #%d is an animal avatar and cannot wear %s", store.ErrBadInput, player, order.Item)
+			}
+			return nil, fmt.Errorf("%w: player #%d is a human avatar and cannot wear %s", store.ErrBadInput, player, order.Item)
+		}
+		return []*store.Account{acc}, nil
+	}
+	all := store.AllAccountsLocked()
+	targets := make([]*store.Account, 0, len(all))
+	for _, a := range all {
+		if order.fitsAccount(a) {
+			targets = append(targets, a)
+		}
+	}
+	if len(targets) == 0 {
+		if scope := order.SpeciesScope(); scope != "" {
+			return nil, fmt.Errorf("%w: there are no %s accounts to mail", store.ErrBadInput, scope)
+		}
+		return nil, fmt.Errorf("%w: there are no accounts to mail", store.ErrBadInput)
+	}
+	return targets, nil
+}
+
+// MailRecipients is how many accounts a send of order to player (a row id) or, with player 0, to every matching
+// account reaches. Clothing items (CU.../CA...) automatically target only avatars of that species.
+func MailRecipients(player int64, order MailOrder) (int, error) {
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
-	if player > 0 {
-		return 1, store.PlayerAccountLocked(player) != nil
+	targets, err := mailTargetsLocked(player, order)
+	if err != nil {
+		return 0, err
 	}
-	return len(store.AllAccountsLocked()), true
+	return len(targets), nil
 }
 
 // StaffMail is one staff send: its order, its target (the player's row id, or 0 for every account), the send id the form carried,
@@ -138,17 +199,13 @@ func SendStaffMail(m StaffMail, now time.Time) (rec store.MailSend, sent bool, e
 	if kept, found, err := store.MailSendLocked(m.SendID); err != nil || found {
 		return kept, false, err
 	}
-	var targets []*store.Account
+	targets, err := mailTargetsLocked(m.Player, m.Order)
+	if err != nil {
+		return store.MailSend{}, false, err
+	}
 	target := store.AllPlayersTarget
 	if m.Player > 0 {
-		acc := store.PlayerAccountLocked(m.Player)
-		if acc == nil {
-			return store.MailSend{}, false, store.ErrNoPlayer
-		}
-		targets = []*store.Account{acc}
 		target = store.PlayerTarget(m.Player)
-	} else {
-		targets = store.AllAccountsLocked()
 	}
 	if len(targets) != m.Expect {
 		return store.MailSend{}, false, fmt.Errorf("%w: %d accounts now, %d when the mail was reviewed: review it again",

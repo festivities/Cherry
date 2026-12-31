@@ -150,6 +150,19 @@ func attachmentText(kind string, amount int64, item string) string {
 	return kind
 }
 
+// allTargetLabel names the audience of a broadcast send ("Every human account" / "Every animal account" for
+// species-specific clothing, else "Every account").
+func allTargetLabel(order economy.MailOrder) string {
+	switch order.SpeciesScope() {
+	case "human":
+		return "Every human account"
+	case "animal":
+		return "Every animal account"
+	default:
+		return "Every account"
+	}
+}
+
 // ownerOnly answers the refusal for mail to every account from anyone but the owner, and reports whether the request may go on.
 func (s *Server) ownerOnly(w http.ResponseWriter, sess session, audience string) bool {
 	if audience == mailAudAll && !s.isOwner(sess) {
@@ -206,9 +219,9 @@ func (s *Server) handleMailReview(w http.ResponseWriter, r *http.Request, sess s
 		s.fail(w, http.StatusBadRequest, "The audience is one player or every account.")
 		return
 	}
-	n, ok := economy.MailRecipients(player)
-	if !ok {
-		s.storeError(w, store.ErrNoPlayer)
+	n, err := economy.MailRecipients(player, order)
+	if err != nil {
+		s.storeError(w, err)
 		return
 	}
 	f.PlayerID = player
@@ -219,7 +232,7 @@ func (s *Server) handleMailReview(w http.ResponseWriter, r *http.Request, sess s
 	if player > 0 {
 		v.Mail.Target = fmt.Sprintf("Player #%d %s", player, playerName(player))
 	} else {
-		v.Mail.Target = "Every account"
+		v.Mail.Target = allTargetLabel(order)
 	}
 	s.render(w, http.StatusOK, "mailreview", v)
 }
@@ -316,7 +329,8 @@ func (s *Server) handleMailSent(w http.ResponseWriter, r *http.Request, sess ses
 func sentRows(sends []store.MailSend) []mailRow {
 	rows := []mailRow{}
 	for _, m := range sends {
-		row := mailRow{ID: m.ID, When: rfcDate(m.Created), By: auth.MaskIdentity(m.Actor), Target: "Every account",
+		row := mailRow{ID: m.ID, When: rfcDate(m.Created), By: auth.MaskIdentity(m.Actor),
+			Target:     allTargetLabel(economy.MailOrder{Type: m.Kind, Item: m.Item}),
 			Recipients: m.Recipients, Skipped: m.Skipped, Attachment: attachmentText(m.Kind, m.Amount, m.Item), Expires: m.ExpiresDays,
 			Text: cutText(m.Message, mailTextCut), Reason: m.Reason}
 		if id, ok := strings.CutPrefix(m.Target, "player:"); ok {

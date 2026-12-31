@@ -16,6 +16,7 @@ import (
 	"cherry/internal/config"
 	"cherry/internal/economy"
 	"cherry/internal/store"
+	"cherry/internal/testutil"
 )
 
 // hiddenValue reads the value of the hidden field name from a page (the review page carries the send id that way).
@@ -288,5 +289,120 @@ func TestMailToEveryAccountSkipsAFullMailbox(t *testing.T) {
 	list := sends(t)
 	if len(list) != 1 || list[0].Recipients != int64(n-1) || list[0].Skipped != 1 {
 		t.Fatalf("sent mail = %+v, want %d recipients and 1 skipped", list, n-1)
+	}
+}
+
+// TestMailSpeciesFiltering verifies automatic species filtering on staff item mail: CU... broadcasts reach only human
+// accounts, CA... broadcasts reach only animal accounts, non-clothing items reach every account, and single-player
+// cross-species sends are refused at review and send.
+func TestMailSpeciesFiltering(t *testing.T) {
+	root := t.TempDir()
+	for dir, files := range map[string][]string{
+		"dress/225405876":    {"dp.png", "1409_iteminfo.artsitem", "0_0.png"}, // CUAH004J8 (human hat)
+		"dress/235406299":    {"dp.png", "1409_iteminfo.artsitem", "0_0.png"}, // CAAH004UZ (animal hat)
+		"interior/121400639": {"dp.png", "fl_l0_a00.png"},                     // RUWA000HR (furniture)
+	} {
+		d := filepath.Join(root, filepath.FromSlash(dir))
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range files {
+			if err := os.WriteFile(filepath.Join(d, n), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	testutil.SetArchive(t, testutil.ArchiveMounts(root))
+
+	fx := newFixture(t, devConfig())
+	c := fx.client()
+	c.signInDev("owner")
+	human1 := seedPlayer(t, "dev-sp-h1", "6101", "Hana", 0)
+	human2 := seedPlayer(t, "dev-sp-h2", "6102", "Ken", 0)
+	animal1 := seedPlayer(t, "dev-sp-a1", "6103", "Mochi", 0)
+	store.AccountsMu.Lock()
+	a1 := store.PlayerAccountLocked(human1)
+	a2 := store.PlayerAccountLocked(human2)
+	a3 := store.PlayerAccountLocked(animal1)
+	a1.Gender, a2.Gender, a3.Gender = "FEMALE", "MALE", "ANIMAL"
+	err := store.SaveLocked(nil, a1, a2, a3)
+	store.AccountsMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Count existing human vs animal accounts in the fixture DB.
+	var wantHuman, wantAnimal int
+	store.AccountsMu.Lock()
+	for _, acc := range store.AllAccountsLocked() {
+		if acc.Gender == "ANIMAL" {
+			wantAnimal++
+		} else {
+			wantHuman++
+		}
+	}
+	store.AccountsMu.Unlock()
+
+	// 1. Human hat broadcast targets human accounts only.
+	revH := c.post("/mail/review", reviewForm(c.csrf(), "all", "", "item", "", "CUAH004J8", "Happy New Year!", "30", "ny human hat"))
+	expect(t, revH, http.StatusOK)
+	if !strings.Contains(revH.body, "Every human account") || !strings.Contains(revH.body, fmt.Sprintf("<strong>%d</strong>", wantHuman)) {
+		t.Fatalf("human review mismatch: %.400s", revH.body)
+	}
+	expect(t, c.post("/mail/send", sendForm(c.csrf(), hiddenValue(t, revH.body, "send"), "all", 0, wantHuman, "item", "", "CUAH004J8", "Happy New Year!", "30", "ny human hat")), http.StatusSeeOther)
+	if got := len(mailboxes(t, human1)); got != 1 {
+		t.Fatalf("human1 mail = %d, want 1", got)
+	}
+	if got := len(mailboxes(t, human2)); got != 1 {
+		t.Fatalf("human2 mail = %d, want 1", got)
+	}
+	if got := len(mailboxes(t, animal1)); got != 0 {
+		t.Fatalf("animal1 received human hat mail: %d", got)
+	}
+
+	// 2. Animal hat broadcast targets animal accounts only.
+	revA := c.post("/mail/review", reviewForm(c.csrf(), "all", "", "item", "", "CAAH004UZ", "Happy New Year!", "30", "ny animal hat"))
+	expect(t, revA, http.StatusOK)
+	if !strings.Contains(revA.body, "Every animal account") || !strings.Contains(revA.body, fmt.Sprintf("<strong>%d</strong>", wantAnimal)) {
+		t.Fatalf("animal review mismatch: %.400s", revA.body)
+	}
+	expect(t, c.post("/mail/send", sendForm(c.csrf(), hiddenValue(t, revA.body, "send"), "all", 0, wantAnimal, "item", "", "CAAH004UZ", "Happy New Year!", "30", "ny animal hat")), http.StatusSeeOther)
+	if got := len(mailboxes(t, animal1)); got != 1 || mailboxes(t, animal1)[0].Item != "CAAH004UZ" {
+		t.Fatalf("animal1 mail = %+v, want CAAH004UZ", mailboxes(t, animal1))
+	}
+	if got := len(mailboxes(t, human1)); got != 1 {
+		t.Fatalf("human1 received animal hat mail: %d", got)
+	}
+
+	// 3. Furniture broadcast still targets every account (both species).
+	total := wantHuman + wantAnimal
+	revF := c.post("/mail/review", reviewForm(c.csrf(), "all", "", "item", "", "RUWA000HR", "Wall gift", "30", "wall"))
+	expect(t, revF, http.StatusOK)
+	if !strings.Contains(revF.body, "Every account") || !strings.Contains(revF.body, fmt.Sprintf("<strong>%d</strong>", total)) {
+		t.Fatalf("furniture review mismatch: %.400s", revF.body)
+	}
+	expect(t, c.post("/mail/send", sendForm(c.csrf(), hiddenValue(t, revF.body, "send"), "all", 0, total, "item", "", "RUWA000HR", "Wall gift", "30", "wall")), http.StatusSeeOther)
+	if len(mailboxes(t, human1)) != 2 || len(mailboxes(t, animal1)) != 2 {
+		t.Fatalf("furniture did not reach both species: human1=%d animal1=%d", len(mailboxes(t, human1)), len(mailboxes(t, animal1)))
+	}
+
+	// 4. Sent mail page clearly labels species-filtered broadcasts.
+	sentPage := c.get("/mail/sent")
+	expect(t, sentPage, http.StatusOK)
+	for _, want := range []string{"Every human account", "Every animal account", "Every account"} {
+		if !strings.Contains(sentPage.body, want) {
+			t.Errorf("/mail/sent missing %q", want)
+		}
+	}
+
+	// 5. Single-player cross-species sends are refused at review and send; matching single-player send works.
+	expect(t, c.post("/mail/review", reviewForm(c.csrf(), "player", fmt.Sprintf("#%d", animal1), "item", "", "CUAH004J8", "nope", "30", "wrong")), http.StatusBadRequest)
+	expect(t, c.post("/mail/review", reviewForm(c.csrf(), "player", fmt.Sprintf("#%d", human1), "item", "", "CAAH004UZ", "nope", "30", "wrong")), http.StatusBadRequest)
+	expect(t, c.post("/mail/send", sendForm(c.csrf(), "abcdefghijklmnopqrstuvwx", "player", animal1, 1, "item", "", "CUAH004J8", "nope", "30", "wrong")), http.StatusBadRequest)
+	revMatch := c.post("/mail/review", reviewForm(c.csrf(), "player", fmt.Sprintf("#%d", animal1), "item", "", "CAAH004UZ", "just for you", "30", "match"))
+	expect(t, revMatch, http.StatusOK)
+	expect(t, c.post("/mail/send", sendForm(c.csrf(), hiddenValue(t, revMatch.body, "send"), "player", animal1, 1, "item", "", "CAAH004UZ", "just for you", "30", "match")), http.StatusSeeOther)
+	if len(mailboxes(t, animal1)) != 3 {
+		t.Fatalf("animal1 mail = %d, want 3", len(mailboxes(t, animal1)))
 	}
 }
