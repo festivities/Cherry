@@ -2,107 +2,103 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-30 ~20:05 (Claude Code, main agent; HANDOFF INITIATED; `fd197fd` live in production — no player request walks the whole server any more, the host's CPU limit)
+Last revision: 2026-12-31 ~19:50 (Antigravity, main agent; HANDOFF INITIATED — code review of `2cdcf96`..`15cea70` before deploy; production still on `fd197fd`)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
 When the user says they are **moving to another conversation whose agent has no context at all**, the outgoing agent MUST record it here as **HANDOFF INITIATED** with a self-sufficient state snapshot, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with any state corrections) once it has loaded context. Older INITIATED/ACCEPTED pairs move to HISTORY.md once accepted; find them with `grep -n "handoff pair" .agents/HISTORY.md` (newest last, one line per pair says what it was about).
 
-### HANDOFF INITIATED — 2026-12-30 ~20:05 host time (Claude Code, main agent → next session without context)
+### HANDOFF INITIATED — 2026-12-31 ~19:50 host time (Antigravity, main agent → next session without context)
 
-**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), the table "State of the requests" in CONTRACT.md §10 and anything newer in Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only; nothing new since 2026-12-07). Asset work: DATASET.md too. Then verify `git log -1` (this docs commit), `git status`, `main` = `origin/main`, CI green, and append **HANDOFF ACCEPTED**.
+**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), the table "State of the requests" in CONTRACT.md §10 and anything newer in Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only; nothing new since 2026-12-07). Asset work: DATASET.md too. Then verify `git log -n 6 --oneline`, `git status`, `main` = `origin/main`, CI green, and append **HANDOFF ACCEPTED**.
 - No subagent, background job, IDA lease or device task is active.
-- The previous pair is in HISTORY: "handoff pair 2026-12-30 ~04:20 → 2026-12-30 ~20:05".
+- The previous pair is in HISTORY: "handoff pair 2026-12-30 ~20:05 → 2026-12-31 ~19:50".
 
-**What this session did (live as `fd197fd` since 2026-12-30 20:01, earlier parts as `8124751` since 19:42, `184d253` since 17:54 and `1b313ec` since 17:25; all on the owner's go):**
-- **Players reported lag.** Two causes of the constant slowness, and a freeze behind it:
-  1. **The host's provider limits the CPU** automatically after sustained high use (its support confirmed it). It shows as `%steal` in `sar -u`: 4 % at 01:10, rising from about 10:00, 50 to 54 % from 15:00 to 17:20. It goes away only when the use stays low for a while.
-  2. **Cherry used far more CPU than it needed:** every shop list and purchase ranked the whole catalog, over 100,000 rows since the Froggie items of 2026-12-27 (about 45 % of the CPU, measured with `perf`). From 12-26 to 12-29 the CPU use grew 2.6 times for 35 % more requests.
-  3. **Delete Avatar froze everybody** (21 s at 17:38, 2 s at 17:44): keeping the record of an avatar at least 3 days old read every whisper of the chat log (620,000 rows; `chat_log` has no index by receiver) under `store.AccountsMu`. 15 to 38 such deletes a day. Since `184d253` the chat is read before the lock, since `8124751` by index and kept in parts (`store.KeepAvatarChat`).
-- **Fix of 2:** the day's deals, the clothing tabs and the gacha pools are built once per game day (`internal/economy/shopmemo.go`; AGENTS code map, "Kept shop values"). No schema, config or asset change.
-- **Result of `1b313ec`:** typical durations before (17:18) and after (17:28 to 17:30): balance 809 / 5 ms, profile 3,674 / 39 ms, clothing list 3,722 / 14 ms, clothes buy 1,821 / 11 ms, gacha 2,101 / 19 ms. After `184d253` (17:55 to 17:56, 684 sessions): balance 17 ms, profile 123 ms, clothing list 24 ms, no 5xx, one slow spell of five seconds at 17:56 (bursts of Delete Avatar, fixed in `8124751`), `%idle` about 30, `%steal` about 36. **Not proven live yet:** no avatar with a kept record had been deleted by then; look at the slow `POST /v4/r/avatar/…` lines and check that nobody else waits.
-- **Then the rest that grew with the server (`8124751`, the owner asked for all of it):** profiles, friend checks, News, badges, guestbooks, likes, writes, suggestions, random hosts and the Gift Shop walked every player's rows for one player's request. They use indexes now (AGENTS code map, "Rows of one avatar or post"). Measured with a growth test (27 requests on a small server and one four times as big) and compared with the code of the day before over some 13,000 requests, failing saves included: identical. Typical durations on production before / after: profile 743 / 0.7 ms, News 6,160 / 27 ms, friend sync 716 / 9 ms (the last two with `fd197fd`: aids of deleted avatars are remembered).
-- **The web client:** its search loaded every shop tab again at each pause in typing (314 of 336 loads of the largest tab in ten minutes were its own). The owner passed a request to its agent, which changed it (`d216a16`).
+**IMMEDIATE FOCUS FOR THE HANDOFF AGENT (owner instruction 2026-12-31):**
+- **Review ALL code changes made in this session (`2cdcf96`, `bbc97d7`, `e6d925a`, `15cea70`) thoroughly before any deploy.** Nothing from this session has been deployed to production yet (`fd197fd` is still live). Do NOT deploy without explicit owner approval after review.
+- **Time sensitivity:** today is New Year's Eve (`2026-12-31`, host time `+08`). Tokyo (`+9`) hits midnight at `23:00` host time, Taipei (`+8`) at `00:00`, Bangkok (`+7`) at `01:00`, New York (`-5`) at `13:00` on `2027-01-01`. Also `calendars.json`'s `newyear` season (`01-01`–`01-14`) starts at `05:00` host time (`06:00` JST) on `2027-01-01` (Day 3 `CUSH003E1`, Day 7 `CAAE00AJ5`).
+
+**What this session did (4 feature commits on `main`, pushed, all local gate checks green — NOT deployed, NOT device-tested):**
+1. **`2cdcf96` — 1:1 LINE City New Year countdown event** (`data/countdown.json`, `data/embed.go`, `data/squares.json`, `internal/lpn/square_countdown.go`, `internal/lpn/square_countdown_test.go`, `internal/lpn/squares.go`, `internal/lpn/squares_test.go`, `internal/lpn/square.go`, `internal/lpn/square_invite.go`, `internal/lpn/square_test.go`, `cmd/cherry/documents_test.go`):
+   - Static RE of `libgame.so` (v10.1.0.0) recovered the original Tellus countdown protocol: `1912269000.mworldpack` (160×160, spawn `(93,80)` — already in production's bucket), billboard `122003358`, `TellusEventID = 1` in `rc_room_enter_res`, 4 hardcoded client timezones (`+9` Tokyo, `+8` Taipei, `+7` Bangkok, `-5` New York), `fx_happynewyear.ogg` voice countdown from 10, fireworks, and flashing "Happy New Year!" board.
+   - Added hot operator document `data/countdown.json` (34th document; `enabled`, `maps`, `countdown_hours`, `lead_sec`, `firework_sec`, `override_target_utc`) and `newyear` season (`12-27`–`01-05`) on LINE City (theme 8) in `data/squares.json`.
+   - **Review checklist:**
+     - Verify every protobuf wire field and msgid (`rc_room_enter_res`, Tellus event pushes, billboard NPC/state) against `libgame.so` (`NaSquareScene` / `NaTellusCountdown*`) and `REFERENCE.md` "Square".
+     - Check `squares.json` season handling for LINE City theme 8 (`newyear` `12-27`–`01-05` vs `winter` `12-01`–`01-31` — how `squares.go` prioritizes/validates seasons, `verifySquares`, room reuse across season switch).
+     - Check `square_countdown.go` goroutine lifecycle, locking order (`r.mu` vs `defaultSquares.mu`), room teardown/cleanup on empty room / secret room close, `countdownNow` clock isolation, hot-reload behavior when `countdown.json` is published live, and timezone/UTC edge cases around midnight and year wrap (`12-31` → `01-01`).
+2. **`bbc97d7` — Operator `exclude` list in `data/prices.json`** (`data/prices.json`, `internal/economy/shop.go`, `internal/economy/season.go`, `internal/economy/deals.go`, `internal/economy/minipet.go`, `internal/economy/shop_exclude_test.go`):
+   - Added optional `"exclude": []` to `data/prices.json` (matching `data/gacha.json`, nothing hardcoded) so operators can hide/block specific item codes via Staff Panel → Documents.
+   - **Review checklist:**
+     - Confirm every shop listing, buy path, daily deal, seasonal limited shop, gift shop, and minipet shop/buy path respects `exclude` (and check whether `giftshop.go` / `shopmemo.go` `shopKey` / `ItemPrice` / sell-back / Closet are properly handled — note excluded items should still be ownable/wearable/sellable if already owned, and `shopmemo.go` must invalidate cleanly when `prices.json` changes).
+     - Also check validation in `checkPrices` (duplicates, malformed codes, casing, whitespace).
+   - **Event hat research (answered to owner, not hardcoded):** `"Event Count Down Festival Hat"` `CUAH004J8` (`225405876`) has exact animal counterpart **`CAAH004UZ`** (`235406299`) — byte-identical `dp.png` and sparkle PNGs, both complete in production's bucket. Owner plans to add both to `prices.json` `"exclude"` and `gacha.json` `"exclude"` via Documents and send them via Staff Mail.
+3. **`e6d925a` — Automatic species filtering on Staff Mail** (`internal/economy/staffmail.go`, `internal/economy/mailbox.go`, `internal/admin/mail.go`, `internal/admin/mail_test.go`):
+   - `CU*` broadcasts target human avatars only, `CA*` broadcasts target animal avatars only, neutral items (furniture/pets) target all accounts; single-player cross-species sends are refused with `400`; Review and `/mail/sent` display `"Every human account"` / `"Every animal account"`. Applies to both Staff Panel `/mail` and loopback `/admin/mail`.
+   - **Review checklist:**
+     - Check behavior for `aid == "0"` accounts or unset `Gender` (whether `CU*`/`CA*` broadcasts skip or include them, and whether Review's count matches Send's exact recipient filter!).
+     - Check idempotency (`send_id`), `ExpectedCount` guard, audit detail / `/mail/sent` labels, and loopback `/admin/mail` error responses.
+4. **`15cea70` — Staff Panel `/online` "Unique IPs" card** (`internal/admin/online.go`, `internal/admin/templates/online.html`, `internal/admin/insights_test.go`):
+   - Added a **Unique IPs** card right next to **Players online** on `/online` to see distinct IPs amid alt/helper AFK inflation. Counts canonical full IPs from `p.LastIP` (already in memory from `store/playerip.go`, covering both app and Strawberry web players), falling back to `row.Remote` only when `p.LastIP == ""`, and noting `(N without an IP)` if any online player has neither. Per-row **Network** stays masked to `/24`/`/48`; zero full IPs ever rendered on `/online`.
+   - **Review checklist:**
+     - Verify `onlineAt` deduplication, `p.LastIP` vs `row.Remote` fallback edge cases (e.g. mixed full IP vs masked fallback when an account lacks `LastIP`), `UnknownIPs` wording, template CSP/HTML hygiene, and no full IP leakage.
+
+**Investigations & owner decisions from 2026-12-31 (do not re-litigate):**
+- **"In own Room" / "In Room Edit" on `/online`:** verified impossible to track accurately on the stock client (one-shot HTTP GETs with no exit event; Garden LPN agent 10 stays open underneath My Room; Back from Room Edit without saving sends zero traffic). Reported to owner. *(Treasure World agent 9 has a live tunnel if ever wanted later.)*
+- **Automatic item grants audit:** verified zero automatic scheduled mail drops and zero hardcoded reward items; all reward items live in `data/*.json` Documents (`calendars.json`, `starter.json`, `dressup.json`, `gardens.json`, `remodel.json`, `pets.json`, `treasure.json`, `spin.json`, `exchange.json`, `racing_exchange.json`, `atelier.json`).
+- **Online players showing `Unknown` country on `/online`:** checked read-only on production (`cherry.db` + `cherry-20261231-19.log`, zero changes, no scratch files left). Pipeline is healthy (0 `country.is` errors, 0 empty/bridge IPs in 24h, all active accounts >6m old resolved); `Unknown` rows are only newly created avatars/alts `< 5 min` old or returning pre-2026-11-30 accounts waiting for the 5-minute `country.is` tick (`Unique IPs` reads `p.LastIP` immediately from memory and is unaffected). Owner decision: **keep as-is**.
 
 **State.**
-- **Production:** code `fd197fd`, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go. Nothing is waiting to deploy.
-- **Rollback:** `cherry-deploy --rollback` alone returns to `8124751`; nothing is lost. `184d253` opens the database too (rehearsed), but brings the slow requests back. Going behind the refund of `68ef59c` needs its database copy: AGENTS "Going back".
+- **Production:** still running **`fd197fd`**, schema v16, public sign-ups open. **NOT deployed** — `2cdcf96`..`15cea70` are waiting for the handoff agent's code review and explicit owner approval. Never deploy, restart or touch the database without the owner's go.
+- **Rollback (once deployed):** no schema or config change in `2cdcf96`..`15cea70` (`data/countdown.json` is additive, `prices.json` `exclude` is optional/additive); `cherry-deploy --rollback` returns cleanly to `fd197fd` (unless an operator publishes `countdown.json` or `prices.json` `exclude` — note an older binary will ignore `countdown.json` in DB documents and `checkPrices` on `fd197fd` uses `DisallowUnknownFields`? **CHECK THIS IN REVIEW!** If `fd197fd` rejects unknown `"exclude"` in a published `prices.json`, document rollback note before deploying!).
 - **A player says "my items are gone / why did I get Gems?":** the species refund of 2026-12-29 (`68ef59c`): items of the other species were removed and paid back in Gems (`species:refund:<n>` in the ledger on `/players/{id}`); gifts were removed at 0 Gems.
-- **Repo:** `main` = `origin/main`, CI green. 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified without any content difference (line endings): stage named paths only.
+- **Repo:** `main` = `origin/main` (commits `2cdcf96`, `bbc97d7`, `e6d925a`, `15cea70` + this docs commit), local gate 100% green (`gofmt`, `go vet`, Linux arm64 build+vet, `go test -race -p 4 -count=1 ./...`, `CHERRY_TEST_NO_ARCHIVE=1 go test -p 4 -count=1 ./...`), CI running/green on GitHub Actions. 9 pre-existing CRLF-dirty files under `internal/{admin,economy,lpn,store,thumbs}` remain untouched: stage named paths only.
 - **Backups:** the next weekly B2 run is Monday 2027-01-04.
 - **Asset export base:** AGENTS "Production", last line.
 
 **Next:**
-0. **The evening of 2026-12-30 changed how nearly every social request reads its data.** The host notes' last lines have the numbers. A player who sees wrong counts, a missing friend, post or comment: compare with the database first; test builds check the indexes at every use, production does not. **Not seen live yet:** the first delete of an avatar at least 3 days old since 19:42: its staff page must show the chat (`deleted_chat`).
-   **Watch the CPU:** `sar -u` for the evening peak of 2026-12-30 (about 22:00 to 01:00) and the days after it. Good: `%idle` stays above about 20 and `%steal` falls below about 10 and stays there (the limit is lifted). Bad: `%idle` near 0, then the lag is back.
-   - **If it is still tight,** take a new profile first (`perf`): every cost named on 2026-12-30 was worked on that evening, and no player request walks the whole server any more (AGENTS code map, "Rows of one avatar or post").
-   - **Look for freezes, not only averages:** a gap of a second or more in which no `/v4/` request finishes, while `/img/read/` files still do, means that something holds `store.AccountsMu`; the holder is the request that started just before the gap and ends first after it. Still slow in busy moments: `noti/lists` (typically 0.3 to 0.6 s), the Gift Shop list (0.6 s), `sync/friends`. The index for whispers by receiver came with `9a3fe42`, the lookup that makes profiles and friend checks independent of the server's size with the commit after it.
-   - **Check the first shop opens after 05:00 host time** (06:00 JST): new deals show, and the first list of each tab is slow once at most.
-   - **Strawberry `d216a16` (live 2026-12-30 ~17:32, its own agent)** keeps shop tabs in the browser instead of loading all of them at every search. **A browser tab opened before that runs the old code until the player reloads the page** (owner), so the web client's `shop/fashion/itemlist` count falls slowly; do not call the change broken because of it. Nobody has tried it signed in on production.
-   **No phone has confirmed `68ef59c`, `35f4833` or `d31e6fe`:**
-   - **Species separation & refund (`d31e6fe` + `68ef59c`):** Closet of a refunded player (clean inventory, updated Gems balance), outfit save there, Gift Shop as a human and as an animal, gacha pull as an animal. **Offered, not decided:** animal clothes for the Boss Coin office, Ride Point shop, spins and Atelier (animals find no clothes of their own there; the Atelier lists its four human garments to them and refuses to make them).
-   - **Shared links, Diary profile pictures & staff search (`35f4833` + `d0d0c50`, live since 16:22 with `links.web-url` set):** watch for `POST /lineplay/p/upload.nhn` 200 → `POST /v4/profile/image` 200, square big/thumbnail Diary profile pictures on a phone, `avatar/generatelink` 200, and staff header search / Chat page "Search older messages" (`chat.js`) in a browser.
-1. **No phone has confirmed the new MENU.** Look at these first: the MENU labels and pictures; the SHOP cells and that each opens its shop; the Event row's banner and that it opens Treasure World; the hire button in the Butler Book (the card of a butler not hired is new on the wire; three hires within three minutes of the deploy are a good sign); the Fashionistas message. A player who cannot find a screen: REFERENCE "Home menu", last bullet, says where each one is now.
-2. **Deferred by the owner, do not start unasked:** (a) **Fashionistas Unite!** itself: it can be built, and what the client, the backups and Cherry would each bring is in REFERENCE "Home menu"; (b) the 64 original landscapes that are not offered (REFERENCE "Garden landscapes"); (c) decor thumbnails: `composeRoomDP` (`thumbs/dpimage.go`) draws only the first layer, so many houses and workshops lack roofs and walls, on a canvas cut to the sprite instead of 130x100; 115 items have both an original `dp.png` and sprites to calibrate against; (d) pushes to a closed app (REFERENCE "Notifications", last part).
-3. **Offered, not decided:** the strip of round event icons, which the original MENU most likely had (cropped out of the screenshots). The client draws it in the MENU and on the EVENT screen from `eventIconList`; the originals are in the asset folder.
-4. **The changes of `5440664` and `56036b2` have no phone confirmation either:**
-   - Settings > Notifications and Settings > Privacy: the switches show on, one switched off is still off after a restart of the app.
-   - A stranger's visit to a closed Garden ends once in their own Garden with the banner "This Garden is for friends only." `garden-room-enter refused` for the same pair again and again within seconds would be a loop (not expected).
-   - A Broadcast reaches a player with notifications off (`treasure_world`/`IPC`; proven in the client's code only).
-   - A pet notice on the phone while the app is closed (too many: `petNotiYn` in `store/noticonfig.go`); banners for friends' posts (too many: `frndDiaryRcvYn`, `store/privacy.go`).
-   - A player at the friend limit reads "Cannot send Friend Request as you have reached the max no. of friends." in the search or Suggested. The log shows only status 400, not the `errorCode`.
-   - The owner's own choice, already told: the friends limit is still 500 and My Pins went from 500 to 50 (read 2026-12-28 01:33; probably a mix-up).
-5. **The three changes of 2026-12-27 20:15:** pet hearts (`heart sent aid=… to=pet:…`, `pet heart refused`), Diary visitors (`diary visit save` lines would be failed saves), Player limits. No phone confirmation.
-6. **Boss Fish on Android (`48ae3b7`):** the first Android catch closed normally (2026-12-27 18:41). A restart has `GARDEN leave` right before the boss leave; if one still gets stuck, start from `%TEMP%\opencode\cherry\boss-exit-20261227\`.
-7. **`miaw-recordings-20240517`:** leave them alone; they are for something else later (owner, 2026-12-28).
-8. **Fitted Guestbook pictures are a trial** (`a22fc98`): offered and not decided: a minimum avatar size. To go back entirely, drop `avFit` and raise `avatarVersion`.
-9. **"Worn items", Style Magazine and the Guestbook crash fix (`77a8f8d`):** no word from a player yet (REFERENCE; the crash is judged from the logs as in REFERENCE "News").
-10. **A drawing looks wrong:** get the avatar id and compare with the app's own picture. The renderer is `internal/thumbs/avatar.go`; raise `avatarVersion` with every change. Working files: `%TEMP%\opencode\cherry\avatar-render-20261227\`.
-11. News: if a reporter still crashes there, ask for the phone model and the time. The New Year season (01-01) brings the next News banner; Winter runs to 01-05.
-12. **`PUT setting/sound/<true|false>` has no route** (404): the game sound switch is probably not kept. Not reported by a player.
+0. **Code review of `2cdcf96`, `bbc97d7`, `e6d925a`, `15cea70` (PRIMARY TASK):**
+   - Inspect every commit diff (`git show 2cdcf96`, `git show bbc97d7`, `git show e6d925a`, `git show 15cea70`) against the review checklists above (including checking whether `fd197fd` would reject a published `prices.json` containing `"exclude"` on rollback!).
+   - Fix any bugs/edge cases found, run the full gate, commit/push, and report review findings to the owner before asking for deploy approval.
+1. **Carried monitoring from 2026-12-30 (`fd197fd` / `8124751` / `1b313ec`):**
+   - Watch `sar -u` (`%idle` > 20, `%steal` < 10 once UniHost lifts the automatic fair-use CPU limit) and watch for any `/v4/` lock stalls or the first post-`8124751` Delete Avatar ≥ 3 days old (`deleted_chat` on staff page).
+   - No phone has confirmed `68ef59c`, `35f4833`, `d31e6fe`, `fadd76f` (new MENU), `5440664`, `56036b2`, or `6fc452e` yet.
+2. **Deferred by the owner, do not start unasked:** (a) **Fashionistas Unite!** itself (REFERENCE "Home menu"); (b) the 64 original landscapes that are not offered (REFERENCE "Garden landscapes"); (c) decor thumbnails `composeRoomDP` (`thumbs/dpimage.go`); (d) pushes to a closed app (REFERENCE "Notifications"); (e) `miaw-recordings-20240517` (leave alone; for something else later, owner 2026-12-28).
+3. **Offered, not decided:** the strip of round event icons (`eventIconList`); animal clothes for Boss Coin office / Ride Point shop / spins / Atelier; minimum avatar size for fitted Guestbook pictures (`a22fc98`).
+4. **News & `calendars.json`:** `newyear` season (`01-01`–`01-14`) starts tomorrow at 06:00 JST (`05:00` host time); `winter` runs to `01-05`.
+5. **`PUT setting/sound/<true|false>` has no route** (404): not reported by a player.
 
 **Closed by the owner. Do not bring these up; the facts are only for a player report or a question:**
 - **No Hearts for Diary profile pictures; Guestbook "Write Back" stays as-is** (owner, 2026-12-29; REFERENCE "Diary profile pictures", "Guestbook Write Back and Reply").
 - **Kept Guestbook outfits:** older entries follow the current outfit; do not backfill them.
-- **Slow shops after the Froggie items:** only if a player reports it. Ask for the phone, the avatar type and the seconds, and look at the `itemlist/FACC|MACC|AACC` durations (24,585 rows for humans, 26,862 for animals; 0.3–0.8 s on the server until 2026-12-30, kept ready since `1b313ec`).
-- **Selling incomplete items: refused.** "I refuse to serve anything incomplete." The importer's rules stay, the dye mask rule included (DATASET.md §3).
-- **An automated third-party service** (hosted on Vercel, User-Agent `LINEPLAY/…`) creates and deletes avatars to send Hearts and polls News. Leave it out of statistics (`X-Vercel-Id`): most sign-ins and avatar hearts in the logs are its own.
-- **The image filter's switch to "Block"** (2026-12-08). Photos waiting for their first check at the switch are judged under Block; photos that Watch mode flagged stay. A refused photo shows "Failed to register photo. Please register again." plus the banner. "Wait for an answer" should stay at 5 s; 429s in the lines `cherry: image filter …` mean that "Photos a minute" is too high.
-- **Raspberry's build `708346a`** (no more endless spinner in the Fashion Shop and Room Edit). An older app keeps the problem: ask for the build first when a player reports it.
+- **Slow shops after the Froggie items:** only if a player reports it (kept ready since `1b313ec`).
+- **Selling incomplete items: refused.** The importer's rules stay, the dye mask rule included (DATASET.md §3).
+- **An automated third-party service** (hosted on Vercel, User-Agent `LINEPLAY/…`) creates and deletes avatars to send Hearts and polls News. Leave it out of statistics (`X-Vercel-Id`).
+- **The image filter's switch to "Block"** (2026-12-08). "Wait for an answer" stays at 5 s.
+- **Raspberry's build `708346a`** (no more endless spinner in Fashion Shop and Room Edit).
+- **Geo-country lookup 5-minute delay:** keep as-is (owner, 2026-12-31).
 
-**Open items (ask the owner what comes first):**
-1. **Connection limits:** one address may hold 2,048 connections; the busiest one had 86 at 03:00. Count them on a normal evening (`ss -Htn state established`, grouped by peer address, masked), then propose a lower value: carrier networks share addresses, and a client opens up to 33 connections.
-2. **Not device-tested, live:** the changes of 20:15 and 23:05 on 2026-12-27, of 01:28 and 03:31 on 2026-12-28 and of 14:18, 16:22 and 21:28 on 2026-12-29 (the staff pages of `e1c4724` were checked through the database and the log, not in a browser), "Worn items" and Style Magazine, gifts to non-friends, preset pictures, the hidden mail alerts, `7a37812` (lost login), `aa7d027` (Garden recycling), the image filter fixes and session port limits of `a675a87`.
-3. **A player says uploads fail:** look at their picture storage first (100 MiB each). Deleting photos frees nothing; the owner can raise "Picture storage per player" or delete photos from the Recycle Bin for good.
-4. **The host's CPU limit:** automatic, after sustained high use; the provider says it cannot be lifted by hand and gives no numbers. The owner does not want to write to them again for now. A bigger plan may have the same policy: ask for the numbers before one is bought.
-5. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/` (both due since 2026-12-13), `backup-pre-froggie-20261227/` (140 MB, the rollback of the Froggie items; due about 2027-01-03), `backup-pre-e62a32a-20261208/` (3.2 GB), `backup-pre-68ef59c-20261229/` (5.2 GB, cold pre-refund DB backup; due after a few good days). ~144 GB are free, so nothing is urgent.
-6. **Dyeable garments the server does not know:** `dyeFlagged` (`internal/economy/dye.go`) is a fixed list of 52 from 2026-11-23. Later donations brought more garments with part masks (e.g. `dress/235108554`), so their `dp_mask.png` answers 404 (the dye cell shows its warning icon, nothing breaks). 64 served garments had part masks before Froggie, 28 of them no original `dp_mask.png`; `thumbs.ServeDyeMask` composes one for a listed garment. Fix: scan the artsitem flags again and extend the list.
-7. **Froggie leftovers:** 1,973 incomplete ids were left out; only a donation that completes them can bring them in. The banners (1,312 event popups in en/ko, 1,932 gacha pictures) are used nowhere.
-8. **Device check of the 2026-12-06 features on AVD Raspberry.** It signs in aid 10 and ends the owner's iPhone session: ask first. The Circle respawn after a skin change, the tw table in game language 14, the Square theme 12/13 "Invite Friend" quirk, one `diary*` Avatar Pic frame, the 21 completed pets.
-9. **A pet's owner gets a banner for a heart but no News row** (`PET_HEART_RECEIVE`; the builder exists, nothing raises it). Check the client's cell for empty picture paths before ever sending the row (REFERENCE "News").
-10. **Carried:** offered and not asked for: a Restore button in the Recycle Bin, guestbook entries in it; the player reports of 2026-12-06 (owner undecided); the earlier backlog in HISTORY (2026-12-03 handoff).
+**Open items (ask the owner what comes first, after the code review / deploy):**
+1. **Connection limits:** measure evening per-IP established counts (`ss -Htn state established`, masked) before proposing a lower cap than 2,048.
+2. **Not device-tested, live:** changes from 2026-12-27..2026-12-30 (plus `2cdcf96`..`15cea70` once deployed).
+3. **Uploads failing:** check per-player picture storage quota (100 MiB; deleting to Recycle Bin frees nothing until permanently purged).
+4. **The host's CPU limit:** automatic fair-use cap; owner does not want to write to UniHost again for now.
+5. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/`, `backup-pre-froggie-20261227/` (140 MB, due ~2027-01-03), `backup-pre-e62a32a-20261208/` (3.2 GB), `backup-pre-68ef59c-20261229/` (5.2 GB).
+6. **Dyeable garments the server does not know:** `dyeFlagged` (`internal/economy/dye.go`, fixed list of 52 from 2026-11-23).
+7. **Froggie leftovers:** 1,973 incomplete ids left out; unused banners.
+8. **Device check of 2026-12-06 features on AVD Raspberry** (ask first: signs in aid 10 and ends owner's iPhone session).
+9. **A pet's owner gets a banner for a heart but no News row** (`PET_HEART_RECEIVE`).
+10. **Carried:** Recycle Bin Restore button / guestbook entries; 2026-12-06 player reports; earlier backlog in HISTORY (2026-12-03 handoff).
 
 **Practical notes:**
-- **VPS work:** main-agent-only (AGENTS "Production deploy"). Job logs and scratch files go to `/home/cherry/logs/` and only the ones you made are deleted afterwards; the read-only tool refuses chained commands with `curl` or `systemctl` (use the run tool).
-  - **Mask player addresses:** `grep -v " REQ "` is not enough. `SESSION`, `OBS`, `refused remote=` and TLS handshake lines carry them too. Add `sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/IP/g'`.
-  - **A question for the logs or the database:** upload a small `python3 -I` script that prints counts only, run it with `sudo -u cherry nice -n 19`, delete it. A log hour is large: take sample hours with two workers (48 hours in 31 s) instead of all 14 days; a check across the full hour must read both the `.log.gz` and the new `.log`.
-- **What costs the CPU time:** `perf record -F 99 -g -p <pid> -o <file in /home/cherry/logs> -- sleep 12`, then `perf report -i <file> --children -g none --stdio` (the binary has its symbols); delete the file. Durations per route are in the `REQ` lines. Under a CPU shortage every route looks slow, so the durations show the queue and only the profile shows the cause.
+- **VPS work:** main-agent-only (AGENTS "Production deploy"). Job logs and scratch files go to `/home/cherry/logs/` and only the ones you made are deleted afterwards. Mask player addresses (`grep -v " REQ "` + `sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/IP/g'`). Never `zgrep` across 24h of gzipped logs (times out); read current hour or small `python3 -I` scripts with `sudo -u cherry nice -n 19`.
 - **A change to a kept shop value** (`economy/shopmemo.go`): a test that edits an operator file in place must call `dropShopMemo()`.
-- **Session port lines:** `SESSION hello … i/o timeout` and `SESSION read … i/o timeout` are the limits of 2026-12-08 at work: a batch 10 minutes after every restart, then one per idle app every 10 minutes.
-- **404s are normal in bulk** (REFERENCE "Home menu", "still 404, harmless"): compare with the minutes before instead of counting.
-- **Measure before choosing a limit.** "Players never reach it" was wrong for the guestbook limit, and "a few seconds" for the session login would have cut off 18 % of real logins.
-- **Never run a bare `python -` or feed Python a heredoc in Git Bash** (it hangs; again on 2026-12-27 and 2026-12-29): write the script with the file tool, run it by path with `</dev/null`.
-- **The whole gate in 85 seconds:** `bash %TEMP%\opencode\cherry\gate.sh <scratch folder>` runs every part side by side and prints one line per part (47 parts, all `rc=0`).
-- **CI takes 4–8 minutes.** The owner wants it green before a deploy. Stuck or GitHub down: githubstatus.com tells; a new push starts a fresh run.
-- **Staff page checks without a server:** a temporary test that writes `c.get(path).body` to a folder, `staff.css` beside it, then headless Edge `--screenshot`.
-- **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` would write CRLF here (core.autocrlf).
-- **A refusal by the auto-mode classifier** (commits and pushes, several times): never work around it. Keep commit and push in separate calls; give the owner the command to run with `!`, or ask.
-- **Date-driven features** (`calendars.json` seasons) can break without a deploy: when something fails "by itself", compare the start time with the season windows first.
-- **An asset update that only adds a few files:** `menu-original-20261228\menu-host.py` (stage, apply, rollback; change its paths and `KEY`).
-- **An asset update of any size:** `froggie-diff-20261227\scripts\froggie-host.py` has stage, apply, verify and rollback (580,000 files in about 4 minutes; change its constants); `hosttest.py` beside it rehearses all four on a small fake host.
-- **Before a test hangs for minutes:** run it with `-timeout 25s` and read the stack. A test that puts rows into memory while `testutil.UseDatabase` is attached panics under `SocialMu`, and its cleanup then waits forever.
-- **A push may need the owner's word:** the auto-mode classifier refused `git push` three times on 2026-12-27 and let the exact command through after the owner allowed it.
-- **A question about the client:** copy the pristine `libgame.so.i64` to `lib\arm64-v8a\libgame-<job>.i64` (under a second), decompile by name with `idautils.Names()`, close, delete the copy.
+- **Never run a bare `python -` or feed Python a heredoc in Git Bash** (it hangs): write scripts with the file tool and run by path with `</dev/null`.
+- **The whole gate:** `go test -race -p 4 -count=1 -timeout 550s ./...` + `CHERRY_TEST_NO_ARCHIVE=1 go test -p 4 -count=1 -timeout 550s ./...` (use `-p 4` on Windows to avoid ephemeral port exhaustion in `internal/assets`).
+- **CI takes 4–8 minutes:** watch with `gh run list --limit 1` / `gh run watch <id> --exit-status`.
+- **Restoring a file from git:** `git show <rev>:<path> > <path>` keeps LF; `git checkout` writes CRLF here (`core.autocrlf`).
+- **Keep commit and push in separate calls.**
+- **Date-driven features** (`calendars.json`, `squares.json`, `countdown.json`) can switch without a deploy: compare start/end windows first when something changes on a date boundary.
+- **A question about the client:** copy the pristine `libgame.so.i64` to `lib\arm64-v8a\libgame-<job>.i64`, inspect via IDA, close, delete the copy.
 
 ## Status (revised 2026-12-27)
 
