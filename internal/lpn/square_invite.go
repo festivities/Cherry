@@ -217,5 +217,5 @@ func (s *squareSession) squareAccept(frame []byte, owner uint64) []byte {
 	if targetSecret {
 		code = targetNumber
 	}
-	return squareRoomEnter(s.rooms.npcList(sq.Theme, targetNumber, targetSecret), code, sq.Theme, sq.Map)
+	return squareRoomEnter(s.rooms.npcList(sq, targetNumber, targetSecret), code, sq.Theme, sq.Map)
 }

@@ -1,0 +1,11 @@
+{
+  "origin": "mixed",
+  "note": "Mixed. ORIGINAL (libgame.so arm64): billboard host interior 122003358 (RUGO002LA) on LINE City New Year map 1912269000 (and 2212209000), TellusEventID 1 (QuestEvent_HappyNewYearCount), 4 client-hardcoded timezones (+9 Tokyo/Seoul, +8 Taipei/Beijing, +7 Bangkok, -5 New York), fireworks sound fx_happynewyear.ogg (registered in 1912269000 global.mworld), voice clips fx_count_01..10.ogg, and animations 3rd_anniversary / firework_3rd_hny. CHERRY-MADE: enabled switch, maps list, countdown_hours (1-99; client displays 2-digit hours, default 96 = 4 days), lead_sec (11-60; seconds before each timezone midnight to send BeginEvent 9), firework_sec (8-60; seconds after each timezone midnight to send EndEvent 9/4 and advance status), sound name, and optional override_target_utc (RFC3339 timestamp for staff/lab testing; empty = automatic next Jan 1 05:00:00 UTC / 00:00:00 EST).",
+  "enabled": true,
+  "maps": ["1912269000", "2212209000"],
+  "countdown_hours": 96,
+  "lead_sec": 15,
+  "firework_sec": 12,
+  "sound": "fx_happynewyear.ogg",
+  "override_target_utc": ""
+}

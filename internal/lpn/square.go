@@ -63,27 +63,41 @@ func squareNpcList(theme uint64) []byte {
 	return nil
 }
 
-// npcList returns rc_room_enter_res.NpcList for entering (theme, roomNo, secret), using the room's live soccer ball
-// position in LINE Stadium when that room already exists.
-func (rs *squareRooms) npcList(theme, roomNo uint64, secret bool) []byte {
-	if theme != squareStadiumThemeID || rs == nil {
-		return squareNpcList(theme)
-	}
-	px, py := uint64(squareSoccerCenterPX), uint64(squareSoccerCenterPY)
-	rs.mu.Lock()
-	list := rs.rooms[theme]
-	if secret {
-		list = rs.secretRooms[theme]
-	}
-	if r := findRoomLocked(list, roomNo); r != nil {
-		r.mu.Lock()
-		if r.soccer != nil {
-			px, py = r.soccer.px, r.soccer.py
+// npcList returns rc_room_enter_res.NpcList for entering (sq, roomNo, secret), using the room's live soccer ball
+// position in LINE Stadium when that room already exists and appending the New Year countdown billboard NPC in LINE
+// City when the active map carries billboard 122003358.
+func (rs *squareRooms) npcList(sq Square, roomNo uint64, secret bool) []byte {
+	switch sq.Theme {
+	case squareCityThemeID:
+		list := squareLineCityNpcList()
+		if cfg := ActiveCountdown(); cfg.ActiveForMap(sq.Map) {
+			now := countdownNow()
+			status, target := cfg.StatusAt(now)
+			list = append(list, squareCountdownNpcEntry(status, now.Unix(), target.Unix())...)
 		}
-		r.mu.Unlock()
+		return list
+	case squareStadiumThemeID:
+		if rs == nil {
+			return squareNpcList(sq.Theme)
+		}
+		px, py := uint64(squareSoccerCenterPX), uint64(squareSoccerCenterPY)
+		rs.mu.Lock()
+		list := rs.rooms[sq.Theme]
+		if secret {
+			list = rs.secretRooms[sq.Theme]
+		}
+		if r := findRoomLocked(list, roomNo); r != nil {
+			r.mu.Lock()
+			if r.soccer != nil {
+				px, py = r.soccer.px, r.soccer.py
+			}
+			r.mu.Unlock()
+		}
+		rs.mu.Unlock()
+		return squareStadiumNpcList(px, py)
+	default:
+		return squareNpcList(sq.Theme)
 	}
-	rs.mu.Unlock()
-	return squareStadiumNpcList(px, py)
 }
 
 // squareRoomEnter is rc_room_enter_res (idx 6): npcs is the NpcList field (nil = no NPCs), number the room the banner shows
@@ -204,6 +218,7 @@ type squareRoom struct {
 	bosses     []*squareBossRoom          // boss lobbies and battles opened in this room, oldest first (square_boss_room.go); guarded by mu
 	invites    map[uint64]map[uint64]bool // inviter AID -> invited AIDs for regular Square invites (square_invite.go); guarded by mu
 	soccer     *squareSoccerBall          // LINE Stadium soccer ball state (square_soccer.go); guarded by mu
+	countdown  *squareCountdown           // LINE City New Year countdown scheduler (square_countdown.go); guarded by mu
 	// holds are seats promised to invitees (squareAccept) until their relaystart joins or the hold expires: the accept
 	// checks for a free seat, and before holds a newcomer could take it during the invitee's map load, so the relaystart
 	// put the invitee in another room (production 2026-11-30, "room 1 full … placed in room 4"). AID -> expiry; guarded by mu.
@@ -575,6 +590,9 @@ func (rs *squareRooms) leaveMaybeReserve(logger *log.Logger, r *squareRoom, p *s
 	if found {
 		r.clearWhisperLocked(p)
 		delete(r.invites, p.aid)
+		if len(r.players) == 0 {
+			r.stopCountdownLocked()
+		}
 		if reserve {
 			if r.holds == nil {
 				r.holds = map[uint64]time.Time{}
@@ -638,6 +656,7 @@ func (rs *squareRooms) pruneLocked(r *squareRoom) {
 	empty := len(r.players) == 0 && len(r.bosses) == 0 && len(r.holds) == 0
 	if empty {
 		r.stopSoccerLocked()
+		r.stopCountdownLocked()
 	}
 	r.mu.Unlock()
 	if !empty {
@@ -1078,7 +1097,7 @@ func (s *squareSession) handleData(frame []byte) error {
 			s.roomNo, s.roomSecret, s.square, s.entered = want, true, sq, true
 			s.logger.Printf("SQUARE enter aid=%d theme=%d room=%d secret=true map=%s", s.aid, sq.Theme, s.roomNo, sq.Map)
 			MarkQuest(s.aid, "square")
-			return s.reply(frame, 6, squareRoomEnter(s.rooms.npcList(sq.Theme, want, true), want, sq.Theme, sq.Map))
+			return s.reply(frame, 6, squareRoomEnter(s.rooms.npcList(sq, want, true), want, sq.Theme, sq.Map))
 		}
 		s.bossLeave() // back from a boss lobby or battle: the Square is entered again
 		s.stopRacing()
@@ -1091,7 +1110,7 @@ func (s *squareSession) handleData(frame []byte) error {
 		s.roomSecret, s.square, s.entered = false, sq, true
 		s.logger.Printf("SQUARE enter aid=%d theme=%d room=%d map=%s", s.aid, sq.Theme, s.roomNo, sq.Map)
 		MarkQuest(s.aid, "square")
-		return s.reply(frame, 6, squareRoomEnter(s.rooms.npcList(sq.Theme, s.roomNo, false), 0, sq.Theme, sq.Map))
+		return s.reply(frame, 6, squareRoomEnter(s.rooms.npcList(sq, s.roomNo, false), 0, sq.Theme, sq.Map))
 	case 3: // cr_room_enter_resume_req -> rc_room_enter_res (idx6): return to the reserved Square instance
 		res, ok := s.rooms.refreshReserve(s.aid)
 		if !ok {
@@ -1126,7 +1145,7 @@ func (s *squareSession) handleData(frame []byte) error {
 		if s.roomSecret {
 			code = s.roomNo
 		}
-		return s.reply(frame, 6, squareRoomEnter(s.rooms.npcList(sq.Theme, s.roomNo, s.roomSecret), code, sq.Theme, sq.Map))
+		return s.reply(frame, 6, squareRoomEnter(s.rooms.npcList(sq, s.roomNo, s.roomSecret), code, sq.Theme, sq.Map))
 	case 5: // cr_room_relaystart_req -> rc_room_relaystart_res + adduser_all
 		if !s.entered {
 			s.logger.Printf("SQUARE relaystart before enter ignored")
@@ -1176,6 +1195,7 @@ func (s *squareSession) handleData(frame []byte) error {
 			s.room.broadcast(s.logger, p, 2, pbLen(nil, 1, self))
 		}
 		s.pushHighFiveTargets(rejoined)
+		s.countdownRelayStarted()
 		return nil
 	case 4: // cr_room_exit_req -> rc_room_exit_res
 		err := s.reply(frame, 4, pbVar(nil, 1, 0))

@@ -115,10 +115,10 @@ func TestSquaresCheckRejectsBadData(t *testing.T) {
 		"theme 0 listed":  doc(city, island, strings.Replace(cafe, `"theme":3,`, `"theme":0,`, 1)),
 		"theme 32 listed": doc(city, island, strings.Replace(cafe, `"theme":3,`, `"theme":32,`, 1)),
 		"theme 2 listed":  doc(city, island, strings.Replace(cafe, `"theme":3,`, `"theme":2,`, 1)),
-		// Seasons: Treasure Island and LINE City keep their maps (NPC tiles); windows are MM-DD, never overlap, and their
-		// maps follow the same rules as the Square's own.
+		// Seasons: Treasure Island keeps its map (fishing markers); LINE City seasons must stay 160 tiles (race pole
+		// and Ride Point shop tiles); windows are MM-DD, never overlap, and their maps follow the same rules as the Square's own.
 		"Island season":       doc(city, withSeason(island, season("w", "12-01", "01-31", "2202250100")), cafe),
-		"City season":         doc(withSeason(city, season("w", "12-01", "01-31", "2202250100")), island, cafe),
+		"City season size":    doc(withSeason(city, strings.Replace(season("w", "12-27", "01-05", "1912269000"), `"map_size":160`, `"map_size":180`, 1)), island, cafe),
 		"season overlap":      doc(city, island, withSeason(cafe, season("a", "12-01", "01-31", "1612191001"), season("b", "01-31", "02-10", "1701241001"))),
 		"season wrap overlap": doc(city, island, withSeason(cafe, season("a", "12-20", "01-05", "1612191001"), season("b", "12-01", "12-20", "1701241001"))),
 		"season bad date":     doc(city, island, withSeason(cafe, season("a", "13-01", "01-31", "1612191001"))),
@@ -164,7 +164,9 @@ func TestSquareSeasonsByDate(t *testing.T) {
 		{16, 1201, "1612213000"}, {16, 228, "1612213000"}, {16, 301, "2202253000"},
 		{3, 1130, "2202250100"}, {3, 1201, "1612191001"},
 		{8, 131, "1612234001"}, {8, 201, "1806194000"}, {8, 214, "1806194000"}, {8, 215, "2202254000"},
-		{squareThemeID, 1225, "2108176000"}, {squareCityThemeID, 1225, "2401039000"}, {18, 1225, "1511241826"},
+		{squareThemeID, 1225, "2108176000"}, {squareCityThemeID, 1226, "2401039000"},
+		{squareCityThemeID, 1227, "1912269000"}, {squareCityThemeID, 1231, "1912269000"},
+		{squareCityThemeID, 105, "1912269000"}, {squareCityThemeID, 106, "2401039000"}, {18, 1225, "1511241826"},
 	} {
 		if got := s.entry(tc.theme).at(tc.md); got.Map != tc.want {
 			t.Fatalf("theme %d on %04d: map %s, want %s", tc.theme, tc.md, got.Map, tc.want)

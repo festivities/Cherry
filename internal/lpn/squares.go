@@ -130,8 +130,15 @@ func verifySquares(s *Squares) error {
 	return nil
 }
 
-// LoadOperatorData loads the game-connection operator data (squares.json) at startup.
-func LoadOperatorData() error { return squaresFile.Load() }
+// LoadOperatorData loads the game-connection operator data (squares.json, countdown.json) at startup.
+func LoadOperatorData() error {
+	for _, load := range []func() error{squaresFile.Load, countdownFile.Load} {
+		if err := load(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // checkSquares: unique themes, names and map folder set, spawn inside the map, and the two Squares that carry
 // NPCs listed on their own maps: Treasure Island (theme 6: fishing, Soff, Treasure World) and LINE City (theme 1: the
@@ -160,11 +167,18 @@ func checkSquares(s *Squares) error {
 			return fmt.Errorf("theme %d is the boss or race/pet world: it is entered from the Square, not listed", sq.Theme)
 		case sq.Icon != "" && (!strings.HasPrefix(sq.Icon, "animation/world_icon/") || strings.Contains(sq.Icon, "..")):
 			return fmt.Errorf("theme %d: icon %q must be an animation/world_icon/ file", sq.Theme, sq.Icon)
-		case len(sq.Seasons) > 0 && (sq.Theme == squareThemeID || sq.Theme == squareCityThemeID):
-			return fmt.Errorf("theme %d: no seasons: its NPCs (fishing spots, shops, the race) stand on tiles of map %s", sq.Theme, sq.Map)
+		case len(sq.Seasons) > 0 && sq.Theme == squareThemeID:
+			return fmt.Errorf("theme %d: no seasons: its fishing markers stand only on map %s", sq.Theme, sq.Map)
 		}
 		if err := checkSeasons(sq); err != nil {
 			return err
+		}
+		if sq.Theme == squareCityThemeID {
+			for _, ss := range sq.Seasons {
+				if ss.MapSize != 160 {
+					return fmt.Errorf("theme %d season %s: map_size must be 160 (its race pole and Ride Point shop stand on the global map tiles)", sq.Theme, ss.Name)
+				}
+			}
 		}
 		seen[sq.Theme] = true
 		switch sq.Theme {

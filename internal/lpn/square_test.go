@@ -49,10 +49,22 @@ func newSqClientIn(t *testing.T, rooms *squareRooms, sid byte) *sqClient {
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
-	t.Cleanup(func() { peer.Close(); r.c.Close() })
 	c := &sqClient{t: t, peer: peer}
 	c.sid[7] = sid
 	c.sess = &squareSession{rooms: rooms, conn: &lockedConn{Conn: r.c}, logger: log.New(io.Discard, "", 0)}
+	t.Cleanup(func() {
+		if rm := c.sess.room; rm != nil {
+			rm.mu.Lock()
+			sc := rm.countdown
+			rm.stopCountdownLocked()
+			rm.mu.Unlock()
+			if sc != nil {
+				<-sc.done
+			}
+		}
+		peer.Close()
+		r.c.Close()
+	})
 	return c
 }
 

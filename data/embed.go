@@ -100,6 +100,11 @@ var MenuJSON []byte
 //go:embed squares.json
 var SquaresJSON []byte
 
+// CountdownJSON is the LINE City New Year countdown schedule and settings (lpn/square_countdown.go).
+//
+//go:embed countdown.json
+var CountdownJSON []byte
+
 // GardensJSON is the Garden map list: the default map and the maps an owner may choose (economy/gardens.go).
 //
 //go:embed gardens.json
