@@ -8,6 +8,11 @@
 <p class="muted small">{{.Online.Total}} connections with a login.</p>
 </div>
 <div class="card">
+<h2>Unique IPs</h2>
+<p class="big">{{.Online.UniqueIPs}}</p>
+<p class="muted small">Distinct IP addresses among online players{{if .Online.UnknownIPs}} ({{.Online.UnknownIPs}} without an IP){{end}}.</p>
+</div>
+<div class="card">
 <h2>Session connections</h2>
 <p class="big">{{.Online.Session}}</p>
 <p class="muted small">Port 10123, the counter: includes connections that have not logged in yet.</p>

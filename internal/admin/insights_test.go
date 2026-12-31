@@ -312,6 +312,70 @@ func TestOnlineShowsAWebPlayersNetwork(t *testing.T) {
 	}
 }
 
+// TestOnlineUniqueIPsCard: the Unique IPs card sits next to Players online, deduplicates alts sharing an exact IP (across
+// both app and web connections), distinguishes separate IPs inside the same /24, tracks online players without a recorded IP,
+// and never leaks a full IP address into the /online HTML.
+func TestOnlineUniqueIPsCard(t *testing.T) {
+	fx := newFixture(t, devConfig())
+	c := fx.client()
+	c.signInDev("owner")
+	main1 := seedPlayer(t, "dev-uip1", "2071", "Main", 0)
+	alt1 := seedPlayer(t, "dev-uip2", "2072", "Alt", 0)
+	neighbor := seedPlayer(t, "dev-uip3", "2073", "Neighbor", 0)
+	webPlayer := seedPlayer(t, "dev-uip4", "2074", "WebPlayer", 0)
+	webAlt := seedPlayer(t, "dev-uip5", "2075", "WebAlt", 0)
+	seedPlayer(t, "dev-uip6", "2076", "NoIP", 0)
+
+	store.SetPlayerIPForTest(main1, "203.0.113.10:40001")
+	store.SetPlayerIPForTest(alt1, "203.0.113.10:40002")     // same full IP as Main -> 1 unique IP
+	store.SetPlayerIPForTest(neighbor, "203.0.113.11:40003") // same /24, different IP -> 2nd unique IP
+	store.SetPlayerIPForTest(webPlayer, "198.51.100.5:443")  // web player -> 3rd unique IP
+	store.SetPlayerIPForTest(webAlt, "198.51.100.5:443")     // alt on same web IP -> still 3 unique IPs
+
+	since := fx.clk.t.Add(-5 * time.Minute)
+	fakeOnline(fx,
+		lpn.Connection{Aid: 2071, Listener: "session", Remote: "203.0.113.0/24", Since: since},
+		lpn.Connection{Aid: 2071, Listener: "gateway", Remote: "203.0.113.0/24", Since: since},
+		lpn.Connection{Aid: 2072, Listener: "session", Remote: "203.0.113.0/24", Since: since},
+		lpn.Connection{Aid: 2073, Listener: "session", Remote: "203.0.113.0/24", Since: since},
+		lpn.Connection{Aid: 2074, Listener: "session", Remote: "", Since: since},
+		lpn.Connection{Aid: 2075, Listener: "gateway", Remote: "", Since: since},
+		lpn.Connection{Aid: 2076, Listener: "session", Remote: "", Since: since},
+	)
+
+	page := fx.s.onlineAt(fx.clk.t)
+	if page.Players != 6 || page.UniqueIPs != 3 || page.UnknownIPs != 1 {
+		t.Fatalf("Players=%d UniqueIPs=%d UnknownIPs=%d, want 6, 3, 1", page.Players, page.UniqueIPs, page.UnknownIPs)
+	}
+
+	r := c.get("/online")
+	expect(t, r, http.StatusOK)
+	checkPage(t, "/online", r)
+	body := r.body
+
+	wantCards := "<h2>Players online</h2>\n<p class=\"big\">6</p>\n<p class=\"muted small\">7 connections with a login.</p>\n</div>\n<div class=\"card\">\n<h2>Unique IPs</h2>\n<p class=\"big\">3</p>\n<p class=\"muted small\">Distinct IP addresses among online players (1 without an IP).</p>"
+	if !strings.Contains(body, wantCards) {
+		t.Errorf("Online page missing expected Players online + Unique IPs cards:\n%s", body)
+	}
+	for _, fullIP := range []string{"203.0.113.10", "203.0.113.11", "198.51.100.5"} {
+		if strings.Contains(body, fullIP) {
+			t.Errorf("Online page leaked full IP %q", fullIP)
+		}
+	}
+
+	// When every online player has an IP, the "(N without an IP)" suffix is omitted.
+	fakeOnline(fx,
+		lpn.Connection{Aid: 2071, Listener: "session", Remote: "203.0.113.0/24", Since: since},
+		lpn.Connection{Aid: 2072, Listener: "session", Remote: "203.0.113.0/24", Since: since},
+	)
+	r2 := c.get("/online")
+	expect(t, r2, http.StatusOK)
+	wantClean := "<h2>Unique IPs</h2>\n<p class=\"big\">1</p>\n<p class=\"muted small\">Distinct IP addresses among online players.</p>"
+	if !strings.Contains(r2.body, wantClean) {
+		t.Errorf("Online page without unknown IPs lacks %q", wantClean)
+	}
+}
+
 // TestChatPlace: Square and whisper channels name their room as the Online page does; the older bare theme ids say the room
 // was not recorded; other kinds have no place.
 func TestChatPlace(t *testing.T) {

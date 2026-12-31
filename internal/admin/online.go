@@ -39,12 +39,15 @@ type placeCount struct {
 }
 
 // onlinePage is what the Online page shows. Session and Gateway are the connection counters (they count the connections that
-// have not logged in yet too); Players is the number of distinct players with a login, Total the number of connections with one.
+// have not logged in yet too); Players is the number of distinct players with a login, Total the number of connections with one,
+// and UniqueIPs the count of distinct full IP addresses among online players (falling back to the connection's masked network
+// when no full IP is recorded; UnknownIPs counts online players with neither).
 type onlinePage struct {
-	Players, Total   int
-	Session, Gateway int64
-	Places           []placeCount
-	Rows             []onlineRow
+	Players, Total        int
+	UniqueIPs, UnknownIPs int
+	Session, Gateway      int64
+	Places                []placeCount
+	Rows                  []onlineRow
 }
 
 // placeKinds are the kinds of room the page counts, in the order it lists them, with their labels.
@@ -178,6 +181,7 @@ func (s *Server) onlineAt(now time.Time) onlinePage {
 	}
 	roomed := map[uint64]bool{} // players with a room now
 	inKind := map[string]map[uint64]bool{}
+	seenIPs := map[string]bool{}
 	for i, agg := range aggs {
 		remote := agg.remote
 		if remote == "" {
@@ -190,13 +194,23 @@ func (s *Server) onlineAt(now time.Time) onlinePage {
 			Since:    agg.since.UTC().Format(onlineTimeFormat),
 			For:      humanDuration(now.Sub(agg.since).Truncate(time.Second)),
 		}
+		ip := ""
 		if p, ok := players[row.Aid]; ok {
 			row.PlayerID, row.PlayerHref, row.Name = p.ID, playerPath(p.ID), p.Name
 			code, name, _ := store.CountryInfo(p.Country)
 			row.CountryCode, row.CountryName = code, name
+			ip = p.LastIP
 			if row.Remote == "" { // a web player: the network of the browser that signed in
 				row.Remote = httpx.TruncateAddr(p.LastIP)
 			}
+		}
+		if ip == "" {
+			ip = row.Remote
+		}
+		if ip != "" {
+			seenIPs[ip] = true
+		} else {
+			page.UnknownIPs++
 		}
 		var names []string
 		for _, pl := range foreground(agg.places) {
@@ -211,6 +225,7 @@ func (s *Server) onlineAt(now time.Time) onlinePage {
 		row.Rooms = joinOrDash(names)
 		page.Rows = append(page.Rows, row)
 	}
+	page.UniqueIPs = len(seenIPs)
 	for _, k := range placeKinds {
 		page.Places = append(page.Places, placeCount{Label: k.label, Count: len(inKind[k.kind])})
 	}
