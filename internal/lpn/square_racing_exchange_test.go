@@ -46,9 +46,8 @@ func rideShopRefused(t *testing.T, c *sqClient, shop, item, price, balance uint6
 	}
 }
 
-// TestRideShopNpcEncoding: the Ride Point shop is the sixth NPC of the room enter list (after the race
-// entrance), a second 0x3010035 on serial 5 at tile (84,85), with AniEventType 2 (popup 117); the race
-// entrance is unchanged (serial 4, AniEventType 4).
+// TestRideShopNpcEncoding: the Ride Point shop is the second NPC of LINE City (after the race entrance), a second
+// 0x3010035 on serial 5 at tile (84,85), without a bubble (owner, 2026-12-31).
 func TestRideShopNpcEncoding(t *testing.T) {
 	if x, y := 40*(84-85+160), 20*(2*160-1-84-85); x != squareRideShopPX || y != squareRideShopPY {
 		t.Fatalf("shop px = (%d,%d), tile (84,85) = (%d,%d)", squareRideShopPX, squareRideShopPY, x, y)
@@ -65,8 +64,10 @@ func TestRideShopNpcEncoding(t *testing.T) {
 	if squareUint(t, npc, 1) != 5 || squareUint(t, npc, 10) != squareRideShopPX || squareUint(t, npc, 11) != squareRideShopPY {
 		t.Fatalf("serial/Px/Py = %d/%d/%d", squareUint(t, npc, 1), squareUint(t, npc, 10), squareUint(t, npc, 11))
 	}
-	if squareUint(t, npc, 63) != 1 || squareUint(t, npc, 75) != 1 || squareUint(t, npc, 76) != 2 {
-		t.Fatalf("f63/f75/f76 = %d/%d/%d, want 1/1/2", squareUint(t, npc, 63), squareUint(t, npc, 75), squareUint(t, npc, 76))
+	for _, f := range []uint64{63, 75, 76} {
+		if _, found := protobufUintField(npc, f); found {
+			t.Fatalf("Ride Point shop carries bubble field %d", f)
+		}
 	}
 	race := squareFirstInteriorNpc(t, list, 0)
 	if squareUint(t, race, 1) != 4 {

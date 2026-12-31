@@ -64,18 +64,17 @@ func squareNpcList(theme uint64) []byte {
 }
 
 // npcList returns rc_room_enter_res.NpcList for entering (sq, roomNo, secret), using the room's live soccer ball
-// position in LINE Stadium when that room already exists and appending the New Year countdown billboard NPC in LINE
-// City when the active map carries billboard 122003358.
+// position in LINE Stadium when that room already exists and putting the New Year countdown on LINE City's race pole when
+// the active map carries billboard 122003358.
 func (rs *squareRooms) npcList(sq Square, roomNo uint64, secret bool) []byte {
 	switch sq.Theme {
 	case squareCityThemeID:
-		list := squareLineCityNpcList()
 		if cfg := ActiveCountdown(); cfg.ActiveForMap(sq.Map) {
 			now := countdownNow()
 			status, target := cfg.StatusAt(now)
-			list = append(list, squareNpcEntry(squareCountdownNpc(status, now.Unix(), target.Unix()))...)
+			return append(squareNpcEntry(squareCountdownNpc(status, now.Unix(), target.Unix())), squareRideShopNpcEntry()...)
 		}
-		return list
+		return squareLineCityNpcList()
 	case squareStadiumThemeID:
 		if rs == nil {
 			return squareNpcList(sq.Theme)

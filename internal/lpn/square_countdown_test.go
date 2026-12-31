@@ -205,8 +205,9 @@ func TestCountdownTargetAndSchedule(t *testing.T) {
 	}
 }
 
-// TestCountdownNpcWireAndMapGating verifies rc_room_enter_res appends the countdown NPC on 1912269000 only,
-// with exact TellusEventID=1 and 4 TellusEventValue fields, and omits it on non-countdown map 2401039000.
+// TestCountdownNpcWireAndMapGating verifies rc_room_enter_res puts the countdown on the race pole on 1912269000 only,
+// with exact TellusEventID=1 and 4 TellusEventValue fields, and omits it on non-countdown map 2401039000. The NPC must be
+// one that makes a NaObjectInterior (0x3010035): with any other the client drops the timer when it sorts the map again.
 func TestCountdownNpcWireAndMapGating(t *testing.T) {
 	now := time.Date(2026, time.December, 31, 14, 0, 0, 0, time.UTC)
 	freezeCountdownNow(t, now)
@@ -214,17 +215,23 @@ func TestCountdownNpcWireAndMapGating(t *testing.T) {
 
 	plain := rs.npcList(Square{Theme: squareCityThemeID, Map: "2401039000"}, 1, false)
 	if n := len(squareRepeated(t, plain, 1)); n != 2 {
-		t.Fatalf("2401039000 NPC count = %d, want 2 (no countdown billboard)", n)
+		t.Fatalf("2401039000 NPC count = %d, want 2", n)
+	}
+	if _, found := protobufUintField(squareFirstInteriorNpc(t, plain, 0), 25); found {
+		t.Fatal("2401039000 race pole carries the countdown")
 	}
 
 	ny := rs.npcList(Square{Theme: squareCityThemeID, Map: "1912269000"}, 1, false)
-	if n := len(squareRepeated(t, ny, 1)); n != 3 {
-		t.Fatalf("1912269000 NPC count = %d, want 3 (race + Ride Shop + countdown)", n)
+	if n := len(squareRepeated(t, ny, 1)); n != 2 {
+		t.Fatalf("1912269000 NPC count = %d, want 2 (race pole with the countdown, Ride Shop)", n)
 	}
-	npc := squareFirstInteriorNpc(t, ny, 2)
+	if got := squareUint(t, squareNested(t, squareFirstInteriorNpc(t, ny, 1), 2), 5); got != squareRideShopInteriorID {
+		t.Fatalf("second NPC host = %d, want the Ride Point shop", got)
+	}
+	npc := squareFirstInteriorNpc(t, ny, 0)
 	serial, npcIndex, interiorID, tellusID, vals := decodeCountdownNpcValues(t, npc)
 	wantTarget := uint64(time.Date(2027, time.January, 1, 5, 0, 0, 0, time.UTC).Unix())
-	if serial != squareCountdownNpcSerial || npcIndex != squareCountdownNpcIndex || interiorID != squareCountdownInteriorID || tellusID != squareCountdownTellusEvent {
+	if serial != squareRacingNpcSerial || npcIndex != 0x3010035 || interiorID != squareRacingInteriorID || tellusID != 1 {
 		t.Fatalf("countdown NPC header = serial:%d idx:%#x interior:%d tellus:%d", serial, npcIndex, interiorID, tellusID)
 	}
 	if len(vals) != 4 || vals[0] != squareCountdownStatusActive || vals[1] != uint64(now.Unix()) || vals[2] != 0 || vals[3] != wantTarget {

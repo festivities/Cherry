@@ -21,12 +21,17 @@ import (
 //     Shop hosts to 2401039000) holds the countdown billboard RUGO002LA (122003358), the Hip-Hop building "HAPPY NEW
 //     YEAR!" sign RUGO0040N (122005207), and registers fx_happynewyear.ogg (soundType=1, non-looping) in global.mworld's
 //     MpInfoSoundProperty table (required by NaLogicWorldMap::OnPlaySquareSound 0x18867d8).
-//   - Billboard NPC: an _SQInteriorNpc in rc_room_enter_res.NpcList (and updated live by rc_notify_npc_update msgid 44,
+//   - Countdown NPC: an _SQInteriorNpc in rc_room_enter_res.NpcList (and updated live by rc_notify_npc_update msgid 44,
 //     {1: repeated NPCEnum}) with TellusEventID (field 25) = 1 (QuestEvent_HappyNewYearCount) and 4 unpacked varint64
-//     TellusEventValue (field 26) entries: [status, currentTime, prevCount(0), targetTime].
-//     NpcIndex 0x3010005 hits default: in NaWorldInteriorManager::Create (0x18e4710), which spawns no map object and
-//     ends in AddQuestEventInterior; msgid 44 reaches the handler through NaWorldInteriorManager::MsgProc 12552 ->
-//     QuestEventInteriorMap::UpdateQuestEventInterior (0x2262f9c).
+//     TellusEventValue (field 26) entries: [status, currentTime, prevCount(0), targetTime]. The client finds the
+//     billboard itself, by the fixed item id 122003358 (Init 0x2263dec). msgid 44 reaches the handler through
+//     NaWorldInteriorManager::MsgProc 12552 -> QuestEventInteriorMap::UpdateQuestEventInterior (0x2262f9c).
+//   - The fields sit on the race pole's NPC (squareRacingNpc) because its NpcIndex makes a NaObjectInterior. Placing the
+//     pole and the Ride Point shop after the map load (PlacedInterior 0x1865de4 -> AddMapObjectByServer) sorts the map
+//     again, and MpObjManager::DepthSort (0x2bd50f0) makes every map object anew, so the billboard loses its timer.
+//     ActiveQuestEventInterior (0x1865e84) then makes the timer again, but only for the events of NaObjectInterior NPCs.
+//     Until 2026-12-31 the event had an NPC of its own with NpcIndex 0x3010005, which makes none: the billboard stayed
+//     black, and a later update wrote through the event manager's pointer to the deleted timer.
 //   - Status values (QuestEvent_HappyNewYearCount::Active 0x21ca930):
 //     0 = looping "3rd_anniversary/02_newyear_display_1" ("Get Ready! New Year's Countdown")
 //     1 = live 4-city ticking timers (UIResource/square_event_2016.plist)
@@ -41,9 +46,10 @@ import (
 //     sent again after the relaystart (ReceiveMapLoadComplete 0x18ffe94 makes the NPCs, then sends it) and before every
 //     countdown (squareCountdownResync). targetTime is read only when the billboard is made: after a changed target a
 //     player must enter again.
-//   - NaCountDownLayer holds a full-screen touch lock (InitTouchLockButton 0x1df5a08) and only the client's own timer
-//     reaching 0 takes it away; EndEvent(9) does not. So BeginEvent(9) goes only to a client whose billboard timer runs
-//     to the same target (squarePlayer.billboard), and never in the last countdownMinLead.
+//   - NaCountDownLayer (event 9) covers the screen with an effect, and only the client's own timer reaching 0 takes it
+//     away; EndEvent(9) does not. So BeginEvent(9) goes only to a client whose billboard timer runs to the same target
+//     (squarePlayer.billboard), and never in the last countdownMinLead. It takes no touches: nothing in this client calls
+//     its InitTouchLockButton (0x1df5a08).
 //   - Per-timezone celebration sequence (dispatch_tables.tsv: 37 rc_notify_begin_event, 38 rc_notify_end_event):
 //     1. At midnight - leadSec (default T-15s): broadcast BeginEvent(EventType=9 NaCountDownEvent, SoundName).
 //     Client creates NaCountDownLayer (looping firework_3rd_hny/07_count_bg_ef) and stores SoundName.
@@ -59,10 +65,7 @@ import (
 //     (covering both players who started in countdown and late joiners who received BeginEvent(4) directly).
 //     5. After New York's fireworks finish: broadcast rc_notify_npc_update (44) with status = 2.
 const (
-	squareCountdownNpcSerial   = 6         // unique in LINE City (race pole 4, Ride Shop 5)
-	squareCountdownNpcIndex    = 0x3010005 // hits default: in NaWorldInteriorManager::Create (no duplicate object)
-	squareCountdownInteriorID  = 122003358 // RUGO002LA: countdown billboard on 1912269000 / 2212209000
-	squareCountdownTellusEvent = 1         // TLUP::QuestEventType = 1 (QuestEvent_HappyNewYearCount)
+	squareCountdownTellusEvent = 1 // TLUP::QuestEventType = 1 (QuestEvent_HappyNewYearCount)
 
 	squareCountdownStatusBefore = 0 // "Get Ready! New Year's Countdown"
 	squareCountdownStatusActive = 1 // live 4-city countdown timers
@@ -80,7 +83,7 @@ const (
 var countdownTZOffsets = [4]int{9, 8, 7, -5}
 
 // countdownMinLead is the least time left at which a client still gets the countdown layer: a slow first frame after the map
-// load may skip its last seconds, and then nothing would take the touch lock away.
+// load may skip its last seconds, and then nothing would take the layer away.
 const countdownMinLead = 5 * time.Second
 
 // countdownTickEvery is how often a LINE City countdown room checks for phase/status edges. Tests shorten it.
@@ -275,11 +278,10 @@ func (c *Countdown) tzPhaseAt(now, midnight time.Time) countdownTZPhase {
 	}
 }
 
-// squareCountdownNpc encodes the _SQInteriorNpc for QuestEvent_HappyNewYearCount (TellusEventID = 1).
+// squareCountdownNpc is the race pole's _SQInteriorNpc with QuestEvent_HappyNewYearCount (TellusEventID = 1) on it.
 // TellusEventValue (field 26) carries 4 unpacked varint64 values: [status, currentTime, 0, targetTime].
 func squareCountdownNpc(status uint64, currentTime, targetTime int64) []byte {
-	npc := squareInteriorNpc(squareCountdownNpcSerial, squareCountdownNpcIndex, squareCountdownInteriorID, 0, 0)
-	npc = pbVar(npc, 25, squareCountdownTellusEvent)
+	npc := pbVar(squareRacingNpc(), 25, squareCountdownTellusEvent)
 	npc = pbVar(npc, 26, status)
 	npc = pbVar(npc, 26, uint64(currentTime))
 	npc = pbVar(npc, 26, 0)

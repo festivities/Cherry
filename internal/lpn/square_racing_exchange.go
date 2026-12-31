@@ -9,8 +9,9 @@ import (
 
 // Square Ride Point exchange shop (popup 117; wire notes %TEMP%\opencode\cherry\phaseDE-20261022\
 // racing-exchange-spec.md, sections 2 to 7). The shop NPC is a second _SQInteriorNpc with NpcIndex
-// 0x3010035, serial 5, AniEventType 2 (the pet-exchange bubble that opens popup 117). It links to the
-// root floor RUGO002IM (122003262) at tile (84,85); the host rules are in square_racing.go. The popup
+// 0x3010035, serial 5. It links to the root floor RUGO002IM (122003262) at tile (84,85); the host rules are in
+// square_racing.go. The owner removed its bubble (2026-12-31, as the race bubble before), which was the only way to
+// open popup 117: ViewIconStatus (63) 1, AniButtonVisible (75) 1 and AniEventType (76) 2 bring it back. The popup
 // sends cr61 {ShopType1} (rc80 {ExchangeShop1[], Balance2[]}) and cr62 {ShopId1, ItemId2} (rc81). Only
 // Ride Points (coin 5) are spent. A refusal is rc81 Result 1, which the client shows as "Network Error.".
 const (
@@ -19,7 +20,6 @@ const (
 	squareRideShopInteriorID  = 122003262
 	squareRideShopPX          = 6360 // X=40*(84-85+160)
 	squareRideShopPY          = 3000 // Y=20*(2*160-1-84-85)
-	squareRideShopNpcEvent    = 2    // AniEventType (field 76): the pet-exchange bubble, popup 117
 	squareRideShopID          = 1    // ShopId: the only shop
 	squareRideShopType        = 1    // ShopType
 	squareRideShopCoinType    = 5    // CoinType: Ride Points (the popup reads only this balance)
@@ -28,13 +28,9 @@ const (
 	squareRideShopOwnedStatus = 2    // ExchangeShopItemData Status: the buy button is disabled
 )
 
-// squareRideShopNpcEntry is one rc_room_enter_res NpcList entry: the Ride Point exchange shop.
+// squareRideShopNpcEntry is one rc_room_enter_res NpcList entry: the Ride Point exchange shop, without its bubble.
 func squareRideShopNpcEntry() []byte {
-	npc := squareInteriorNpc(squareRideShopNpcSerial, squareRideShopNpcIndex, squareRideShopInteriorID, squareRideShopPX, squareRideShopPY)
-	npc = pbVar(npc, 63, 1)                      // ViewIconStatus, as the Boss Coin office [I]
-	npc = pbVar(npc, 75, 1)                      // AniButtonVisible
-	npc = pbVar(npc, 76, squareRideShopNpcEvent) // AniEventType 2: popup 117
-	return pbLen(nil, 1, pbLen(nil, 2, npc))
+	return squareNpcEntry(squareInteriorNpc(squareRideShopNpcSerial, squareRideShopNpcIndex, squareRideShopInteriorID, squareRideShopPX, squareRideShopPY))
 }
 
 // squareRideShopRow is one ExchangeShopItemData. ItemId is the row id the client sends back in cr62.

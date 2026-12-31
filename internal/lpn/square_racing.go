@@ -43,11 +43,14 @@ const (
 	squareRacingNpcPY      = 3080 // Y=20*(2*160-1-88-77)
 )
 
-// squareRacingNpcEntry is one rc_room_enter_res NpcList entry: the race entrance pole, without its bubble.
-func squareRacingNpcEntry() []byte {
-	npc := squareInteriorNpc(squareRacingNpcSerial, squareRacingNpcIndex, squareRacingInteriorID, squareRacingNpcPX, squareRacingNpcPY)
-	return pbLen(nil, 1, pbLen(nil, 2, npc))
+// squareRacingNpc is the race entrance pole's _SQInteriorNpc, without its bubble. On a New Year map it also carries the
+// countdown (squareCountdownNpc).
+func squareRacingNpc() []byte {
+	return squareInteriorNpc(squareRacingNpcSerial, squareRacingNpcIndex, squareRacingInteriorID, squareRacingNpcPX, squareRacingNpcPY)
 }
+
+// squareRacingNpcEntry is one rc_room_enter_res NpcList entry: the race entrance pole.
+func squareRacingNpcEntry() []byte { return squareNpcEntry(squareRacingNpc()) }
 
 // racePhase is where a session's race is. Every step is driven by a request or by a timer of the step before.
 type racePhase int
