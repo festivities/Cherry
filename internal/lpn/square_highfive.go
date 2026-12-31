@@ -1,7 +1,6 @@
 package lpn
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 
@@ -21,20 +20,11 @@ const (
 // TLUP::QuestId = 7 (eQUEST_CODE = 106, Square daily high-five quest) with
 // viewer's current game-day progress, and TLUP::QuestId = 71 (eQUEST_CODE = 113;
 // QuestId and display_ver=9 are original, while the 300-Gem reward and goal 1 are Cherry-made).
+// The two daily room chores (chores.go) follow, so that the client shows their progress.
 func tlupQuestListBody(viewer uint64) []byte {
-	count, _, goal, reward := economy.HighFiveProgress(strconv.FormatUint(viewer, 10))
-	params := fmt.Sprintf(`{"display_ver":0,"completed_gem":%d,"reset_hour":0}`, reward)
-
-	master := pbVar(nil, 1, tlupSquareHighFiveQuestID)
-	master = pbVar(master, 13, uint64(goal))
-	master = pbLen(master, 21, []byte(params))
-
-	user := pbVar(nil, 1, tlupSquareHighFiveQuestID)
-	user = pbVar(user, 8, uint64(max(0, min(count, goal))))
-
-	quest := pbVar(nil, 1, tlupSquareHighFiveQuestID)
-	quest = pbLen(quest, 2, master)
-	quest = pbLen(quest, 3, user)
+	sid := strconv.FormatUint(viewer, 10)
+	now := economy.NowFunc()
+	count, _, goal, reward := economy.HighFiveProgress(sid)
 
 	master71 := pbVar(nil, 1, tlupFindMagicQuestID)
 	master71 = pbVar(master71, 13, 1)
@@ -48,9 +38,18 @@ func tlupQuestListBody(viewer uint64) []byte {
 	quest71 = pbLen(quest71, 2, master71)
 	quest71 = pbLen(quest71, 3, user71)
 
-	res := pbVar(nil, 1, uint64(economy.NowFunc().Unix()))
-	res = pbLen(res, 2, quest)
-	return pbLen(res, 2, quest71)
+	res := pbVar(nil, 1, uint64(now.Unix()))
+	res = pbLen(res, 2, tlupQuestRow(tlupSquareHighFiveQuestID, int64(count), int64(goal), reward))
+	res = pbLen(res, 2, quest71)
+	for _, q := range []struct {
+		id   uint64
+		name string
+	}{{tlupCleanQuestID, economy.ChoreClean}, {tlupWaterQuestID, economy.ChoreWater}} {
+		if count, goal, gems, on := economy.ChoreProgress(sid, q.name, now); on {
+			res = pbLen(res, 2, tlupQuestRow(q.id, count, goal, gems))
+		}
+	}
+	return res
 }
 
 // squareHighFiveTargetList encodes SQUARE::rc_highfive_target_list_res (msgid 26)

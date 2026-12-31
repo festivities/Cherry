@@ -192,7 +192,7 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 			var body []byte
 			var sender uint64
 			var pets []uint64
-			var hearted, petHearts []tlupEvent
+			var hearted, petHearts, roomEvents []tlupEvent
 			var questDetails []int64
 			if msgid == 0 {
 				if viewer := gatewayLoginAid(rp, sq, gardenLoginAid); viewer != 0 {
@@ -208,6 +208,7 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 				sender, hearted = recordTLUPEvents(logger, frame[18:], gatewayLoginAid(rp, sq, gardenLoginAid))
 				pets = tlupPetStrokes(frame[18:], sender)
 				petHearts = tlupPetHearts(frame[18:], sender)
+				roomEvents = tlupRoomEvents(frame[18:], sender)
 				if sender != 0 {
 					questDetails = tlupQuestDetailRequests(frame[18:])
 				}
@@ -266,6 +267,21 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 					logger.Printf("cherry: pet heart refused aid=%d", sender)
 				}
 			}
+			// Room chores (chores.go). The Garden tunnel stays open in a room, and its idx 28 refreshes the balance in any scene
+			// (LP_hc_quest_call_npc_res 0x1f3d220); without a tunnel the next Garden does it.
+			for _, ev := range roomEvents {
+				err := handleRoomEvent(conn, tlupSession, sender, ev, economy.NowFunc(), func() error {
+					if !gardenRelayStarted {
+						queueMoneySync(sender)
+						return nil
+					}
+					return gardenQuestNotify(conn, slices.Concat([]byte{0, (10 - 1) << 3}, gardenRoomTunnel[:]), nil, true, logger)
+				}, logger)
+				if err != nil {
+					logger.Printf("OBS %s room-event remote=%s err=%v", addr, remote, err)
+					return
+				}
+			}
 			// Popup 43 (NaFashionBuffPopupLayer) detail request (service=119 event=1) answers with QuestActionCommand 157.
 			for _, qid := range questDetails {
 				if err := tlupQuestDetailPush(conn, tlupSession, sender, qid, economy.NowFunc(), logger); err != nil {
@@ -287,7 +303,7 @@ func observeGatewayFrames(conn *lockedConn, addr, remote string, logger *log.Log
 					}
 					PushHeartNoti(strconv.FormatUint(target, 10), senderAid, senderName)
 					if takeRoomVisitHide(sender, target) {
-						if err := heartButtonPush(conn, tlupSession, heartButtonHideID, sender, target, logger); err != nil {
+						if err := heartButtonPush(conn, tlupSession, questButtonHideID, sender, target, logger); err != nil {
 							logger.Printf("OBS %s heart-button remote=%s err=%v", addr, remote, err)
 							return
 						}
@@ -617,6 +633,7 @@ type tlupEvent struct {
 	questID            int64    // quest_id Intvalue (ServiceId 119 Eventid 1), 0 when absent
 	source             string   // client_source Strvalue, echoed by the heart-sent push (tlup_push.go)
 	cell               uint64   // cell_idx Intvalue as sent (-1 is 2^64-1), echoed by the heart-sent push
+	item               string   // item Strvalue: the item code of a finished chore's furniture (chores.go)
 }
 
 // tlupPetStrokes returns the pets a verified numbered TLUP request pets (ServiceId 101, Eventid 4, target_pet). sender
@@ -775,6 +792,8 @@ func tlupEventRequest(data []byte) (tlupEvent, bool) {
 				ev.source = str
 			case "cell_idx":
 				ev.cell = value
+			case "item":
+				ev.item = str
 			}
 		}
 	})

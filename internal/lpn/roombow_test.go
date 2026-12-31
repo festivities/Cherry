@@ -73,7 +73,7 @@ func TestBowReplies(t *testing.T) {
 	tlup := heartTestSession
 	b.s.tlup = &tlup
 	bowRoom(a, b, c)
-	show := tlupDFrame(heartTestSession, tlupQuestEventMsg, tlupQuestActionBody(heartButtonShowID))
+	show := tlupDFrame(heartTestSession, tlupQuestEventMsg, tlupQuestActionBody(questButtonShowID, tlupQuestHeart))
 
 	// guest b bows the host: idx21 to both, then the heart show on b's connection after its reply
 	b.send(17, pbVar(nil, 1, 11))

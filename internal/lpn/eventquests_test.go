@@ -40,15 +40,16 @@ func TestGardenQuestPanelEventRows(t *testing.T) {
 	gatherAccount(t, "9731", nil)
 	daily := []uint64{9001, 9002, 9003, 9004, 9005, 9006}
 	halloween := []uint64{9101, 9102, 9103}
+	chores := []uint64{9391, 9392} // the rows of chores.json come last
 	before := time.Date(2026, time.October, 24, 12, 0, 0, 0, eventJST)
 	during := time.Date(2026, time.October, 26, 12, 0, 0, 0, eventJST)
 
 	maxDaily := uint64(economy.ActiveRequestRules().MaxDaily)
 	vars, _ := pbFields(t, gardenQuestList("9731", before))
-	if vars[11] != maxDaily || !slices.Equal(questRowIDs(t, gardenQuestList("9731", before)), daily) {
+	if vars[11] != maxDaily || !slices.Equal(questRowIDs(t, gardenQuestList("9731", before)), slices.Concat(daily, chores)) {
 		t.Fatalf("panel before the window = max %d rows %v", vars[11], questRowIDs(t, gardenQuestList("9731", before)))
 	}
-	rows := slices.Concat(daily, halloween)
+	rows := slices.Concat(daily, halloween, chores)
 	vars, msgs := pbFields(t, gardenQuestList("9731", during))
 	if vars[11] != maxDaily || !slices.Equal(questRowIDs(t, gardenQuestList("9731", during)), rows) {
 		t.Fatalf("panel in the window = max %d rows %v, want %v", vars[11], questRowIDs(t, gardenQuestList("9731", during)), rows)

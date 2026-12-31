@@ -59,6 +59,7 @@ type StoredAccount struct {
 	BossCaught      map[int64]int64       `json:"bossCaught,omitempty"`
 	BossBook        map[int64]bool        `json:"bossBook,omitempty"`
 	Hearts          *Hearts               `json:"hearts,omitempty"`
+	Chores          *Chores               `json:"chores,omitempty"`
 	PaidPrices      map[string]int64      `json:"paidPrices,omitempty"`
 	Smiles          int64                 `json:"smiles,omitempty"`
 	GardenBag       []GardenBagStack      `json:"gardenBag,omitempty"`
@@ -533,7 +534,7 @@ func StoredFrom(acc *Account) StoredAccount {
 		AttendDay: acc.AttendDay, AttendKey: acc.AttendKey, Mail: acc.Mail, NextMailSeq: acc.NextMailSeq,
 		ProfileImage: pi, Quests: acc.Quests, Episodes: cloneEpisodeState(acc.Episodes), Fishing: acc.Fishing, FishCaught: acc.FishCaught, FishBookClaimed: slices.Clone(acc.FishBookClaimed), Gear: acc.Gear,
 		BossCoins: acc.BossCoins, BossTries: acc.BossTries, BossCaught: acc.BossCaught, BossBook: acc.BossBook,
-		Hearts: acc.Hearts, PaidPrices: acc.PaidPrices,
+		Hearts: acc.Hearts, Chores: acc.Chores, PaidPrices: acc.PaidPrices,
 		Smiles: acc.Smiles, GardenBag: acc.GardenBag, Gather: acc.Gather, Atelier: acc.Atelier,
 		Racing: acc.Racing, GardenMap: acc.GardenMap, Landscapes: acc.Landscapes, GardenItems: slices.Clone(acc.GardenItems), GardenDecor: maps.Clone(acc.GardenDecor), Pins: acc.Pins, FriendBookmarks: slices.Clone(acc.FriendBookmarks), Blocked: slices.Clone(acc.Blocked),
 		DiaryProfile: acc.DiaryProfile, Wishes: acc.Wishes, Butlers: acc.Butlers,
@@ -609,7 +610,7 @@ func accountFromStored(saved StoredAccount) *Account {
 		AttendDay: saved.AttendDay, AttendKey: saved.AttendKey, Mail: currentMail(saved.Mail), NextMailSeq: saved.NextMailSeq,
 		ProfileImage: derefProfile(saved.ProfileImage), Quests: saved.Quests, Episodes: cloneEpisodeState(saved.Episodes), Fishing: saved.Fishing,
 		FishCaught: saved.FishCaught, FishBookClaimed: slices.Clone(saved.FishBookClaimed), Gear: saved.Gear, BossCoins: max(saved.BossCoins, 0), BossTries: saved.BossTries,
-		BossCaught: saved.BossCaught, BossBook: saved.BossBook, Hearts: saved.Hearts, PaidPrices: saved.PaidPrices,
+		BossCaught: saved.BossCaught, BossBook: saved.BossBook, Hearts: saved.Hearts, Chores: saved.Chores, PaidPrices: saved.PaidPrices,
 		Smiles: max(saved.Smiles, 0), GardenBag: saved.GardenBag, Gather: saved.Gather,
 		Atelier: saved.Atelier,
 		Racing:  saved.Racing, GardenMap: saved.GardenMap, Landscapes: currentLandscapes(saved.Landscapes), GardenItems: slices.Clone(saved.GardenItems), GardenDecor: maps.Clone(saved.GardenDecor),

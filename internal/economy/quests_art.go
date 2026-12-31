@@ -49,8 +49,8 @@ func HandleQuestArt(w http.ResponseWriter, r *http.Request) {
 }
 
 func defaultQuestIcon(key string, display bool) string {
-	if display {
-		return "cherry/quest/quest_symbol_01.png"
+	if display { // hearts
+		return "cherry/quest/common_quest_list_icon_03.png"
 	}
 	switch key {
 	case "garden-own":

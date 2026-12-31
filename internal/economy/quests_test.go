@@ -493,7 +493,7 @@ func TestQuestArtHandlerAndDefaults(t *testing.T) {
 	if got := QuestIcon(QuestDef{Key: "square"}); got != "cherry/quest/common_quest_list_icon_03.png" {
 		t.Fatalf("default square icon = %q", got)
 	}
-	if got := QuestIcon(QuestDef{Display: true}); got != "cherry/quest/quest_symbol_01.png" {
+	if got := QuestIcon(QuestDef{Display: true}); got != "cherry/quest/common_quest_list_icon_03.png" {
 		t.Fatalf("default hearts icon = %q", got)
 	}
 	if got := resolveQuestNPC("", 9501); got != "cherry/quest/anniv_cherry_1.png" {

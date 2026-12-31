@@ -409,8 +409,8 @@ func TestTLUPQuestListBodyAndGatewaySeed(t *testing.T) {
 		if ts != uint64(now.Unix()) {
 			t.Fatalf("aid %d: server_timestamp = %d, want %d", tc.aid, ts, now.Unix())
 		}
-		if len(questMsgs) != 2 {
-			t.Fatalf("aid %d: quest entries = %d, want 2 (QuestId 7 and 71)", tc.aid, len(questMsgs))
+		if len(questMsgs) != 4 {
+			t.Fatalf("aid %d: quest entries = %d, want 4 (QuestId 7, 71 and the chores 2 and 3)", tc.aid, len(questMsgs))
 		}
 
 		parseQuest := func(rawQ []byte) (qid, mQid, mTarget, mGroup uint64, hasGroup bool, mParams string, uQid, uTarget uint64) {

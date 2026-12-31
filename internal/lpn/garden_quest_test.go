@@ -48,8 +48,8 @@ func TestGardenQuestListEncoding(t *testing.T) {
 	if v, ok := vars[1]; !ok || v != 0 {
 		t.Fatalf("error_code = %d present=%v, want present 0", v, ok)
 	}
-	if len(msgs[2]) != len(economy.QuestCatalog(now)) {
-		t.Fatalf("regular quests = %d, want %d", len(msgs[2]), len(economy.QuestCatalog(now)))
+	if want := len(economy.QuestCatalog(now)) + len(economy.ChoreRows("9716", now)); len(msgs[2]) != want {
+		t.Fatalf("regular quests = %d, want %d", len(msgs[2]), want)
 	}
 	if vars[10] != 0 || vars[11] != uint64(economy.ActiveRequestRules().MaxDaily) || vars[13] != 1 {
 		t.Fatalf("today/max/tutorial = %d/%d/%d, want 0/%d/1", vars[10], vars[11], vars[13], economy.ActiveRequestRules().MaxDaily)

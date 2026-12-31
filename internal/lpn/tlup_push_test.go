@@ -56,7 +56,7 @@ func TestHeartButtonFrames(t *testing.T) {
 		id   uint64
 		verb string
 		want []byte
-	}{{heartButtonShowID, "show", show}, {heartButtonHideID, "hide", hide}} {
+	}{{questButtonShowID, "show", show}, {questButtonHideID, "hide", hide}} {
 		rc := &recordConn{}
 		if err := heartButtonPush(&lockedConn{Conn: rc}, heartTestSession, c.id, 9721, 9722, logger); err != nil {
 			t.Fatalf("%s push: %v", c.verb, err)
@@ -103,7 +103,7 @@ func TestHeartButtonShowConditions(t *testing.T) {
 		}
 		return rc.out.Bytes()
 	}
-	wantShow := tlupDFrame(heartTestSession, tlupQuestEventMsg, tlupQuestActionBody(heartButtonShowID))
+	wantShow := tlupDFrame(heartTestSession, tlupQuestEventMsg, tlupQuestActionBody(questButtonShowID, tlupQuestHeart))
 
 	if got := show(9721, 9721, now); len(got) != 0 {
 		t.Fatalf("own Garden pushed %x", got)
@@ -264,8 +264,8 @@ func TestRoomHeartButtonFlow(t *testing.T) {
 	t.Cleanup(func() { economy.NowFunc = old })
 	gardenReset(t)
 	tunnel := [8]byte{0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58}
-	wantShow := tlupDFrame(heartTestSession, tlupQuestEventMsg, tlupQuestActionBody(heartButtonShowID))
-	wantHide := tlupDFrame(heartTestSession, tlupQuestEventMsg, tlupQuestActionBody(heartButtonHideID))
+	wantShow := tlupDFrame(heartTestSession, tlupQuestEventMsg, tlupQuestActionBody(questButtonShowID, tlupQuestHeart))
+	wantHide := tlupDFrame(heartTestSession, tlupQuestEventMsg, tlupQuestActionBody(questButtonHideID, tlupQuestHeart))
 	// The client's TLUP quest-list request (agent 5, msgid 0); its reply is the same bytes.
 	sessionReq := tlupDFrame(heartTestSession, 0, nil)
 

@@ -191,7 +191,7 @@ func checkRewards(r *Rewards) error {
 	case r.Birthday.DiscountDays < 1 || r.Birthday.DiscountDays > 365:
 		return errors.New("birthday.discount_days must be 1 to 365")
 	}
-	ids := map[int64]bool{}
+	ids := map[int64]bool{choreCleanQuestID: true, choreWaterQuestID: true} // the rows of chores.json
 	keys := map[string]bool{}
 	hearts := 0
 	for i := range r.Quests {

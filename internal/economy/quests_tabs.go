@@ -576,6 +576,11 @@ func EpisodeList(aid string) []EpisodeRow {
 // QuestDetailByID looks up id across daily Tasks/event quests, Requests (active or available to
 // invite), and Episodes (current unlocked or locked next chapter).
 func QuestDetailByID(aid string, id int64, now time.Time) (EpisodeRow, bool) {
+	for _, row := range ChoreRows(aid, now) {
+		if row.ID == id {
+			return row, true
+		}
+	}
 	if def, ok := QuestByID(id, now); ok {
 		if def.Display {
 			sent, _ := HeartsSentToday(aid, now)

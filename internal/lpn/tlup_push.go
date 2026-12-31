@@ -16,15 +16,18 @@ import (
 // unsolicited TLUP D frame (agent 5, msgid 5 = tc_questevent_push) on the client's own TLUP session.
 // Wire notes: %TEMP%\opencode\cherry\phaseDE-20261022\heart-button.md.
 const (
-	heartButtonShowID = 101
-	heartButtonHideID = 102
+	questButtonShowID = 101
+	questButtonHideID = 102
 	tlupQuestEventMsg = 5
+
+	tlupQuestHeart = "HEART"
 )
 
 // tlupQuestActionBody encodes tc_questevent_push {Action #1 QuestActionData {Command #1 {Id #2,
-// Param #3 ParamData {Name #1 "item", Strvalue #4 "HEART"}}}}.
-func tlupQuestActionBody(id uint64) []byte {
-	param := pbLen(pbLen(nil, 1, []byte("item")), 4, []byte("HEART"))
+// Param #3 ParamData {Name #1 "item", Strvalue #4 item}}}}: show or hide the button of the quest item (HEART, or a room
+// chore, chores.go).
+func tlupQuestActionBody(id uint64, item string) []byte {
+	param := pbLen(pbLen(nil, 1, []byte("item")), 4, []byte(item))
 	command := pbLen(pbVar(nil, 2, id), 3, param)
 	return pbLen(nil, 1, pbLen(nil, 1, command))
 }
@@ -44,11 +47,11 @@ func tlupDFrame(session [8]byte, msgid uint16, body []byte) []byte {
 
 // heartButtonPush sends the show (101) or hide (102) quest action to viewer's Garden connection.
 func heartButtonPush(conn *lockedConn, session [8]byte, id, viewer, owner uint64, logger *log.Logger) error {
-	if _, err := conn.Write(tlupDFrame(session, tlupQuestEventMsg, tlupQuestActionBody(id))); err != nil {
+	if _, err := conn.Write(tlupDFrame(session, tlupQuestEventMsg, tlupQuestActionBody(id, tlupQuestHeart))); err != nil {
 		return err
 	}
 	verb := "show"
-	if id == heartButtonHideID {
+	if id == questButtonHideID {
 		verb = "hide"
 	}
 	logger.Printf("cherry: heart button %s aid=%d owner=%d", verb, viewer, owner)
@@ -202,7 +205,7 @@ func heartButtonShow(conn *lockedConn, session [8]byte, viewer, owner uint64, no
 	if !economy.HaveHeart(v, now) || !economy.HeartReceivableAt(v, o, now) {
 		return nil
 	}
-	return heartButtonPush(conn, session, heartButtonShowID, viewer, owner, logger)
+	return heartButtonPush(conn, session, questButtonShowID, viewer, owner, logger)
 }
 
 // roomVisits maps each viewer to the My Room it loaded over room/enter (owner) and whether its heart

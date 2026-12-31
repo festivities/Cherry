@@ -121,6 +121,9 @@ func gardenQuestList(sid string, now time.Time) []byte {
 	for _, def := range economy.QuestCatalog(now) {
 		body = pbLen(body, 2, gardenQuestInfo(gardenQuestRow(def, rec, sid, now)))
 	}
+	for _, row := range economy.ChoreRows(sid, now) {
+		body = pbLen(body, 2, gardenQuestInfo(row))
+	}
 	reqView := economy.RequestList(sid, now)
 	for _, row := range reqView.Rows {
 		body = pbLen(body, 3, gardenQuestInfo(economy.EpisodeRow{QuestRow: row}))

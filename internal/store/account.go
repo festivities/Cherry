@@ -137,6 +137,7 @@ type Account struct {
 	BossCaught      map[int64]int64       // Square boss catches per boss id (economy/fishboss.go); replaced, never edited in place
 	BossBook        map[int64]bool        // Square boss book reward claimed per boss id (economy/fishboss.go); replaced, never edited in place
 	Hearts          *Hearts               // heart quest state, economy/hearts.go; replaced, never edited in place
+	Chores          *Chores               // room chores and the avatar's craving, economy/chores.go; replaced, never edited in place
 	PaidPrices      map[string]int64      // clothing codes bought at a daily deal: Gems paid; negative = a player's gift, sells for nothing (economy/deals.go); replaced, never edited in place
 	Smiles          int64                 // earned Smiles (Garden gathering, economy/gathering.go); ledger-backed like Gems
 	GardenBag       []GardenBagStack      // Garden materials in the Bag (economy/gathering.go); replaced, never edited in place
@@ -387,6 +388,15 @@ type FishingDay struct {
 type BossDay struct {
 	Day  int64 `json:"day"`
 	Used int64 `json:"used,omitempty"`
+}
+
+// Chores is one account's room chores (economy/chores.go). Done belongs to game day Day and counts as empty on another day;
+// the craving carries across days and rooms until it is satisfied.
+type Chores struct {
+	Day     int64            `json:"day"`
+	Done    map[string]int64 `json:"done,omitempty"`    // daily chore -> times done on Day
+	Craving string           `json:"craving,omitempty"` // what the avatar wants now ("" = nothing)
+	Next    int64            `json:"next,omitempty"`    // unix seconds from which the next craving may come
 }
 
 // Hearts is one account's heart state (economy/hearts.go). Sent and From belong to game

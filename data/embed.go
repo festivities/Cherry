@@ -227,3 +227,8 @@ var OfficialJSON []byte
 //
 //go:embed item_names.json
 var ItemNamesJSON []byte
+
+// ChoresJSON is the room chores: cleaning, watering and the avatar's cravings, with their rewards (economy/chores.go).
+//
+//go:embed chores.json
+var ChoresJSON []byte
