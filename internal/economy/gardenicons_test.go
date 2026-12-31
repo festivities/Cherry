@@ -134,3 +134,21 @@ func TestGardenIconsOffWithoutLists(t *testing.T) {
 		t.Fatalf("home_icon = %#v, want only the original-picture button", rows)
 	}
 }
+
+// TestNewYearArt: the Cherry-made 2027 pictures carry their Cherry-made mark and have the size of the originals they replace.
+func TestNewYearArt(t *testing.T) {
+	want := map[string]image.Point{"3rd_anniversary/new_2016.png": {X: 246, Y: 113}, "firework_3rd_hny/2016.png": {X: 451, Y: 190}}
+	files := newYearOverlay()
+	if len(files) != len(want) {
+		t.Fatalf("%d New Year pictures, want %d", len(files), len(want))
+	}
+	for _, f := range files {
+		cfg, err := png.DecodeConfig(bytes.NewReader(f.Data))
+		if err != nil || (image.Point{X: cfg.Width, Y: cfg.Height}) != want[f.Path] {
+			t.Fatalf("%s is %dx%d (%v), want %v", f.Path, cfg.Width, cfg.Height, err, want[f.Path])
+		}
+		if !bytes.Contains(f.Data, []byte("Cherry-made (origin: cherry)")) {
+			t.Fatalf("%s is not marked Cherry-made", f.Path)
+		}
+	}
+}

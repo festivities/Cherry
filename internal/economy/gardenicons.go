@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"cherry/data"
 	"cherry/internal/assets"
 	"cherry/internal/store"
 )
@@ -63,6 +64,25 @@ func GardenIconsOff() string {
 	return gardenIconState.reason
 }
 
+// newYearArt maps the original New Year countdown pictures that say "2024" (LINE City's billboard and fireworks) to the
+// Cherry-made ones that say 2027 (data/newyear). They are in the overlay all year: nothing else shows them.
+var newYearArt = [][2]string{
+	{"3rd_anniversary/new_2016.png", "billboard_2027.png"},
+	{"firework_3rd_hny/2016.png", "firework_2027.png"},
+}
+
+func newYearOverlay() []assets.OverlayFile {
+	files := make([]assets.OverlayFile, len(newYearArt))
+	for i, a := range newYearArt {
+		b, err := data.NewYearArt.ReadFile("newyear/" + a[1])
+		if err != nil {
+			panic(err) // embedded: a build without the picture cannot pass the tests
+		}
+		files[i] = assets.OverlayFile{Path: a[0], Data: b}
+	}
+	return files
+}
+
 // RefreshGardenIcons builds the overlay from the stored pictures and hands it to the asset store. Called at startup and
 // after every upload or removal. On failure custom pictures are off (GardenIconsOff says why) and the lists carry the
 // originals only.
@@ -72,7 +92,7 @@ func RefreshGardenIcons() error {
 	defer gardenIconState.Unlock()
 	if err != nil {
 		gardenIconState.live, gardenIconState.reason = nil, err.Error()
-		_ = assets.Archive.SetAnimationOverlay(nil)
+		_ = assets.Archive.SetAnimationOverlay(newYearOverlay())
 		return err
 	}
 	gardenIconState.live, gardenIconState.reason = live, ""
@@ -88,7 +108,7 @@ func buildGardenIconOverlay() (map[string]bool, error) {
 		return nil, err
 	}
 	if len(icons) == 0 {
-		return map[string]bool{}, assets.Archive.SetAnimationOverlay(nil)
+		return map[string]bool{}, assets.Archive.SetAnimationOverlay(newYearOverlay())
 	}
 	orig, err := assets.Archive.OriginalAnimation(gardenIconCarrier)
 	if err != nil {
@@ -102,7 +122,7 @@ func buildGardenIconOverlay() (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	files := []assets.OverlayFile{{Path: gardenIconCarrier, Data: carrier}}
+	files := append(newYearOverlay(), assets.OverlayFile{Path: gardenIconCarrier, Data: carrier})
 	live := map[string]bool{}
 	for _, id := range ids {
 		b, err := store.GardenIconPNG(id)

@@ -116,6 +116,12 @@ var GardensJSON []byte
 //go:embed menuicons/*.png
 var MenuIcons embed.FS
 
+// NewYearArt is the Cherry-made "2027" for the two original New Year pictures that say "2024" (owner, 2026-12-31;
+// data/newyear/README.md). The animation overlay serves them; the originals stay as they are.
+//
+//go:embed newyear/*.png
+var NewYearArt embed.FS
+
 // StreamingJSON is the on-demand asset streaming switch (internal/assets). Streaming also needs
 // %LOCALAPPDATA%\Cherry\cloudflare.json; both are off by default.
 //
