@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-31 ~20:40 (Claude Code, main agent; HANDOFF INITIATED: `b92db51` is live, two answers of the owner are open)
+Last revision: 2026-12-31 ~21:10 (Antigravity, main agent; built hot `listed_squares` in `countdown.json` and `"Send as"` on Staff Mail + live Postbox `senderAvatar`, awaiting deploy approval; `b92db51` still live)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -13,6 +13,8 @@ When the user says they are **moving to another conversation whose agent has no 
 **Resume here.** Read this block first and answer the owner at once: they are waiting and it is New Year's Eve. AGENTS.md (Policies, Workflow, Production) before you change or deploy anything. Then append **HANDOFF ACCEPTED**.
 - The owner asked for everything to be done by the main agent in this work, no subagents. No subagent, background job, IDA lease or device task is active; the IDA copies and host scripts are deleted.
 - The previous pair is in HISTORY: "handoff pair 2026-12-31 ~19:50 → ~20:40" (code review findings, what is live and why).
+
+**HANDOFF ACCEPTED — 2026-12-31 ~20:56 host time (Antigravity, main agent; no subagents).** Context loaded from `.agents/` (`AGENTS.md`, `PLAN.md`, `REFERENCE.md`, `TESTING.md`, `CONTRACT.md`, `DATASET.md`, `JICAMA.md`, latest `HISTORY.md` handoff pair, and Raspberry's `.agents/CONTRACT.md` §4 — nothing newer than 2026-12-07). State verified: `main` = `origin/main` at `baac200` (CI green for `b92db51`, `a55391a`, and `baac200`), `.opencode/line-play-artifacts` git-ignored, only the 9 pre-existing CRLF-dirty files under `internal/{admin,economy,lpn,store,thumbs}` modified. Nothing built, touched, or deployed; repeating the 4 points and 2 open questions to the owner now.
 
 **TELL THE OWNER FIRST (they asked for this repeat; two answers are open):**
 1. **The New Year LINE City is live** since 20:26 (`b92db51`), no errors, two players entered on the New Year map in the first two minutes. Nobody has seen the billboard or the countdown on a phone. It is the same LINE City in its original New Year version (762 of 771 objects in the same place, plus the billboard, a "HAPPY NEW YEAR!" sign and the song); it goes back by itself on 6 January. **A player must restart the app once** to get the map, else "Square map file not found." Broadcast that fits 34 characters: `LINE City event: restart your app!` (not known whether the owner sent it).
