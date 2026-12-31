@@ -94,36 +94,8 @@ const (
 
 const badgeInfosBody = `{"result":{"NEWS":0,"CHAT":0,"NFRD":0,"IFRD":0,"GIFT":0,"POSTBOX":0,"CSET":0,"FACE":0,"ROOM":0,"ALERT":0}}`
 
-// menuLinks is the home menu in display order: the original MENU (the owner's screenshots, 2026-12-28) without the cells the
-// owner left out (Charge, VIP, Cherry's Special Lesson, Notices, LINE Official Account), then four screens no other button
-// of the client opens (a fifth, the VIP Lounge, is an empty room here: dropped by the owner). The link type selects the client's screen and the row id is its position, so both stay in
-// code; labels and pictures are operator data (data/menu.json). The client puts its own Profile cell first.
-var menuLinks = []string{
-	"goSomewhere(diary)",
-	"goSomewhere(myfriends)",
-	"goSomewhere(avatarChat)",
-	"goSomewhere(subMoreShop)", // the SHOP screen (moreShopLinks)
-	"goSomewhere(gachaShop)",
-	"goSomewhere(closet)",
-	"goSomewhere(bag)",
-	"goSomewhere(factory)",
-	"goSomewhere(gardenedit)",
-	"goSomewhere(subMoreEvent)", // the EVENT screen (moreEventRows)
-	"goSomewhere(fashionista)",
-	"goSomewhere(square)",
-	"goSomewhere(butlerBook)", // its cards of butlers not under contract open the Butler Shop
-	"goSomewhere(circle)",
-	"goSomewhere(cherrytip)",
-	"goSomewhere(setting)",
-	"goSomewhere(recommendPostList)",
-	"goSomewhere(luckyspin)",
-	"goSomewhere(jackpotspin)",
-	"goSomewhere(loungeChat)",
-	"goSomewhere(randomRoom)",
-}
-
-// homeLinks are the screens Cherry can open by link type: the MENU, SHOP and EVENT cells and the staff Garden buttons
-// (MenuLinks) choose from them, and each has a label. Link types that cannot work, are not implemented yet, or are real
+// homeLinks are the screens Cherry can open by link type: the MENU (menu.json), SHOP and EVENT cells and the staff Garden
+// buttons (MenuLinks) choose from them, and each has a label. Link types that cannot work, are not implemented yet, or are real
 // money/ads were removed on 2026-10-28 (user decision); REFERENCE "Home menu" -> "Removed MENU rows" lists each with its reason.
 var homeLinks = []string{
 	"goSomewhere(closet)",
@@ -190,14 +162,16 @@ var homeLinks = []string{
 // base (staticResourceURLWithPath), like the fishing pictures.
 const homeMenuIconPrefix = "cherry/menu/"
 
-// Menu is data/menu.json: the home menu labels and pictures, keyed by the link type of each row in homeLinks.
+// Menu is data/menu.json: the MENU's cells, and the labels and pictures of every link type in homeLinks.
 //
+//	menu       [link type]: the MENU's cells in display order, each once; the client puts its own Profile cell first
 //	labels     {link type: name}: one non-empty name per home menu row; a key that no row uses is refused
 //	icons      {link type: file}: optional; a file name in data/menuicons (a row without one keeps the placeholder)
 //	originals  {link type: folder/file}: optional; an original picture under static/cache/ of the store, shown instead of
 //	           the icon when the store has it (menuPicture)
 type Menu struct {
 	opdata.Provenance
+	Menu      []string          `json:"menu"`
 	Labels    map[string]string `json:"labels"`
 	Icons     map[string]string `json:"icons"`
 	Originals map[string]string `json:"originals"`
@@ -212,7 +186,7 @@ const (
 // menuArtFS holds the original MENU, SHOP and EVENT pictures: the device cache folders of the store.
 var menuArtFS fs.FS = assets.DeviceFiles("cache")
 
-// menuArt is the set of original pictures the store holds, looked up once at startup (warmMenuArt): a host without the
+// menuArt is the set of original pictures the store holds, looked up at startup and after a publish (warmMenuArt): a host without the
 // donated caches shows the embedded icons instead of the client's error picture.
 var menuArt atomic.Pointer[map[string]bool]
 
@@ -245,7 +219,10 @@ func menuPicture(original, icon string) string {
 	return homeMenuIconPrefix + icon
 }
 
-var menuFile = opdata.New("menu.json", data.MenuJSON, checkMenu, nil)
+// menuFile is hot: every reader takes it once per request, and a publish looks its pictures up again.
+var menuFile = opdata.NewHot("menu.json", data.MenuJSON, checkMenu, nil)
+
+func init() { opdata.AfterSwap("menu.json", warmMenuArt) }
 
 // LoadOperatorData loads the web layer's operator data files (menu.json, dressup.json, itemconv.json) at startup.
 // The asset store is opened by assets.LoadArchive, before this.
@@ -270,6 +247,17 @@ func WarmArchive() {
 func checkMenu(m *Menu) error {
 	if err := m.CheckOrigin("mixed"); err != nil {
 		return err
+	}
+	if len(m.Menu) == 0 {
+		return errors.New("menu must list at least one cell")
+	}
+	for i, link := range m.Menu {
+		if !slices.Contains(homeLinks, link) {
+			return fmt.Errorf("menu %q: Cherry has no such screen (use a link type from labels)", link)
+		}
+		if slices.Contains(m.Menu[:i], link) {
+			return fmt.Errorf("menu: %s is listed twice", link)
+		}
 	}
 	for _, link := range slices.Sorted(maps.Keys(m.Labels)) {
 		if !slices.Contains(homeLinks, link) {
@@ -321,7 +309,7 @@ func iconRows(links []string) []homeIconRow {
 }
 
 // homeIconRows is the MENU.
-func homeIconRows() []homeIconRow { return iconRows(menuLinks) }
+func homeIconRows() []homeIconRow { return iconRows(menuFile.Get().Menu) }
 
 // MenuLink is one screen as a Garden button action: the link type, its menu label and the detail it sends.
 type MenuLink struct{ Link, Label, Detail string }

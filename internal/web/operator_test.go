@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"testing"
 
 	"cherry/data"
+	"cherry/internal/opdata"
+	"cherry/internal/testutil"
 )
 
 // webOperatorDir points the operator config directory at an empty temp dir (os.UserCacheDir reads
@@ -72,6 +75,10 @@ func TestMenuFileRefusals(t *testing.T) {
 	raw := data.MenuJSON
 	cases := []struct{ text, want string }{
 		{mutateWeb(t, raw, `"labels"`, `"label"`), "unknown field"},
+		{mutateWeb(t, raw, "    \"goSomewhere(bag)\",\n", "    \"goSomewhere(nope)\",\n"), `menu "goSomewhere(nope)": Cherry has no such screen`},
+		{mutateWeb(t, raw, "    \"goSomewhere(bag)\",\n", "    \"goSomewhere(diary)\",\n"), "menu: goSomewhere(diary) is listed twice"},
+		{mutateWeb(t, raw, `"menu": [`, `"menu": [], "x": [`), "unknown field"},
+		{`{"origin": "mixed", "note": "test", "menu": []}`, "menu must list at least one cell"},
 		{mutateWeb(t, raw, `"goSomewhere(closet)": "Closet",`, ``), "no label for the home menu row goSomewhere(closet)"},
 		{mutateWeb(t, raw, `"goSomewhere(closet)": "Closet",`, `"goSomewhere(closet)": "Closet", "goSomewhere(nope)": "Nope",`), `label "goSomewhere(nope)": no home menu row has that link type`},
 		{mutateWeb(t, raw, `"Closet"`, `"  "`), "label for goSomewhere(closet) must not be empty"},
@@ -83,6 +90,38 @@ func TestMenuFileRefusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		refuseWeb(t, menuFile.LoadFrom, "menu.json", c.text, c.want)
+	}
+}
+
+// TestMenuIsLive: a publish changes the MENU of the next request (cells, order, names and pictures), and the staff Garden
+// buttons keep every screen; taking the version out brings the default back.
+func TestMenuIsLive(t *testing.T) {
+	testutil.UseArchive(t)
+	t.Cleanup(func() { menuFile.Reset(); menuArt.Store(nil) })
+	warmMenuArt()
+	before := buildHomeListExtBody()
+	body := mutateWeb(t, data.MenuJSON, "    \"goSomewhere(diary)\",\n", "    \"goSomewhere(treasureWorld)\",\n    \"goSomewhere(diary)\",\n", "    \"goSomewhere(fashionista)\",\n", "",
+		`"goSomewhere(diary)": "Diary"`, `"goSomewhere(diary)": "My Diary"`, `"goSomewhere(diary)": "hmmn_icn_img/968_dp.png"`, `"goSomewhere(diary)": "event_icon/icon_1_en.png"`)
+	live, err := opdata.Swap("menu.json", 1, []byte(body))
+	if err != nil || !live {
+		t.Fatalf("publish: live %v, err %v", live, err)
+	}
+	rows := homeIconRows()
+	if len(rows) != 21 || rows[0].LinkType != "goSomewhere(treasureWorld)" || rows[1].Name != "My Diary" || strings.Contains(buildHomeListExtBody(), "fashionista") {
+		t.Fatalf("MENU after the publish = %+v", rows)
+	}
+	want := "notebook.png" // the embedded icon, unless the store has the picture the new version names
+	if _, err := fs.Stat(menuArtFS, "event_icon/icon_1_en.png"); err == nil {
+		want = "event_icon/icon_1_en.png"
+	}
+	if rows[1].Image != "cherry/menu/"+want {
+		t.Fatalf("picture after the publish = %q, want %q", rows[1].Image, want)
+	}
+	if n := len(MenuLinks()); n != len(homeLinks) {
+		t.Fatalf("the staff page offers %d screens, want %d", n, len(homeLinks))
+	}
+	if _, err := opdata.Swap("menu.json", 0, nil); err != nil || buildHomeListExtBody() != before {
+		t.Fatalf("back to the default: err %v, same body %v", err, buildHomeListExtBody() == before)
 	}
 }
 

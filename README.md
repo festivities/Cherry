@@ -432,7 +432,7 @@ Each document loads from the first of these that exists:
 Documents decode strictly and are validated at startup, including checks that the items they name have art. A bad config file stops startup. A published version that fails validation falls back to the next source.
 
 > [!NOTE]
-> A published document applies at the next restart, except the ones the Documents page marks "live at once": `bannedwords`, `chores`, `countdown`, `friends`, `gacha`, `news`, `official`, `pets`, `popups`, `prices` and `squares`. A publish or rollback is refused when another document could not load beside it. Changes on the Settings page are live too.
+> A published document applies at the next restart, except the ones the Documents page marks "live at once": `bannedwords`, `chores`, `countdown`, `friends`, `gacha`, `menu`, `news`, `official`, `pets`, `popups`, `prices` and `squares`. A publish or rollback is refused when another document could not load beside it. Changes on the Settings page are live too.
 
 ### Original vs. Cherry-made content
 

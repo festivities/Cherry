@@ -1109,8 +1109,8 @@ func TestHomeMenuPicturesReachTheClient(t *testing.T) {
 			t.Fatalf("GET /%s: status %d, type %q, want a PNG", want, pic.Code, pic.Header().Get("Content-Type"))
 		}
 	}
-	if pictured != len(menuLinks) {
-		t.Fatalf("%d rows have a picture, want all %d", pictured, len(menuLinks))
+	if pictured != len(menuFile.Get().Menu) {
+		t.Fatalf("%d rows have a picture, want all %d", pictured, len(menuFile.Get().Menu))
 	}
 	if rec := serve(t, http.MethodPost, "/cherry/menu/home.png"); rec.Code != http.StatusNotFound {
 		t.Fatalf("POST menu picture: status = %d, want 404", rec.Code)

@@ -155,7 +155,7 @@ func TestMoreEventListHasTreasureWorld(t *testing.T) {
 			t.Fatalf("event row %s", rec.Body)
 		}
 	}
-	if slices.Contains(menuLinks, "goSomewhere(treasureWorld)") {
+	if slices.Contains(menuFile.Get().Menu, "goSomewhere(treasureWorld)") {
 		t.Fatal("Treasure World is on the MENU too")
 	}
 	if rec := serve(t, http.MethodGet, "/v4/noti/event/en/Android.nhn"); rec.Code != http.StatusNotFound {
@@ -166,7 +166,7 @@ func TestMoreEventListHasTreasureWorld(t *testing.T) {
 // TestMenuCellsAreServedScreens: every cell is a link type Cherry serves, none twice on one screen, and the staff Garden
 // buttons still offer the screens the MENU no longer shows.
 func TestMenuCellsAreServedScreens(t *testing.T) {
-	for _, links := range [][]string{menuLinks, moreShopLinks} {
+	for _, links := range [][]string{menuFile.Get().Menu, moreShopLinks} {
 		seen := map[string]bool{}
 		for _, link := range links {
 			if !slices.Contains(homeLinks, link) || seen[link] {
