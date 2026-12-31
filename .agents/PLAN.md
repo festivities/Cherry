@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-31 ~19:50 (Antigravity, main agent; HANDOFF INITIATED — code review of `2cdcf96`..`15cea70` before deploy; production still on `fd197fd`)
+Last revision: 2026-12-31 ~20:30 (Claude Code, main agent; HANDOFF ACCEPTED, code review of `2cdcf96`..`15cea70` done and its findings fixed; production still on `fd197fd`, the deploy waits for the owner's go)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -14,7 +14,17 @@ When the user says they are **moving to another conversation whose agent has no 
 - No subagent, background job, IDA lease or device task is active.
 - The previous pair is in HISTORY: "handoff pair 2026-12-30 ~20:05 → 2026-12-31 ~19:50".
 
-**IMMEDIATE FOCUS FOR THE HANDOFF AGENT (owner instruction 2026-12-31):**
+**HANDOFF ACCEPTED — 2026-12-31 ~20:00 (Claude Code, main agent; the owner asked for everything in the main agent).** State verified as described: tree, CI green, production on `fd197fd`. The review below is done; findings and what became of them:
+- **Blocker for the event, not a code fault:** production has its own published `squares.json` (v2 of 2026-12-06) without the LINE City season, and it wins over the embedded file. **A deploy alone shows no countdown.** v2 differs from the repo only in windows of 29 and 30 November, so take it out before the deploy: roll `squares.json` back twice (v2 → v1 → nothing published; staff Documents, or loopback `POST /admin/docs/squares.json/rollback`). Nothing changes until the restart, and one deploy is then enough. `squares.json`, `prices.json` and `gacha.json` are not hot.
+- **Fixed, countdown timer:** it ran late by the player's map load, so fireworks were cut or missed; the clock is sent again (REFERENCE "LINE City New Year countdown").
+- **Fixed, countdown screen lock:** a player without a matching billboard timer (`countdown.json` switched on or its target changed while they were in the room), or one who joined in the last seconds, could have been left with a locked screen.
+- **Fixed, staff mail:** 2,017 accounts without an avatar counted as human for `CU*` items; they get no clothing now.
+- **No fault found:** `exclude` (every shop list, deals, gifts, wish lists, Model House, dye bases, buys; the Remodeling Shop, exchange offices, spins and gacha have lists of their own), Unique IPs, the season rules, room reuse, the wire fields (checked in IDA).
+- **Rollback to `fd197fd` is safe:** a published `prices.json` with `exclude` or a `squares.json` with a LINE City season is refused by it, logged, and the embedded file is used for that one document; `countdown.json` is unknown to it and ignored. The server starts in every case.
+- **Players must restart the app once** after the deploy to get the new map (until then LINE City answers "Square map file not found."). A Broadcast that fits the 34 characters: `LINE City event: restart your app!`
+- Not device-tested.
+
+**IMMEDIATE FOCUS FOR THE HANDOFF AGENT (owner instruction 2026-12-31; done, see above):**
 - **Review ALL code changes made in this session (`2cdcf96`, `bbc97d7`, `e6d925a`, `15cea70`) thoroughly before any deploy.** Nothing from this session has been deployed to production yet (`fd197fd` is still live). Do NOT deploy without explicit owner approval after review.
 - **Time sensitivity:** today is New Year's Eve (`2026-12-31`, host time `+08`). Tokyo (`+9`) hits midnight at `23:00` host time, Taipei (`+8`) at `00:00`, Bangkok (`+7`) at `01:00`, New York (`-5`) at `13:00` on `2027-01-01`. Also `calendars.json`'s `newyear` season (`01-01`–`01-14`) starts at `05:00` host time (`06:00` JST) on `2027-01-01` (Day 3 `CUSH003E1`, Day 7 `CAAE00AJ5`).
 
@@ -49,7 +59,7 @@ When the user says they are **moving to another conversation whose agent has no 
 
 **State.**
 - **Production:** still running **`fd197fd`**, schema v16, public sign-ups open. **NOT deployed** — `2cdcf96`..`15cea70` are waiting for the handoff agent's code review and explicit owner approval. Never deploy, restart or touch the database without the owner's go.
-- **Rollback (once deployed):** no schema or config change in `2cdcf96`..`15cea70` (`data/countdown.json` is additive, `prices.json` `exclude` is optional/additive); `cherry-deploy --rollback` returns cleanly to `fd197fd` (unless an operator publishes `countdown.json` or `prices.json` `exclude` — note an older binary will ignore `countdown.json` in DB documents and `checkPrices` on `fd197fd` uses `DisallowUnknownFields`? **CHECK THIS IN REVIEW!** If `fd197fd` rejects unknown `"exclude"` in a published `prices.json`, document rollback note before deploying!).
+- **Rollback (once deployed):** no schema or config change in `2cdcf96`..`15cea70` (`data/countdown.json` is additive, `prices.json` `exclude` is optional/additive); `cherry-deploy --rollback` returns cleanly to `fd197fd` (unless an operator publishes `countdown.json` or `prices.json` `exclude` — checked: `fd197fd` refuses or ignores those documents one by one and starts with its embedded files, see HANDOFF ACCEPTED).
 - **A player says "my items are gone / why did I get Gems?":** the species refund of 2026-12-29 (`68ef59c`): items of the other species were removed and paid back in Gems (`species:refund:<n>` in the ledger on `/players/{id}`); gifts were removed at 0 Gems.
 - **Repo:** `main` = `origin/main` (commits `2cdcf96`, `bbc97d7`, `e6d925a`, `15cea70` + this docs commit), local gate 100% green (`gofmt`, `go vet`, Linux arm64 build+vet, `go test -race -p 4 -count=1 ./...`, `CHERRY_TEST_NO_ARCHIVE=1 go test -p 4 -count=1 ./...`), CI running/green on GitHub Actions. 9 pre-existing CRLF-dirty files under `internal/{admin,economy,lpn,store,thumbs}` remain untouched: stage named paths only.
 - **Backups:** the next weekly B2 run is Monday 2027-01-04.
