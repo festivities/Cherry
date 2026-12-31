@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -88,10 +89,12 @@ var (
 	countdownNow       = time.Now
 )
 
-// Countdown is data/countdown.json: operator-editable settings for the LINE City New Year countdown.
+// Countdown is data/countdown.json: operator-editable settings for the LINE City New Year countdown
+// and hot control over which Squares appear in the Square list (listed_squares).
 type Countdown struct {
 	opdata.Provenance
 	Enabled           bool     `json:"enabled"`
+	ListedSquares     []string `json:"listed_squares"`
 	Maps              []string `json:"maps"`
 	CountdownHours    int      `json:"countdown_hours"`
 	LeadSec           int      `json:"lead_sec"`
@@ -100,6 +103,7 @@ type Countdown struct {
 	OverrideTargetUTC string   `json:"override_target_utc,omitempty"`
 
 	overrideTarget time.Time
+	listedThemes   map[uint64]bool
 }
 
 var countdownFile = opdata.NewHot("countdown.json", data.CountdownJSON, checkCountdown, nil)
@@ -138,7 +142,69 @@ func checkCountdown(c *Countdown) error {
 		}
 		c.overrideTarget = t.UTC()
 	}
+	if len(c.ListedSquares) > 0 {
+		listed := squaresFile.Get().listed()
+		c.listedThemes = make(map[uint64]bool, len(c.ListedSquares))
+		for _, raw := range c.ListedSquares {
+			s := strings.TrimSpace(raw)
+			if s == "" {
+				return errors.New(`listed_squares: empty entry (use a Square name like "LINE City" or theme id like "1")`)
+			}
+			sq, ok := matchListedSquare(s, listed)
+			if !ok {
+				return fmt.Errorf("listed_squares: unknown Square %q (must match a visible Square name or theme id in squares.json)", raw)
+			}
+			if c.listedThemes[sq.Theme] {
+				return fmt.Errorf("listed_squares: %q duplicates Square %q (theme %d)", raw, sq.Name, sq.Theme)
+			}
+			c.listedThemes[sq.Theme] = true
+		}
+	}
 	return nil
+}
+
+// foldSquareName normalizes a Square name for case- and accent-insensitive matching ("LINE Cafe" matches "LINE Café").
+func foldSquareName(s string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), "é", "e")
+}
+
+func matchListedSquare(s string, listed []Square) (Square, bool) {
+	if id, err := strconv.ParseUint(s, 10, 64); err == nil {
+		for _, sq := range listed {
+			if sq.Theme == id {
+				return sq, true
+			}
+		}
+		return Square{}, false
+	}
+	want := foldSquareName(s)
+	for _, sq := range listed {
+		if foldSquareName(sq.Name) == want || foldSquareName(sq.ListName) == want {
+			return sq, true
+		}
+	}
+	return Square{}, false
+}
+
+// listedSquares returns the Squares shown in rc_themelist_res: every visible Square of squares.json, narrowed
+// to countdown.json's listed_squares when non-empty. Entering, resuming and invites keep using squaresFile.Get().current()
+// so players already in or invited to another Square are never stranded.
+func listedSquares() []Square {
+	all := squaresFile.Get().listed()
+	cfg := ActiveCountdown()
+	if cfg == nil || len(cfg.listedThemes) == 0 {
+		return all
+	}
+	out := make([]Square, 0, len(cfg.listedThemes))
+	for _, sq := range all {
+		if cfg.listedThemes[sq.Theme] {
+			out = append(out, sq)
+		}
+	}
+	if len(out) == 0 {
+		return all
+	}
+	return out
 }
 
 // ActiveForMap reports whether the countdown is enabled and mapStem carries billboard 122003358.

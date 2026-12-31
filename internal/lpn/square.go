@@ -1066,12 +1066,13 @@ func (s *squareSession) handleData(frame []byte) error {
 	}
 	switch msgid {
 	case 1: // cr_themelist_req -> rc_themelist_res: every visible Square with its user count
+		listed := listedSquares()
 		var body []byte
-		for _, sq := range squaresFile.Get().listed() {
+		for _, sq := range listed {
 			body = pbLen(body, 1, squareThemeInfo(sq, s.rooms.population(sq.Theme)))
 		}
 		body = pbVar(body, 3, 0) // result=0 [I]
-		s.logger.Printf("SQUARE themelist squares=%d", len(squaresFile.Get().listed()))
+		s.logger.Printf("SQUARE themelist squares=%d", len(listed))
 		return s.reply(frame, 1, body)
 	case 2: // cr_room_enter_req -> rc_room_enter_res (idx6): explicit SquareCode enters secretRooms; normal GO enters public rooms
 		theme, _ := protobufUintField(data, 1)

@@ -121,19 +121,31 @@ func TestCountdownValidation(t *testing.T) {
 	}
 	base := string(data.CountdownJSON)
 	for name, bad := range map[string]string{
-		"empty maps":        strings.Replace(base, `["1912269000", "2212209000"]`, `[]`, 1),
-		"path in map":       strings.Replace(base, `"1912269000"`, `"../1912269000"`, 1),
-		"hours over 99":     strings.Replace(base, `"countdown_hours": 96`, `"countdown_hours": 100`, 1),
-		"hours zero":        strings.Replace(base, `"countdown_hours": 96`, `"countdown_hours": 0`, 1),
-		"lead under 11":     strings.Replace(base, `"lead_sec": 15`, `"lead_sec": 10`, 1),
-		"firework under 8":  strings.Replace(base, `"firework_sec": 12`, `"firework_sec": 7`, 1),
-		"empty sound":       strings.Replace(base, `"fx_happynewyear.ogg"`, `""`, 1),
-		"bad override date": strings.Replace(base, `"override_target_utc": ""`, `"override_target_utc": "not-a-date"`, 1),
-		"wrong origin":      strings.Replace(base, `"origin": "mixed"`, `"origin": "cherry"`, 1),
+		"empty maps":           strings.Replace(base, `["1912269000", "2212209000"]`, `[]`, 1),
+		"path in map":          strings.Replace(base, `"1912269000"`, `"../1912269000"`, 1),
+		"hours over 99":        strings.Replace(base, `"countdown_hours": 96`, `"countdown_hours": 100`, 1),
+		"hours zero":           strings.Replace(base, `"countdown_hours": 96`, `"countdown_hours": 0`, 1),
+		"lead under 11":        strings.Replace(base, `"lead_sec": 15`, `"lead_sec": 10`, 1),
+		"firework under 8":     strings.Replace(base, `"firework_sec": 12`, `"firework_sec": 7`, 1),
+		"empty sound":          strings.Replace(base, `"fx_happynewyear.ogg"`, `""`, 1),
+		"bad override date":    strings.Replace(base, `"override_target_utc": ""`, `"override_target_utc": "not-a-date"`, 1),
+		"wrong origin":         strings.Replace(base, `"origin": "mixed"`, `"origin": "cherry"`, 1),
+		"empty listed square":  strings.Replace(base, `"listed_squares": []`, `"listed_squares": [""]`, 1),
+		"unknown square name":  strings.Replace(base, `"listed_squares": []`, `"listed_squares": ["Atlantis"]`, 1),
+		"unknown theme number": strings.Replace(base, `"listed_squares": []`, `"listed_squares": ["99"]`, 1),
+		"duplicate name + id":  strings.Replace(base, `"listed_squares": []`, `"listed_squares": ["LINE City", "1"]`, 1),
+		"duplicate accent":     strings.Replace(base, `"listed_squares": []`, `"listed_squares": ["LINE Café", "line cafe"]`, 1),
 	} {
 		if _, err := opdata.Decode([]byte(bad), checkCountdown); err == nil {
 			t.Fatalf("%s accepted: %s", name, bad)
 		}
+	}
+	// Valid listed_squares entries (by name, accent-folded name, or theme id string) are accepted.
+	okListed := strings.Replace(base, `"listed_squares": []`, `"listed_squares": ["LINE City", "line cafe", "6"]`, 1)
+	if cfg, err := opdata.Decode([]byte(okListed), checkCountdown); err != nil {
+		t.Fatalf("valid listed_squares refused: %v", err)
+	} else if !cfg.listedThemes[squareCityThemeID] || !cfg.listedThemes[3] || !cfg.listedThemes[squareThemeID] || len(cfg.listedThemes) != 3 {
+		t.Fatalf("listedThemes = %v, want {1, 3, 6}", cfg.listedThemes)
 	}
 	// Valid RFC3339 override_target_utc is accepted and parsed.
 	okOverride := strings.Replace(base, `"override_target_utc": ""`, `"override_target_utc": "2027-01-01T05:00:00Z"`, 1)
@@ -377,4 +389,77 @@ func TestCountdownLayerNeverLocksAClient(t *testing.T) {
 	}
 	setNow(tokyo.Add(-time.Hour + 14*time.Second)) // the new target's fireworks
 	old.none()
+}
+
+// TestCountdownListedSquaresFilter verifies that hot-swapping listed_squares in countdown.json filters
+// rc_themelist_res immediately while keeping direct entry and disconnect resume working for hidden Squares.
+func TestCountdownListedSquaresFilter(t *testing.T) {
+	testutil.InstallAccounts(t, withLoginAccounts(nil, 7301, 7302))
+	t.Cleanup(countdownFile.Reset)
+
+	rooms := &squareRooms{}
+	readThemes := func(cl *sqClient) []uint64 {
+		cl.send(1, nil)
+		id, body := cl.read()
+		if id != 1 {
+			t.Fatalf("themelist msgid = %d, want 1", id)
+		}
+		var got []uint64
+		for _, raw := range squareRepeated(t, body, 1) {
+			got = append(got, squareUint(t, raw, 1))
+		}
+		return got
+	}
+
+	a := newSqClientIn(t, rooms, 1)
+	a.send(0, pbVar(pbLen(nil, 1, []byte(testSessionKey)), 2, 7301))
+	a.expect(0, pbVar(nil, 1, squareLoginResult))
+
+	// Default: all 20 Squares are listed.
+	if got := readThemes(a); len(got) != 20 {
+		t.Fatalf("default themelist len = %d, want 20", len(got))
+	}
+
+	// Hot-swap to LINE City only.
+	cityOnly := strings.Replace(string(data.CountdownJSON), `"listed_squares": []`, `"listed_squares": ["LINE City"]`, 1)
+	if _, err := opdata.Swap("countdown.json", 1, []byte(cityOnly)); err != nil {
+		t.Fatal(err)
+	}
+	if got := readThemes(a); !slices.Equal(got, []uint64{squareCityThemeID}) {
+		t.Fatalf("city-only themelist = %v, want [%d]", got, squareCityThemeID)
+	}
+
+	// Hidden Square (LINE Café, theme 3) can still be entered and resumed without stranding players.
+	b := newSqClientIn(t, rooms, 2)
+	b.joinTheme(7302, 3)
+	if b.sess.square.Theme != 3 {
+		t.Fatalf("hidden Square enter theme = %d, want 3", b.sess.square.Theme)
+	}
+	// Unexpected disconnect reserves theme 3; reconnect resumes it even while theme 3 is hidden in the list.
+	b.sess.close()
+	b2 := newSqClientIn(t, rooms, 3)
+	b2.send(0, pbVar(pbLen(nil, 1, []byte(testSessionKey)), 2, 7302))
+	b2.expect(0, pbVar(nil, 1, squareLoginResume))
+	b2.send(3, nil)
+	id, body := b2.read()
+	if id != 6 || squareUint(t, body, 1) != squareEnterResult || squareUint(t, body, 4) != 3 {
+		t.Fatalf("resume hidden Square = msgid %d res %d theme %d", id, squareUint(t, body, 1), squareUint(t, body, 4))
+	}
+
+	// Hot-swap to multiple Squares (accent-folded name + numeric theme id string) preserves squares.json index order.
+	pair := strings.Replace(string(data.CountdownJSON), `"listed_squares": []`, `"listed_squares": ["6", "line cafe"]`, 1)
+	if _, err := opdata.Swap("countdown.json", 2, []byte(pair)); err != nil {
+		t.Fatal(err)
+	}
+	if got := readThemes(a); !slices.Equal(got, []uint64{3, squareThemeID}) {
+		t.Fatalf("pair themelist = %v, want [3, 6]", got)
+	}
+
+	// Hot-swap back to empty restores all 20 Squares immediately.
+	if _, err := opdata.Swap("countdown.json", 3, data.CountdownJSON); err != nil {
+		t.Fatal(err)
+	}
+	if got := readThemes(a); len(got) != 20 {
+		t.Fatalf("restored themelist len = %d, want 20", len(got))
+	}
 }
