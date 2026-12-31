@@ -2,80 +2,45 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-31 ~20:30 (Claude Code, main agent; HANDOFF ACCEPTED, code review of `2cdcf96`..`15cea70` done and its findings fixed; live as `b92db51` since 20:26)
+Last revision: 2026-12-31 ~20:40 (Claude Code, main agent; HANDOFF INITIATED: `b92db51` is live, two answers of the owner are open)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
 When the user says they are **moving to another conversation whose agent has no context at all**, the outgoing agent MUST record it here as **HANDOFF INITIATED** with a self-sufficient state snapshot, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with any state corrections) once it has loaded context. Older INITIATED/ACCEPTED pairs move to HISTORY.md once accepted; find them with `grep -n "handoff pair" .agents/HISTORY.md` (newest last, one line per pair says what it was about).
 
-### HANDOFF INITIATED — 2026-12-31 ~19:50 host time (Antigravity, main agent → next session without context)
+### HANDOFF INITIATED — 2026-12-31 ~20:40 host time (Claude Code, main agent → next session without context)
 
-**Resume here.** Read this block, AGENTS.md (Policies, Workflow, Production, code map), the table "State of the requests" in CONTRACT.md §10 and anything newer in Raspberry's `.agents\CONTRACT.md` "Requests to Cherry" (read-only; nothing new since 2026-12-07). Asset work: DATASET.md too. Then verify `git log -n 6 --oneline`, `git status`, `main` = `origin/main`, CI green, and append **HANDOFF ACCEPTED**.
-- No subagent, background job, IDA lease or device task is active.
-- The previous pair is in HISTORY: "handoff pair 2026-12-30 ~20:05 → 2026-12-31 ~19:50".
+**Resume here.** Read this block first and answer the owner at once: they are waiting and it is New Year's Eve. AGENTS.md (Policies, Workflow, Production) before you change or deploy anything. Then append **HANDOFF ACCEPTED**.
+- The owner asked for everything to be done by the main agent in this work, no subagents. No subagent, background job, IDA lease or device task is active; the IDA copies and host scripts are deleted.
+- The previous pair is in HISTORY: "handoff pair 2026-12-31 ~19:50 → ~20:40" (code review findings, what is live and why).
 
-**HANDOFF ACCEPTED — 2026-12-31 ~20:00 (Claude Code, main agent; the owner asked for everything in the main agent).** State verified as described: tree, CI green, production on `fd197fd`. The review below is done; findings and what became of them:
-- **Blocker for the event, not a code fault:** production has its own published `squares.json` (v2 of 2026-12-06) without the LINE City season, and it wins over the embedded file. **A deploy alone shows no countdown.** v2 differs from the repo only in windows of 29 and 30 November, so take it out before the deploy: roll `squares.json` back twice (v2 → v1 → nothing published; staff Documents, or loopback `POST /admin/docs/squares.json/rollback`). Nothing changes until the restart, and one deploy is then enough. `squares.json`, `prices.json` and `gacha.json` are not hot.
-- **Fixed, countdown timer:** it ran late by the player's map load, so fireworks were cut or missed; the clock is sent again (REFERENCE "LINE City New Year countdown").
-- **Fixed, countdown screen lock:** a player without a matching billboard timer (`countdown.json` switched on or its target changed while they were in the room), or one who joined in the last seconds, could have been left with a locked screen.
-- **Fixed, staff mail:** 2,017 accounts without an avatar counted as human for `CU*` items; they get no clothing now.
-- **No fault found:** `exclude` (every shop list, deals, gifts, wish lists, Model House, dye bases, buys; the Remodeling Shop, exchange offices, spins and gacha have lists of their own), Unique IPs, the season rules, room reuse, the wire fields (checked in IDA).
-- **Rollback to `fd197fd` is safe:** a published `prices.json` with `exclude` or a `squares.json` with a LINE City season is refused by it, logged, and the embedded file is used for that one document; `countdown.json` is unknown to it and ignored. The server starts in every case.
-- **Players must restart the app once** after the deploy to get the new map (until then LINE City answers "Square map file not found."). A Broadcast that fits the 34 characters: `LINE City event: restart your app!`
-- **Live since 20:26 as `b92db51`** (owner's go 20:22; `squares.json` un-published first). Not device-tested. Of about 1,040 Square enters between 20:00 and 20:24, 747 went to LINE Café, 233 to LINE Park and 28 to LINE City.
+**TELL THE OWNER FIRST (they asked for this repeat; two answers are open):**
+1. **The New Year LINE City is live** since 20:26 (`b92db51`), no errors, two players entered on the New Year map in the first two minutes. Nobody has seen the billboard or the countdown on a phone. It is the same LINE City in its original New Year version (762 of 771 objects in the same place, plus the billboard, a "HAPPY NEW YEAR!" sign and the song); it goes back by itself on 6 January. **A player must restart the app once** to get the map, else "Square map file not found." Broadcast that fits 34 characters: `LINE City event: restart your app!` (not known whether the owner sent it).
+2. **Showing only LINE City in the Square list:** possible, not for the whole evening. From 20:00 to 20:24 LINE City had 28 of about 1,040 Square enters, LINE Café 747, LINE Park 233; a player who has not restarted the app would have no Square at all; fishing and Boss Fish stop while Treasure Island is hidden. Proposed: a live switch in a hot document, e.g. on from 22:30 until shortly after 01:00 (Tokyo 23:00, Taipei 00:00, Bangkok 01:00 host time; New York is 13:00 on 2027-01-01).
+3. **Staff mail from the owner's avatar:** the name alone works today: Documents → `rewards.json` → `mail.sender` ("Cherry Staff"), published, live after a restart, for all staff mail sent after that. **Start a new draft: the old draft v1 of 2026-11-25 is out of date.** Picture and profile need code: a "Send as" field on the Mail page.
+4. **The hats** `CUAH004J8` (human) and `CAAH004UZ` (animal): `exclude` in `prices.json` and in `gacha.json`, published just before a restart (neither is hot), then two staff mails to every account (the species filter picks the recipients).
 
-**IMMEDIATE FOCUS FOR THE HANDOFF AGENT (owner instruction 2026-12-31; done, see above):**
-- **Review ALL code changes made in this session (`2cdcf96`, `bbc97d7`, `e6d925a`, `15cea70`) thoroughly before any deploy.** Nothing from this session has been deployed to production yet (`fd197fd` is still live). Do NOT deploy without explicit owner approval after review.
-- **Time sensitivity:** today is New Year's Eve (`2026-12-31`, host time `+08`). Tokyo (`+9`) hits midnight at `23:00` host time, Taipei (`+8`) at `00:00`, Bangkok (`+7`) at `01:00`, New York (`-5`) at `13:00` on `2027-01-01`. Also `calendars.json`'s `newyear` season (`01-01`–`01-14`) starts at `05:00` host time (`06:00` JST) on `2027-01-01` (Day 3 `CUSH003E1`, Day 7 `CAAE00AJ5`).
+**OPEN QUESTIONS to the owner:** (a) Build the Square switch and "Send as" and deploy both tonight with one restart? (b) Are 22:30 to about 01:00 the right hours for showing only LINE City? **Nothing of it is built or approved yet.** A deploy needs the owner's explicit go, green CI, and must be over well before 22:45: a restart takes 1 to 2 minutes (20:24 took two), and none may fall into the minutes around 23:00, 00:00, 01:00 or 13:00.
 
-**What this session did (4 feature commits on `main`, pushed, all local gate checks green — NOT deployed, NOT device-tested):**
-1. **`2cdcf96` — 1:1 LINE City New Year countdown event** (`data/countdown.json`, `data/embed.go`, `data/squares.json`, `internal/lpn/square_countdown.go`, `internal/lpn/square_countdown_test.go`, `internal/lpn/squares.go`, `internal/lpn/squares_test.go`, `internal/lpn/square.go`, `internal/lpn/square_invite.go`, `internal/lpn/square_test.go`, `cmd/cherry/documents_test.go`):
-   - Static RE of `libgame.so` (v10.1.0.0) recovered the original Tellus countdown protocol: `1912269000.mworldpack` (160×160, spawn `(93,80)` — already in production's bucket), billboard `122003358`, `TellusEventID = 1` in `rc_room_enter_res`, 4 hardcoded client timezones (`+9` Tokyo, `+8` Taipei, `+7` Bangkok, `-5` New York), `fx_happynewyear.ogg` voice countdown from 10, fireworks, and flashing "Happy New Year!" board.
-   - Added hot operator document `data/countdown.json` (34th document; `enabled`, `maps`, `countdown_hours`, `lead_sec`, `firework_sec`, `override_target_utc`) and `newyear` season (`12-27`–`01-05`) on LINE City (theme 8) in `data/squares.json`.
-   - **Review checklist:**
-     - Verify every protobuf wire field and msgid (`rc_room_enter_res`, Tellus event pushes, billboard NPC/state) against `libgame.so` (`NaSquareScene` / `NaTellusCountdown*`) and `REFERENCE.md` "Square".
-     - Check `squares.json` season handling for LINE City theme 8 (`newyear` `12-27`–`01-05` vs `winter` `12-01`–`01-31` — how `squares.go` prioritizes/validates seasons, `verifySquares`, room reuse across season switch).
-     - Check `square_countdown.go` goroutine lifecycle, locking order (`r.mu` vs `defaultSquares.mu`), room teardown/cleanup on empty room / secret room close, `countdownNow` clock isolation, hot-reload behavior when `countdown.json` is published live, and timezone/UTC edge cases around midnight and year wrap (`12-31` → `01-01`).
-2. **`bbc97d7` — Operator `exclude` list in `data/prices.json`** (`data/prices.json`, `internal/economy/shop.go`, `internal/economy/season.go`, `internal/economy/deals.go`, `internal/economy/minipet.go`, `internal/economy/shop_exclude_test.go`):
-   - Added optional `"exclude": []` to `data/prices.json` (matching `data/gacha.json`, nothing hardcoded) so operators can hide/block specific item codes via Staff Panel → Documents.
-   - **Review checklist:**
-     - Confirm every shop listing, buy path, daily deal, seasonal limited shop, gift shop, and minipet shop/buy path respects `exclude` (and check whether `giftshop.go` / `shopmemo.go` `shopKey` / `ItemPrice` / sell-back / Closet are properly handled — note excluded items should still be ownable/wearable/sellable if already owned, and `shopmemo.go` must invalidate cleanly when `prices.json` changes).
-     - Also check validation in `checkPrices` (duplicates, malformed codes, casing, whitespace).
-   - **Event hat research (answered to owner, not hardcoded):** `"Event Count Down Festival Hat"` `CUAH004J8` (`225405876`) has exact animal counterpart **`CAAH004UZ`** (`235406299`) — byte-identical `dp.png` and sparkle PNGs, both complete in production's bucket. Owner plans to add both to `prices.json` `"exclude"` and `gacha.json` `"exclude"` via Documents and send them via Staff Mail.
-3. **`e6d925a` — Automatic species filtering on Staff Mail** (`internal/economy/staffmail.go`, `internal/economy/mailbox.go`, `internal/admin/mail.go`, `internal/admin/mail_test.go`):
-   - `CU*` broadcasts target human avatars only, `CA*` broadcasts target animal avatars only, neutral items (furniture/pets) target all accounts; single-player cross-species sends are refused with `400`; Review and `/mail/sent` display `"Every human account"` / `"Every animal account"`. Applies to both Staff Panel `/mail` and loopback `/admin/mail`.
-   - **Review checklist:**
-     - Check behavior for `aid == "0"` accounts or unset `Gender` (whether `CU*`/`CA*` broadcasts skip or include them, and whether Review's count matches Send's exact recipient filter!).
-     - Check idempotency (`send_id`), `ExpectedCount` guard, audit detail / `/mail/sent` labels, and loopback `/admin/mail` error responses.
-4. **`15cea70` — Staff Panel `/online` "Unique IPs" card** (`internal/admin/online.go`, `internal/admin/templates/online.html`, `internal/admin/insights_test.go`):
-   - Added a **Unique IPs** card right next to **Players online** on `/online` to see distinct IPs amid alt/helper AFK inflation. Counts canonical full IPs from `p.LastIP` (already in memory from `store/playerip.go`, covering both app and Strawberry web players), falling back to `row.Remote` only when `p.LastIP == ""`, and noting `(N without an IP)` if any online player has neither. Per-row **Network** stays masked to `/24`/`/48`; zero full IPs ever rendered on `/online`.
-   - **Review checklist:**
-     - Verify `onlineAt` deduplication, `p.LastIP` vs `row.Remote` fallback edge cases (e.g. mixed full IP vs masked fallback when an account lacks `LastIP`), `UnknownIPs` wording, template CSP/HTML hygiene, and no full IP leakage.
+**If the owner says yes, what this session already knows:**
+- **Square switch:** put it in `data/countdown.json` (hot, `internal/lpn/square_countdown.go`), not in `squares.json` (not hot, and `checkSquares` insists that Treasure Island is visible). The list is `squaresFile.Get().listed()` in `square.go` `handleData` case 1. Hide in the list only: entering, resuming and invites must keep working for players who are in another Square. A build without the new key refuses a published `countdown.json` that has it and uses its embedded file (safe rollback). Update the document note, a test, REFERENCE "LINE City New Year countdown".
+- **"Send as":** `store.MailRow` has `SenderAid`, but `MailRow.PostRow` (`store/records.go`) always sends `senderAvatar {avatarId "0", name, items []}`, for players' gifts too. Client `[S]` (IDA 2026-12-31): `sDataPostList::Post::ParserJSON` gives `senderAvatar` to `sDataAvatar::SetData`; `NaPostBoxUpDownCell::InitUI` `0x1a21d90` draws name and picture from it (`SetAvatarImage`, Post +160/+192/+200); button 25 (`CButtonHandler` `0x1a1fd44`) opens `NaShowProfilePopup(0, avatarId)`. Which JSON keys fill the picture is not checked: compare with `store.AvatarInfoResult` (`profile`, `obsProfileImagePath`), and never send an empty picture path (it crashed News and the Guestbook on Android). A `SenderAid` also makes the message hidden for players who blocked that avatar, and is the actor of the mail's alert; `POSTBOX_OPEN` goes only to senders of gifts. The owner's avatar id is 10.
 
-**Investigations & owner decisions from 2026-12-31 (do not re-litigate):**
-- **"In own Room" / "In Room Edit" on `/online`:** verified impossible to track accurately on the stock client (one-shot HTTP GETs with no exit event; Garden LPN agent 10 stays open underneath My Room; Back from Room Edit without saving sends zero traffic). Reported to owner. *(Treasure World agent 9 has a live tunnel if ever wanted later.)*
-- **Automatic item grants audit:** verified zero automatic scheduled mail drops and zero hardcoded reward items; all reward items live in `data/*.json` Documents (`calendars.json`, `starter.json`, `dressup.json`, `gardens.json`, `remodel.json`, `pets.json`, `treasure.json`, `spin.json`, `exchange.json`, `racing_exchange.json`, `atelier.json`).
-- **Online players showing `Unknown` country on `/online`:** checked read-only on production (`cherry.db` + `cherry-20261231-19.log`, zero changes, no scratch files left). Pipeline is healthy (0 `country.is` errors, 0 empty/bridge IPs in 24h, all active accounts >6m old resolved); `Unknown` rows are only newly created avatars/alts `< 5 min` old or returning pre-2026-11-30 accounts waiting for the 5-minute `country.is` tick (`Unique IPs` reads `p.LastIP` immediately from memory and is unaffected). Owner decision: **keep as-is**.
+**Tonight, watch:** at each midnight `grep "SQUARE countdown"` in `/var/log/cherry/cherry-YYYYMMDD-HH.log` must show per LINE City room `begin` (15 s before), `firework` (at 0) and `end` (12 s after); a billboard status 2 follows after New York. Status changes and fields: REFERENCE "LINE City New Year countdown". `calendars.json` `newyear` starts at 05:00 host time.
 
 **State.**
-- **Production:** running **`b92db51`** since 2026-12-31 20:26, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
-- **Rollback (once deployed):** no schema or config change in `2cdcf96`..`15cea70` (`data/countdown.json` is additive, `prices.json` `exclude` is optional/additive); `cherry-deploy --rollback` returns cleanly to `fd197fd` (unless an operator publishes `countdown.json` or `prices.json` `exclude` — checked: `fd197fd` refuses or ignores those documents one by one and starts with its embedded files, see HANDOFF ACCEPTED).
-- **A player says "my items are gone / why did I get Gems?":** the species refund of 2026-12-29 (`68ef59c`): items of the other species were removed and paid back in Gems (`species:refund:<n>` in the ledger on `/players/{id}`); gifts were removed at 0 Gems.
-- **Repo:** `main` = `origin/main` (commits `2cdcf96`, `bbc97d7`, `e6d925a`, `15cea70` + this docs commit), local gate 100% green (`gofmt`, `go vet`, Linux arm64 build+vet, `go test -race -p 4 -count=1 ./...`, `CHERRY_TEST_NO_ARCHIVE=1 go test -p 4 -count=1 ./...`), CI running/green on GitHub Actions. 9 pre-existing CRLF-dirty files under `internal/{admin,economy,lpn,store,thumbs}` remain untouched: stage named paths only.
-- **Backups:** the next weekly B2 run is Monday 2027-01-04.
-- **Asset export base:** AGENTS "Production", last line.
+- **Production:** **`b92db51`** since 2026-12-31 20:26, schema v16, public sign-ups open; `squares.json` un-published first (its v2 lacked the season). Never deploy, restart or touch the database without the owner's go.
+- **Rollback:** `cherry-deploy --rollback` returns to `fd197fd`, nothing is lost; documents it cannot read (`exclude` in a published `prices.json`, `countdown.json`) are skipped one by one.
+- **A player says "my items are gone / why did I get Gems?":** the species refund of 2026-12-29 (`68ef59c`): `species:refund:<n>` in the ledger on `/players/{id}`; gifts were removed at 0 Gems.
+- **Repo:** `main` = `origin/main`; the gate and CI were green for `b92db51`, only docs since. 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified (line endings only): stage named paths only.
+- **Backups:** the next weekly B2 run is Monday 2027-01-04. **Asset export base:** AGENTS "Production", last line.
 
-**Next:**
-0. **Code review of `2cdcf96`, `bbc97d7`, `e6d925a`, `15cea70` (PRIMARY TASK):**
-   - Inspect every commit diff (`git show 2cdcf96`, `git show bbc97d7`, `git show e6d925a`, `git show 15cea70`) against the review checklists above (including checking whether `fd197fd` would reject a published `prices.json` containing `"exclude"` on rollback!).
-   - Fix any bugs/edge cases found, run the full gate, commit/push, and report review findings to the owner before asking for deploy approval.
-1. **Carried monitoring from 2026-12-30 (`fd197fd` / `8124751` / `1b313ec`):**
-   - Watch `sar -u` (`%idle` > 20, `%steal` < 10 once UniHost lifts the automatic fair-use CPU limit) and watch for any `/v4/` lock stalls or the first post-`8124751` Delete Avatar ≥ 3 days old (`deleted_chat` on staff page).
-   - No phone has confirmed `68ef59c`, `35f4833`, `d31e6fe`, `fadd76f` (new MENU), `5440664`, `56036b2`, or `6fc452e` yet.
-2. **Deferred by the owner, do not start unasked:** (a) **Fashionistas Unite!** itself (REFERENCE "Home menu"); (b) the 64 original landscapes that are not offered (REFERENCE "Garden landscapes"); (c) decor thumbnails `composeRoomDP` (`thumbs/dpimage.go`); (d) pushes to a closed app (REFERENCE "Notifications"); (e) `miaw-recordings-20240517` (leave alone; for something else later, owner 2026-12-28).
-3. **Offered, not decided:** the strip of round event icons (`eventIconList`); animal clothes for Boss Coin office / Ride Point shop / spins / Atelier; minimum avatar size for fitted Guestbook pictures (`a22fc98`).
-4. **News & `calendars.json`:** `newyear` season (`01-01`–`01-14`) starts tomorrow at 06:00 JST (`05:00` host time); `winter` runs to `01-05`.
-5. **`PUT setting/sound/<true|false>` has no route** (404): not reported by a player.
+**Next after tonight:**
+1. Watch `sar -u`: `%steal` was 40 at 20:08 and 16 at 20:28 (UniHost's CPU limit), and look for `/v4/` stalls; the first Delete Avatar of an avatar at least 3 days old since `8124751` should show its chat on the staff page.
+2. **Deferred by the owner, do not start unasked:** Fashionistas Unite! (REFERENCE "Home menu"); the 64 original landscapes not offered (REFERENCE "Garden landscapes"); decor thumbnails `composeRoomDP`; pushes to a closed app (REFERENCE "Notifications"); `miaw-recordings-20240517` (leave alone).
+3. **Offered, not decided:** the strip of round event icons (`eventIconList`); animal clothes for the Boss Coin office, Ride Point shop, spins and Atelier; a minimum avatar size for fitted Guestbook pictures (`a22fc98`).
+4. `PUT setting/sound/<true|false>` has no route (404): not reported by a player.
+5. No phone has confirmed `68ef59c`, `35f4833`, `d31e6fe`, `fadd76f`, `5440664`, `56036b2`, `6fc452e` or `b92db51`.
 
 **Closed by the owner. Do not bring these up; the facts are only for a player report or a question:**
 - **No Hearts for Diary profile pictures; Guestbook "Write Back" stays as-is** (owner, 2026-12-29; REFERENCE "Diary profile pictures", "Guestbook Write Back and Reply").
@@ -87,9 +52,9 @@ When the user says they are **moving to another conversation whose agent has no 
 - **Raspberry's build `708346a`** (no more endless spinner in Fashion Shop and Room Edit).
 - **Geo-country lookup 5-minute delay:** keep as-is (owner, 2026-12-31).
 
-**Open items (ask the owner what comes first, after the code review / deploy):**
+**Open items (ask the owner what comes first):**
 1. **Connection limits:** measure evening per-IP established counts (`ss -Htn state established`, masked) before proposing a lower cap than 2,048.
-2. **Not device-tested, live:** changes from 2026-12-27..2026-12-30 (plus `2cdcf96`..`15cea70` once deployed).
+2. **Not device-tested, live:** changes from 2026-12-27..2026-12-30 (plus everything in `b92db51`).
 3. **Uploads failing:** check per-player picture storage quota (100 MiB; deleting to Recycle Bin frees nothing until permanently purged).
 4. **The host's CPU limit:** automatic fair-use cap; owner does not want to write to UniHost again for now.
 5. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/`, `backup-pre-froggie-20261227/` (140 MB, due ~2027-01-03), `backup-pre-e62a32a-20261208/` (3.2 GB), `backup-pre-68ef59c-20261229/` (5.2 GB).
