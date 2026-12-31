@@ -86,6 +86,20 @@ func tlupChoreGoalBody(name string, gems int64) []byte {
 	return pbLen(nil, 1, pbLen(nil, 1, command))
 }
 
+// choreGemsDrawn are the amounts the client has a picture of for the effect over the avatar (NaQuestManager's constructor
+// 0x2264fa8). For another amount it plays the effect without a number, and
+// a banner of ours says it (owner, 2027-01-01).
+var choreGemsDrawn = []int64{5, 10, 60, 110, 300}
+
+// groupedNumber is n with a comma between the thousands.
+func groupedNumber(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
 // handleRoomEvent answers one room event of aid on its TLUP session: an enter shows the room's chores, a finished chore is
 // paid. syncMoney makes the client fetch its balance.
 func handleRoomEvent(conn *lockedConn, session [8]byte, aid uint64, ev tlupEvent, now time.Time, syncMoney func() error, logger *log.Logger) error {
@@ -124,13 +138,15 @@ func handleRoomEvent(conn *lockedConn, session [8]byte, aid uint64, ev tlupEvent
 		return err
 	}
 	paid := r.Gems + r.GoalGems
-	if paid == 0 {
+	switch {
+	case paid == 0:
 		return nil
-	}
-	if r.Complete {
+	case r.Complete:
 		return send(tlupChoreGoalBody(name, paid)) // names the Gems and refreshes the balance itself
+	case !slices.Contains(choreGemsDrawn, paid):
+		PushNotice(sid, fmt.Sprintf("+%s Gems", groupedNumber(paid)))
 	}
-	return syncMoney() // the Gem over the avatar is all the client shows for a single chore or a craving
+	return syncMoney()
 }
 
 // tlupQuestRow is one QuestInfo of the TLUP quest list: a quest with a goal, a day's count and the Gems of its end.
