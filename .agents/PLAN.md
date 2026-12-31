@@ -2,39 +2,25 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-31 ~21:36 (Antigravity, main agent; deployed `0368413` with hot `listed_squares` in `countdown.json`, `"Send as"` on Staff Mail + live Postbox `senderAvatar`, and published `prices.json` v1 / `gacha.json` v1 hat exclusions)
+Last revision: 2026-12-31 ~23:05 (Claude Code, main agent; `9409d82` live: countdown billboard fixed, Ride Point shop bubble removed, 2027 art)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
 When the user says they are **moving to another conversation whose agent has no context at all**, the outgoing agent MUST record it here as **HANDOFF INITIATED** with a self-sufficient state snapshot, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with any state corrections) once it has loaded context. Older INITIATED/ACCEPTED pairs move to HISTORY.md once accepted; find them with `grep -n "handoff pair" .agents/HISTORY.md` (newest last, one line per pair says what it was about).
 
-### HANDOFF INITIATED — 2026-12-31 ~20:40 host time (Claude Code, main agent → next session without context)
+### Current state — 2026-12-31 ~23:05 host time (Claude Code, main agent; no handoff open)
 
-**Resume here.** Read this block first and answer the owner at once: they are waiting and it is New Year's Eve. AGENTS.md (Policies, Workflow, Production) before you change or deploy anything. Then append **HANDOFF ACCEPTED**.
-- The owner asked for everything to be done by the main agent in this work, no subagents. No subagent, background job, IDA lease or device task is active; the IDA copies and host scripts are deleted.
-- The previous pair is in HISTORY: "handoff pair 2026-12-31 ~19:50 → ~20:40" (code review findings, what is live and why).
+The last pair is in HISTORY: "handoff pair 2026-12-31 ~22:21 → ~22:23" (blank countdown billboard: cause, fix, two restarts).
 
-**HANDOFF ACCEPTED — 2026-12-31 ~20:56 host time (Antigravity, main agent; no subagents).** Context loaded from `.agents/` (`AGENTS.md`, `PLAN.md`, `REFERENCE.md`, `TESTING.md`, `CONTRACT.md`, `DATASET.md`, `JICAMA.md`, latest `HISTORY.md` handoff pair, and Raspberry's `.agents/CONTRACT.md` §4 — nothing newer than 2026-12-07). State verified: `main` = `origin/main` at `baac200` (CI green for `b92db51`, `a55391a`, and `baac200`), `.opencode/line-play-artifacts` git-ignored, only the 9 pre-existing CRLF-dirty files under `internal/{admin,economy,lpn,store,thumbs}` modified. Nothing built, touched, or deployed; repeating the 4 points and 2 open questions to the owner now.
-
-**TELL THE OWNER FIRST (they asked for this repeat; two answers are open):**
-1. **The New Year LINE City is live** since 20:26 (`b92db51`), no errors, two players entered on the New Year map in the first two minutes. Nobody has seen the billboard or the countdown on a phone. It is the same LINE City in its original New Year version (762 of 771 objects in the same place, plus the billboard, a "HAPPY NEW YEAR!" sign and the song); it goes back by itself on 6 January. **A player must restart the app once** to get the map, else "Square map file not found." Broadcast that fits 34 characters: `LINE City event: restart your app!` (not known whether the owner sent it).
-2. **Showing only LINE City in the Square list:** possible, not for the whole evening. From 20:00 to 20:24 LINE City had 28 of about 1,040 Square enters, LINE Café 747, LINE Park 233; a player who has not restarted the app would have no Square at all; fishing and Boss Fish stop while Treasure Island is hidden. Proposed: a live switch in a hot document, e.g. on from 22:30 until shortly after 01:00 (Tokyo 23:00, Taipei 00:00, Bangkok 01:00 host time; New York is 13:00 on 2027-01-01).
-3. **Staff mail from the owner's avatar:** the name alone works today: Documents → `rewards.json` → `mail.sender` ("Cherry Staff"), published, live after a restart, for all staff mail sent after that. **Start a new draft: the old draft v1 of 2026-11-25 is out of date.** Picture and profile need code: a "Send as" field on the Mail page.
-4. **The hats** `CUAH004J8` (human) and `CAAH004UZ` (animal): `exclude` in `prices.json` and in `gacha.json`, published just before a restart (neither is hot), then two staff mails to every account (the species filter picks the recipients).
-
-**OPEN QUESTIONS to the owner:** (a) Build the Square switch and "Send as" and deploy both tonight with one restart? (b) Are 22:30 to about 01:00 the right hours for showing only LINE City? **Nothing of it is built or approved yet.** A deploy needs the owner's explicit go, green CI, and must be over well before 22:45: a restart takes 1 to 2 minutes (20:24 took two), and none may fall into the minutes around 23:00, 00:00, 01:00 or 13:00.
-
-**If the owner says yes, what this session already knows:**
-- **Square switch:** put it in `data/countdown.json` (hot, `internal/lpn/square_countdown.go`), not in `squares.json` (not hot, and `checkSquares` insists that Treasure Island is visible). The list is `squaresFile.Get().listed()` in `square.go` `handleData` case 1. Hide in the list only: entering, resuming and invites must keep working for players who are in another Square. A build without the new key refuses a published `countdown.json` that has it and uses its embedded file (safe rollback). Update the document note, a test, REFERENCE "LINE City New Year countdown".
-- **"Send as":** `store.MailRow` has `SenderAid`, but `MailRow.PostRow` (`store/records.go`) always sends `senderAvatar {avatarId "0", name, items []}`, for players' gifts too. Client `[S]` (IDA 2026-12-31): `sDataPostList::Post::ParserJSON` gives `senderAvatar` to `sDataAvatar::SetData`; `NaPostBoxUpDownCell::InitUI` `0x1a21d90` draws name and picture from it (`SetAvatarImage`, Post +160/+192/+200); button 25 (`CButtonHandler` `0x1a1fd44`) opens `NaShowProfilePopup(0, avatarId)`. Which JSON keys fill the picture is not checked: compare with `store.AvatarInfoResult` (`profile`, `obsProfileImagePath`), and never send an empty picture path (it crashed News and the Guestbook on Android). A `SenderAid` also makes the message hidden for players who blocked that avatar, and is the actor of the mail's alert; `POSTBOX_OPEN` goes only to senders of gifts. The owner's avatar id is 10.
-
-**Tonight, watch:** at each midnight `grep "SQUARE countdown"` in `/var/log/cherry/cherry-YYYYMMDD-HH.log` must show per LINE City room `begin` (15 s before), `firework` (at 0) and `end` (12 s after); a billboard status 2 follows after New York. Status changes and fields: REFERENCE "LINE City New Year countdown". `calendars.json` `newyear` starts at 05:00 host time.
-
-**State.**
-- **Production:** **`0368413`** since 2026-12-31 21:34, schema v16, public sign-ups open; `prices.json` v1 and `gacha.json` v1 published (`exclude` `CUAH004J8`, `CAAH004UZ`), `squares.json` un-published (embedded used), `countdown.json` embedded until owner publishes `listed_squares`. Never deploy, restart or touch the database without the owner's go.
-- **Rollback:** `cherry-deploy --rollback` returns to `b92db51`, nothing is lost; a published `countdown.json` carrying `listed_squares` is skipped cleanly by older builds in favor of their embedded copy.
-- **A player says "my items are gone / why did I get Gems?":** the species refund of 2026-12-29 (`68ef59c`): `species:refund:<n>` in the ledger on `/players/{id}`; gifts were removed at 0 Gems.
-- **Repo:** `main` = `origin/main`; the gate and CI were green for `b92db51`, only docs since. 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified (line endings only): stage named paths only.
+- **Production:** **`9409d82`** since 2026-12-31 22:40, restarted 22:43 (`squares.json`, below), schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's explicit go. The owner waived the CI wait for this session only.
+- **The billboard works on the owner's phone** (22:46). Tokyo's countdown went out in every LINE City room at 22:59:45 / 23:00:00 / 23:00:12, no errors.
+- **Still to watch:** Taipei 00:00, Bangkok 01:00, New York 13:00 on 2027-01-01: `grep "SQUARE countdown"` in the hour's log must show `begin`, `firework` and `end` per room; after New York the billboard goes to status 2 ("HAPPY NEW YEAR! 2027"). No restart within 5 minutes of a midnight.
+- **`squares.json` must stay unpublished until 2027-01-06:** v1 to v4 are stored; only v3 (draft) and v4 (retired) have the New Year map.
+- **Temporary settings of the owner:** `listed_squares` = LINE City only (empty it after 01:00 to show every Square, hot); 30 players per Square room since ~23:05 (40 before that, 20 normally).
+- **Load at 22:57:** 633 sessions, median 2 ms, slowest 5 % over 0.4 s, `%steal` 53 on average (UniHost's limit), idle 27 %.
+- **Strawberry** (`85ae734`, not deployed) must read the event from the pole's NPC and draw on 122003358; the owner has the prompt.
+- **Rollback:** `cherry-deploy --rollback` returns to `0368413` (black billboard, Ride Point bubble, "2024"); nothing is lost.
+- **Repo:** 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified (line endings only): stage named paths only.
 - **Backups:** the next weekly B2 run is Monday 2027-01-04. **Asset export base:** AGENTS "Production", last line.
 
 **Next after tonight:**
@@ -42,7 +28,7 @@ When the user says they are **moving to another conversation whose agent has no 
 2. **Deferred by the owner, do not start unasked:** Fashionistas Unite! (REFERENCE "Home menu"); the 64 original landscapes not offered (REFERENCE "Garden landscapes"); decor thumbnails `composeRoomDP`; pushes to a closed app (REFERENCE "Notifications"); `miaw-recordings-20240517` (leave alone).
 3. **Offered, not decided:** the strip of round event icons (`eventIconList`); animal clothes for the Boss Coin office, Ride Point shop, spins and Atelier; a minimum avatar size for fitted Guestbook pictures (`a22fc98`).
 4. `PUT setting/sound/<true|false>` has no route (404): not reported by a player.
-5. No phone has confirmed `68ef59c`, `35f4833`, `d31e6fe`, `fadd76f`, `5440664`, `56036b2`, `6fc452e`, `b92db51` or `0368413`.
+5. No phone has confirmed `68ef59c`, `35f4833`, `d31e6fe`, `fadd76f`, `5440664`, `56036b2`, `6fc452e`, `b92db51` or `0368413`. The billboard of `9409d82` is confirmed (owner, 2026-12-31 22:46).
 
 **Closed by the owner. Do not bring these up; the facts are only for a player report or a question:**
 - **No Hearts for Diary profile pictures; Guestbook "Write Back" stays as-is** (owner, 2026-12-29; REFERENCE "Diary profile pictures", "Guestbook Write Back and Reply").

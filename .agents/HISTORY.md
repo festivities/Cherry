@@ -7687,3 +7687,81 @@ State as described above, no corrections. Work since then, on the owner's reques
 - **Keep commit and push in separate calls.**
 - **Date-driven features** (`calendars.json`, `squares.json`, `countdown.json`) can switch without a deploy: compare start/end windows first when something changes on a date boundary.
 - **A question about the client:** copy the pristine `libgame.so.i64` to `lib\arm64-v8a\libgame-<job>.i64`, inspect via IDA, close, delete the copy.
+
+
+### handoff pair 2026-12-31 ~20:40 → ~20:56 (deploy 0368413: hot listed_squares in countdown.json, Staff Mail "Send as" + Postbox senderAvatar, hat exclusions, Strawberry countdown prompt)
+
+**HANDOFF INITIATED — 2026-12-31 ~20:40 host time (Claude Code, main agent → next session without context)**
+
+**Resume here.** Read this block first and answer the owner at once: they are waiting and it is New Year's Eve. AGENTS.md (Policies, Workflow, Production) before you change or deploy anything. Then append **HANDOFF ACCEPTED**.
+- The owner asked for everything to be done by the main agent in this work, no subagents. No subagent, background job, IDA lease or device task is active; the IDA copies and host scripts are deleted.
+- The previous pair is in HISTORY: "handoff pair 2026-12-31 ~19:50 → ~20:40" (code review findings, what is live and why).
+
+**HANDOFF ACCEPTED — 2026-12-31 ~20:56 host time (Antigravity, main agent; no subagents).** Context loaded from `.agents/` (`AGENTS.md`, `PLAN.md`, `REFERENCE.md`, `TESTING.md`, `CONTRACT.md`, `DATASET.md`, `JICAMA.md`, latest `HISTORY.md` handoff pair, and Raspberry's `.agents/CONTRACT.md` §4 — nothing newer than 2026-12-07). State verified: `main` = `origin/main` at `baac200` (CI green for `b92db51`, `a55391a`, and `baac200`), `.opencode/line-play-artifacts` git-ignored, only the 9 pre-existing CRLF-dirty files under `internal/{admin,economy,lpn,store,thumbs}` modified. Nothing built, touched, or deployed; repeating the 4 points and 2 open questions to the owner now.
+
+**Outcome of session (2026-12-31 20:56 → 22:21):** Built, tested, pushed, and deployed `0368413` (`d23247e` hot `listed_squares` in `countdown.json`, `5cd254e` `"Send as"` on Staff Mail + live Postbox `senderAvatar`; CI green `52971114614`, docs `d87b500`, live `21:34:05`); owner published `prices.json` v1, `gacha.json` v1 (`exclude` `CUAH004J8` / `CAAH004UZ`) and `countdown.json` v1 (`listed_squares: ["LINE City"]`); wrote Strawberry agent countdown prompt; began investigating blank countdown billboard on Android app client (handed off at ~22:21).
+
+### handoff pair 2026-12-31 ~22:21 → ~22:23 (blank LINE City countdown billboard; deploy 9409d82 with the fix, the Ride Point bubble removed and the 2027 art; two restarts)
+
+### HANDOFF INITIATED — 2026-12-31 ~22:21 host time (Antigravity, main agent → next session without context)
+
+**URGENT — RESUME HERE IMMEDIATELY.** It is New Year's Eve (~22:21 `+08:00`); **Tokyo/Seoul midnight is at 23:00 (`< 40 min`)**, Taipei/Beijing at 00:00, Bangkok at 01:00, New York at 13:00 tomorrow. Read this block first, append **HANDOFF ACCEPTED**, and jump straight into finding why the LINE City countdown billboard is blank!
+
+**HANDOFF ACCEPTED — 2026-12-31 ~22:23 host time (Claude Code, main agent; no subagents).** PLAN loaded first because of the 22:59:45 deadline; the blank billboard is being worked on. State verified: `main` at `d87b500`, only PLAN/HISTORY and the 9 CRLF-dirty files modified.
+
+- **Main agent only — NO subagents.** No subagent, background task, IDA lease, temp IDB copy, or host scratch file is active.
+- The previous pair is in HISTORY: "handoff pair 2026-12-31 ~20:40 → ~20:56" (deploy `0368413` of `listed_squares` + Staff Mail `"Send as"` + hat exclusions).
+
+**ACTIVE ISSUE (P0 — owner is waiting):**
+- On the owner's real Android app client (aid `10`) in LINE City (`map=1912269000`), the 4-panel black LED billboard (`RUGO002LA`, `122003358`) renders **completely blank** (no city names, no colons, no timer digits, no `"Get Ready!"` animation). Everything else on `1912269000` (VIP building `RUTA001K4`, `"HAPPY NEW YEAR!"` sign `RUGO0040N`, Ride Shop booth, players) renders normally.
+- **CRITICAL RISK BEFORE 23:00:** If `NaWorldTimerDisplay` never attached to billboard `122003358`, then `NaWorldTimerDisplay::update` will NEVER fire internal msg `12314(10..0)`. When Cherry broadcasts `BeginEvent(EventType=9 NaCountDownEvent)` at `22:59:45` (`T-15s`), **`NaCountDownLayer`'s full-screen touch lock (`InitTouchLockButton 0x1df5a08`) would NEVER clear (`EndEvent(9)` does NOT clear it!)** — locking everyone in LINE City until they force-close! If we cannot fix & deploy the billboard before ~22:50, **warn the owner immediately** so they can decide whether to set `"enabled": false` in hot `countdown.json` before `22:59:45` (or suppress `BeginEvent(9)` and only send `BeginEvent(4)` fireworks).
+
+**ALREADY VERIFIED (do NOT waste time re-checking these):**
+1. **Production server & DB:** `0368413` live since `21:34:05 +08:00` (CI green `52971114614`). Aid `10` entered LINE City on `map=1912269000` cleanly (`21:57:51`, `22:11:37`, `22:14:25`, each followed by `relaystart`). Published DB `countdown.json` v1 has `"enabled": true`, `"listed_squares": ["LINE City"]`, `"maps": ["1912269000", "2212209000"]`, `"countdown_hours": 96`, `"lead_sec": 15`, `"firework_sec": 12`, `"sound": "fx_happynewyear.ogg"`, `"override_target_utc": ""`.
+2. **Map pack & bucket manifests:** `1912269000.mworldpack` mounts `RUGO002LA` (`122003358`, `415×882` `fl_l0_a00.png`) as a child (idx `384`, parent `120302020`/`439`, dir `3`) on `RUTA001K4` (`120302020`). Bucket `ui.json` has `"square_event_2016.plist"`, `"UIImage_hd/square_event3_city.png"`, `"UIImage_hd/square_event3_dot.png"`, `"UIImage_hd/square_event3_num.png"`; `animation.json` has `3rd_anniversary.aniproj` + PNGs and `firework_3rd_hny.aniproj` + PNGs; `sound.json` has `fx_count_01..10.ogg` and `fx_happynewyear.ogg`.
+3. **Already verified in IDA (`libgame.so` arm64 v10.1.0.0):**
+   - `SQUARE::_SQInteriorNpc::MergePartialFromCodedStream` (`0x24920bc`): field `25` (`0xC8 0x01`) sets `_has_bits_[0] |= 0x8000000` (`this+16`) and writes `this+244` (`+61` dwords); field `26` (`0xD0 0x01`) appends unpacked varint64 into `RepeatedField<int64>` at `this+56`/`this+64`, elements at `v5[1]..v5[4]`. Fields `42, 43, 44` parse cleanly before or after.
+   - `NaWorldManager::AddNPCInfoList` (`0x18ff780`): for `v4 == 2` (`_SQInteriorNpc`), `NpcIndex != 50397186` sends msg `12277` (receiver `11`, `destID = *(this+32)`), and if `(v14[2] & 0x8000000) != 0` also sends msg `12276`.
+   - `NaLogicWorldMap::MsgProc_2_0` (`0x18f63ec`): msg `12277` calls `NaWorldInteriorManager::Create(this+424, a2->ptr)`.
+   - `NaWorldInteriorManager::Create` (`0x18e4710`): `NpcIndex 0x3010005` (`50397189 - 50397184 = 5`) hits `default:` → `LABEL_5:` → checks `(*((_DWORD *)a2 + 4) & 0x8000000) != 0` → calls `AddQuestEventInterior(this, a2)` (`0x185edac`) → `QuestEventInteriorMap::CreateQuestEventInterior(this+1128, a2->TellusEventID, a2)` (`0x2263824`) → `case 1u:` creates `QuestEvent_HappyNewYearCount`, calls `ParseJsonData` (`0x21c435c`), `Init` (`0x2263dec`), `Active` (`0x21ca930`).
+   - `QuestEvent_HappyNewYearCount::ParseJsonData` (`0x21c435c`) reads `v5[1]` (`status` → `+68`), `v5[2]` (`currentTime` → `+80`), `v5[3]` (`prevCount` → `+88`), `v5[4]` (`targetTime` → `+136`).
+   - `QuestEvent_HappyNewYearCount::Init` (`0x2263dec`) calls `CInObjectCache::GetSerialForIdx(cache, &p, 122003358)` → `GetIInObject` → `AttachTimeSquareDisplay2(ms_pInstance, 0, currentTime, targetTime, v9)` (`0x1e52790`).
+   - `AttachTimeSquareDisplay2` calls `a5->GetChildByTag(0xD050F800)` (`-800000000`, which `CInObject::AddInSprite` `0x29f4974` sets as both zOrder & tag for layer-0 `fl_l0_a00.png` — and `CInObjectFloor` inherits `CInObject::AddInSprite` / `SetupSprite` / `GetChildByTag`), then `NaWorldTimerDisplay::Create2(0, currentTime, targetTime, &contentSize)` (`0x1e526a4`) → `InitObject2` (`0x1e5244c`) → `ParseUIPlist(v15 + 504, "UIResource/square_event_2016.plist", 0, 0, a1, 0, 1)` → `RePositionUIObjWithChild(v16, true, 1)` → `_CacheImageNumbers` (`100/101..103`, ..., `400/401..403`) → `v9->addChild(v13)` with tag `1006` and anchor `&unk_3BE8C80`.
+   - `NaWorldTimerDisplay::SetVisibleImageNumber` (`0x1df7d28`) toggles visibility of `v16` (tag `0` on `NaWorldTimerDisplay`) children except tag `2` (`L_ANI`).
+
+**UNCHECKED TOP SUSPECTS — CHECK THESE FIRST IN IDA (copy `libgame.so.i64` to a temp copy):**
+1. **`NaWorldManager::ReceiveMapLoadComplete` (`0x18ffe94`) / `NaLogicWorldMap` timing vs `CInObjectCache` & `SetupSprite`!**
+   - **HUGE SUSPECT:** When `AddNPCInfoList` sends msg `12277` → `QuestEvent_HappyNewYearCount::Init`, is **`122003358`'s `fl_l0_a00.png` sprite ALREADY loaded** (so `a5->GetChildByTag(0xD050F800)` is non-null)?!
+   - Look at `CInObject::SetupSprite` (`0x29f0124`)! If `122003358` is NOT yet in `NaItemResFactory` (or `MpObjManager` loads sectors/items **asynchronously** AFTER `SendMapLoadComplete`, or `fl_l0_a00.png` is downloaded asynchronously on first visit and `SetupSprite` sends msg `10062` and adds placeholder tag `0` instead of `0xD050F800`), then **`AttachTimeSquareDisplay2`'s `a5->GetChildByTag(0xD050F800)` RETURNS `nullptr` AND NEVER RETRIES!!**
+   - Wait: aid `10` re-entered `1912269000` 3 times (`21:57`, `22:11`, `22:14`), so `122003358`'s files were already on disk by the 2nd & 3rd enter — check whether `CInObject` only calls `SetupSprite` when the sector becomes visible / scrolled into view (remember spawn is far from `(70, 91)`!!)!
+   - **OMG CHECK THIS IMMEDIATELY!!** Where is LINE City's spawn tile vs `(70, 91)` (`RUTA001K4`/`RUGO002LA`), AND does **`MpManager` lazy-load sectors (`msector`) only when the camera enters them?!** If `global_00003_00004.msector` (which contains `122003358`) is NOT loaded at spawn time when `ReceiveMapLoadComplete` runs `AddNPCInfoList`, then `CInObjectCache::GetSerialForIdx(..., 122003358)` returns **EMPTY** at map-load time! Check `MpManager` sector loading AND check all callers of `AttachTimeSquareDisplay2`, `GetSerialForIdx(..., 122003358)`, `QuestEvent_HappyNewYearCount`, AND check `NaWorldInteriorManager::Create` / `AddQuestEventInterior` / `PostLoadDone` / `MsgProc` (`12276`, `12552`)!
+2. **`SQUARE::rc_room_enter_res` / `RoomEnterCommonProcess::ResponseProcessCommon` (`0x20933ec`) & `squareNpcEntry` wire encoding!**
+   - Check how `RoomEnterCommonProcess::ResponseProcessCommon` parses `rc_room_enter_res.NpcList` (field `2`) and calls `NaWorldManager::SetNpcInfoList`, AND check `SQUARE::_SQNpcList` + `SQUARE::NPCEnum` (`MergePartialFromCodedStream`) against Cherry's `squareLineCityNpcList()` + `squareNpcEntry(squareCountdownNpc(...))`!
+   - Also check `squareInteriorNpc` in `internal/lpn/square_racing.go` (`NpcAppearance` fields, `NpcIndex` offset `v3[26]`, `InteriorID` offset `v2[11]`, `Serial` offset `a2+184`) to make 100% sure `squareCountdownNpc` encodes every field at the exact tag/offset IDA expects!
+3. **`NaWorldEventManager` singleton (`ms_pInstance`) & `NaWorldTimerDisplay::InitObject2` (`ParseUIPlist`) & `square_event_2016.plist`!**
+   - Check where `NaWorldEventManager` is constructed/destroyed (is `SbSingleton<NaWorldEventManager>::ms_pInstance` non-null when `QuestEvent_HappyNewYearCount::Init` runs?).
+   - Check `CUIParsePlistObject::ParseUIPlist` for `"UIResource/square_event_2016.plist"` (does it find it in `files/UIResource/square_event_2016.plist`? Does `UIResource/UIImage/square_event3_*.png` resolve to `UIImage_hd`?).
+   - Check `NaWorldTimerDisplay::InitObject2` `RePositionUIObjWithChild(v16, true, 1)` and `v13` anchor `&unk_3BE8C80` and position (0,0) on `v9` (`415×882` `CCSprite`), plus `NaWorldTimerDisplay::draw` (`0x1d21dc0`)!
+4. **Check `NaWorldManager::AddNPCInfoList` `destID = *(this+32)` (`v29`) vs `NaLogicWorldMap`'s `SbMsgDaemon` object ID** (Ride Shop `0x3010000` works via `12277`, so `12277` definitely reaches `NaLogicWorldMap`!).
+5. **Live test option (ONLY with owner's explicit permission):** `AVD Raspberry` signs in aid `10` (ends owner's phone session); wait to ask unless static IDA leaves ambiguity, or if we want to verify a fix before deploying.
+
+**What was completed this session (already live / committed):**
+- Deployed **`0368413`** (`2026-12-31 21:34:05`, CI green `52971114614`, docs pushed `d87b500`, `/home/cherry/AGENTS.md` updated):
+  - `d23247e`: Hot `listed_squares` filter in `data/countdown.json` (`internal/lpn/square_countdown.go`, `internal/lpn/square.go`).
+  - `5cd254e`: `"Send as"` on Staff Mail + live Postbox `senderAvatar` (`internal/store/{records,staffmail}.go`, `internal/economy/{mailbox,staffmail}.go`, `internal/admin/{mail.go,templates/mail*.html}`).
+- Owner published DB documents: `prices.json` v1 & `gacha.json` v1 (excluding `CUAH004J8` and `CAAH004UZ`, active since `21:34`), `countdown.json` v1 (`listed_squares: ["LINE City"]`), and possibly `squares.json` v4 (owner was told to roll back `squares.json` v4 because `squares.json` is not hot; verify on next DB/docs check if relevant).
+- Wrote Strawberry agent prompt for the countdown event.
+
+**Tonight, watch:** at each midnight `grep "SQUARE countdown"` in `/var/log/cherry/cherry-YYYYMMDD-HH.log` must show per LINE City room `begin` (15 s before), `firework` (at 0) and `end` (12 s after); a billboard status 2 follows after New York. Status changes and fields: REFERENCE "LINE City New Year countdown". `calendars.json` `newyear` starts at 05:00 host time.
+
+**State.**
+- **Production:** **`0368413`** since 2026-12-31 21:34:05, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's explicit go.
+- **Rollback:** `cherry-deploy --rollback` returns to `b92db51`, nothing is lost.
+- **Repo:** `main` = `origin/main` at `d87b500` (only `.agents/PLAN.md` and `.agents/HISTORY.md` updated by this handoff). 9 pre-existing CRLF-dirty files under `internal/{admin,economy,lpn,store,thumbs}` remain modified: stage named paths only.
+- **Backups:** next weekly B2 run is Monday 2027-01-04. **Asset export base:** AGENTS "Production", last line.
+- **Owner's screenshot of blank billboard:** `C:/Users/fes/.gemini/antigravity-cli/brain/42d32796-951f-40ac-a740-93bb238c16aa/.user_uploaded/uploaded_media_1798726543697.jpg`.
+
+**Outcome (22:23 → 23:05):**
+- **Cause:** suspect 1 (lazy sectors) was wrong: `NaLogicWorldMap::OnSceneChangeDepth` sets `SetLoadAllSectorMode(1)`, so the billboard exists when the NPCs arrive and the timer was attached. Then `NaObjectInterior::PlacedInterior` (race pole, Ride Point shop) → `AddMapObjectByServer` → `ForceUpdateSector(true)` → `MpObjManager::DepthSort`, whose `ResetInteriorModule` deletes every map object. `ActiveQuestEventInterior` runs `Init` again only for the events of `NaObjectInterior` NPCs, and NpcIndex 0x3010005 makes none. Fix: the event's fields sit on the race pole's NPC.
+- **The feared touch lock does not exist:** nothing calls `NaCountDownLayer::InitTouchLockButton`.
+- **Two restarts:** the 22:40 start loaded `squares.json` v2 from the database (republished at 21:45 by a rollback of v4), which has no New Year map; LINE City ran on `2401039000` until 22:43. Rolled back twice to nothing published and restarted on the owner's second go. Lesson in AGENTS "Production deploy".
