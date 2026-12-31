@@ -119,13 +119,14 @@ func (o MailOrder) SpeciesScope() string {
 	}
 }
 
-// fitsAccount reports whether acc can receive o: currencies and non-clothing items fit every avatar; clothing
-// items (CU... human, CA... animal) fit only avatars of that species (itemcode.Fits).
+// fitsAccount reports whether acc can receive o: currencies and non-clothing items fit every account; clothing
+// items (CU... human, CA... animal) fit only avatars of that species (itemcode.Fits). An account that has no avatar
+// yet (no gender) has no species and gets no clothing.
 func (o MailOrder) fitsAccount(acc *store.Account) bool {
-	if o.Type != store.MailTypeItem {
+	if o.SpeciesScope() == "" {
 		return true
 	}
-	return itemcode.Fits(acc.Gender == "ANIMAL", o.Item)
+	return acc.Gender != "" && itemcode.Fits(acc.Gender == "ANIMAL", o.Item)
 }
 
 // mailTargetsLocked returns the accounts that a staff mail to player (a row id, or 0 for every matching account)
@@ -137,10 +138,14 @@ func mailTargetsLocked(player int64, order MailOrder) ([]*store.Account, error) 
 			return nil, store.ErrNoPlayer
 		}
 		if !order.fitsAccount(acc) {
-			if acc.Gender == "ANIMAL" {
-				return nil, fmt.Errorf("%w: player #%d is an animal avatar and cannot wear %s", store.ErrBadInput, player, order.Item)
+			is := "a human avatar"
+			switch acc.Gender {
+			case "ANIMAL":
+				is = "an animal avatar"
+			case "":
+				is = "an account without an avatar"
 			}
-			return nil, fmt.Errorf("%w: player #%d is a human avatar and cannot wear %s", store.ErrBadInput, player, order.Item)
+			return nil, fmt.Errorf("%w: player #%d is %s and cannot wear %s", store.ErrBadInput, player, is, order.Item)
 		}
 		return []*store.Account{acc}, nil
 	}

@@ -320,24 +320,29 @@ func TestMailSpeciesFiltering(t *testing.T) {
 	human1 := seedPlayer(t, "dev-sp-h1", "6101", "Hana", 0)
 	human2 := seedPlayer(t, "dev-sp-h2", "6102", "Ken", 0)
 	animal1 := seedPlayer(t, "dev-sp-a1", "6103", "Mochi", 0)
+	noAvatar := seedPlayer(t, "dev-sp-n1", "6104", "", 0) // signed in, no avatar made yet: no species
 	store.AccountsMu.Lock()
 	a1 := store.PlayerAccountLocked(human1)
 	a2 := store.PlayerAccountLocked(human2)
 	a3 := store.PlayerAccountLocked(animal1)
-	a1.Gender, a2.Gender, a3.Gender = "FEMALE", "MALE", "ANIMAL"
-	err := store.SaveLocked(nil, a1, a2, a3)
+	a4 := store.PlayerAccountLocked(noAvatar)
+	a1.Gender, a2.Gender, a3.Gender, a4.Gender = "FEMALE", "MALE", "ANIMAL", ""
+	err := store.SaveLocked(nil, a1, a2, a3, a4)
 	store.AccountsMu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Count existing human vs animal accounts in the fixture DB.
-	var wantHuman, wantAnimal int
+	var wantHuman, wantAnimal, wantNone int
 	store.AccountsMu.Lock()
 	for _, acc := range store.AllAccountsLocked() {
-		if acc.Gender == "ANIMAL" {
+		switch acc.Gender {
+		case "ANIMAL":
 			wantAnimal++
-		} else {
+		case "":
+			wantNone++
+		default:
 			wantHuman++
 		}
 	}
@@ -374,8 +379,12 @@ func TestMailSpeciesFiltering(t *testing.T) {
 		t.Fatalf("human1 received animal hat mail: %d", got)
 	}
 
-	// 3. Furniture broadcast still targets every account (both species).
-	total := wantHuman + wantAnimal
+	if got := len(mailboxes(t, noAvatar)); got != 0 {
+		t.Fatalf("an account without an avatar received clothing mail: %d", got)
+	}
+
+	// 3. Furniture broadcast still targets every account (both species, and those without an avatar).
+	total := wantHuman + wantAnimal + wantNone
 	revF := c.post("/mail/review", reviewForm(c.csrf(), "all", "", "item", "", "RUWA000HR", "Wall gift", "30", "wall"))
 	expect(t, revF, http.StatusOK)
 	if !strings.Contains(revF.body, "Every account") || !strings.Contains(revF.body, fmt.Sprintf("<strong>%d</strong>", total)) {
@@ -398,6 +407,7 @@ func TestMailSpeciesFiltering(t *testing.T) {
 	// 5. Single-player cross-species sends are refused at review and send; matching single-player send works.
 	expect(t, c.post("/mail/review", reviewForm(c.csrf(), "player", fmt.Sprintf("#%d", animal1), "item", "", "CUAH004J8", "nope", "30", "wrong")), http.StatusBadRequest)
 	expect(t, c.post("/mail/review", reviewForm(c.csrf(), "player", fmt.Sprintf("#%d", human1), "item", "", "CAAH004UZ", "nope", "30", "wrong")), http.StatusBadRequest)
+	expect(t, c.post("/mail/review", reviewForm(c.csrf(), "player", fmt.Sprintf("#%d", noAvatar), "item", "", "CUAH004J8", "nope", "30", "wrong")), http.StatusBadRequest)
 	expect(t, c.post("/mail/send", sendForm(c.csrf(), "abcdefghijklmnopqrstuvwx", "player", animal1, 1, "item", "", "CUAH004J8", "nope", "30", "wrong")), http.StatusBadRequest)
 	revMatch := c.post("/mail/review", reviewForm(c.csrf(), "player", fmt.Sprintf("#%d", animal1), "item", "", "CAAH004UZ", "just for you", "30", "match"))
 	expect(t, revMatch, http.StatusOK)
