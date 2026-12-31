@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-31 ~20:30 (Claude Code, main agent; HANDOFF ACCEPTED, code review of `2cdcf96`..`15cea70` done and its findings fixed; production still on `fd197fd`, the deploy waits for the owner's go)
+Last revision: 2026-12-31 ~20:30 (Claude Code, main agent; HANDOFF ACCEPTED, code review of `2cdcf96`..`15cea70` done and its findings fixed; live as `b92db51` since 20:26)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -22,7 +22,7 @@ When the user says they are **moving to another conversation whose agent has no 
 - **No fault found:** `exclude` (every shop list, deals, gifts, wish lists, Model House, dye bases, buys; the Remodeling Shop, exchange offices, spins and gacha have lists of their own), Unique IPs, the season rules, room reuse, the wire fields (checked in IDA).
 - **Rollback to `fd197fd` is safe:** a published `prices.json` with `exclude` or a `squares.json` with a LINE City season is refused by it, logged, and the embedded file is used for that one document; `countdown.json` is unknown to it and ignored. The server starts in every case.
 - **Players must restart the app once** after the deploy to get the new map (until then LINE City answers "Square map file not found."). A Broadcast that fits the 34 characters: `LINE City event: restart your app!`
-- Not device-tested.
+- **Live since 20:26 as `b92db51`** (owner's go 20:22; `squares.json` un-published first). Not device-tested. Of about 1,040 Square enters between 20:00 and 20:24, 747 went to LINE Café, 233 to LINE Park and 28 to LINE City.
 
 **IMMEDIATE FOCUS FOR THE HANDOFF AGENT (owner instruction 2026-12-31; done, see above):**
 - **Review ALL code changes made in this session (`2cdcf96`, `bbc97d7`, `e6d925a`, `15cea70`) thoroughly before any deploy.** Nothing from this session has been deployed to production yet (`fd197fd` is still live). Do NOT deploy without explicit owner approval after review.
@@ -58,7 +58,7 @@ When the user says they are **moving to another conversation whose agent has no 
 - **Online players showing `Unknown` country on `/online`:** checked read-only on production (`cherry.db` + `cherry-20261231-19.log`, zero changes, no scratch files left). Pipeline is healthy (0 `country.is` errors, 0 empty/bridge IPs in 24h, all active accounts >6m old resolved); `Unknown` rows are only newly created avatars/alts `< 5 min` old or returning pre-2026-11-30 accounts waiting for the 5-minute `country.is` tick (`Unique IPs` reads `p.LastIP` immediately from memory and is unaffected). Owner decision: **keep as-is**.
 
 **State.**
-- **Production:** still running **`fd197fd`**, schema v16, public sign-ups open. **NOT deployed** — `2cdcf96`..`15cea70` are waiting for the handoff agent's code review and explicit owner approval. Never deploy, restart or touch the database without the owner's go.
+- **Production:** running **`b92db51`** since 2026-12-31 20:26, schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's go.
 - **Rollback (once deployed):** no schema or config change in `2cdcf96`..`15cea70` (`data/countdown.json` is additive, `prices.json` `exclude` is optional/additive); `cherry-deploy --rollback` returns cleanly to `fd197fd` (unless an operator publishes `countdown.json` or `prices.json` `exclude` — checked: `fd197fd` refuses or ignores those documents one by one and starts with its embedded files, see HANDOFF ACCEPTED).
 - **A player says "my items are gone / why did I get Gems?":** the species refund of 2026-12-29 (`68ef59c`): items of the other species were removed and paid back in Gems (`species:refund:<n>` in the ledger on `/players/{id}`); gifts were removed at 0 Gems.
 - **Repo:** `main` = `origin/main` (commits `2cdcf96`, `bbc97d7`, `e6d925a`, `15cea70` + this docs commit), local gate 100% green (`gofmt`, `go vet`, Linux arm64 build+vet, `go test -race -p 4 -count=1 ./...`, `CHERRY_TEST_NO_ARCHIVE=1 go test -p 4 -count=1 ./...`), CI running/green on GitHub Actions. 9 pre-existing CRLF-dirty files under `internal/{admin,economy,lpn,store,thumbs}` remain untouched: stage named paths only.
