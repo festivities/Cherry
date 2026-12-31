@@ -421,7 +421,7 @@ Raspberry's README has the build and patch steps. The interface between the two 
 
 ### Operator documents
 
-Everything Cherry had to invent lives in **29 JSON documents** under `data/`, so operators can change it without touching Go code. That covers prices, gacha pools and rates, drop tables, fish tables, recipes, rewards, quests, calendars, Square and Garden lists, butlers, pets, spins, styling slots, login popups, Circle and Treasure World rules, and the menu. The documents are embedded in the binary. Two more files, `streaming.json` and `itemconv.json`, are plain on/off switches.
+Everything Cherry had to invent lives in **34 JSON documents** under `data/`, so operators can change it without touching Go code. That covers prices, gacha pools and rates, drop tables, fish tables, recipes, rewards, quests, calendars, Square and Garden lists, butlers, pets, spins, styling slots, login popups, Circle and Treasure World rules, and the menu. The documents are embedded in the binary. Two more files, `streaming.json` and `itemconv.json`, are plain on/off switches.
 
 Each document loads from the first of these that exists:
 
@@ -432,7 +432,7 @@ Each document loads from the first of these that exists:
 Documents decode strictly and are validated at startup, including checks that the items they name have art. A bad config file stops startup. A published version that fails validation falls back to the next source.
 
 > [!NOTE]
-> A published document applies at the next restart. The Settings page is the only place where changes take effect live.
+> A published document applies at the next restart, except the ones the Documents page marks "live at once": `bannedwords`, `countdown`, `friends`, `gacha`, `news`, `official`, `pets`, `popups`, `prices` and `squares`. A publish or rollback is refused when another document could not load beside it. Changes on the Settings page are live too.
 
 ### Original vs. Cherry-made content
 

@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2027-01-01 ~01:20 (Claude Code, main agent; HANDOFF INITIATED, New York's midnight at 13:00 is next)
+Last revision: 2027-01-01 (Claude Code, main agent; handoff accepted, live documents built and not deployed, New York's midnight at 13:00 is next)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -40,6 +40,10 @@ When the user says they are **moving to another conversation whose agent has no 
 3. **Offered, not decided:** the strip of round event icons (`eventIconList`); animal clothes for the Boss Coin office, Ride Point shop, spins and Atelier; a minimum avatar size for fitted Guestbook pictures (`a22fc98`).
 4. `PUT setting/sound/<true|false>` has no route (404): not reported by a player.
 5. No phone has confirmed `68ef59c`, `35f4833`, `d31e6fe`, `fadd76f`, `5440664`, `56036b2`, `6fc452e`, `b92db51` or `0368413`. The billboard of `9409d82` is confirmed (owner, 2026-12-31 22:46).
+
+### HANDOFF ACCEPTED — 2027-01-01 ~01:55 host time (Claude Code, main agent)
+
+**State correction:** `countdown.json` **v3** is published since 01:54:15 (`enabled` true, `listed_squares` empty; the owner did it, log: `themelist squares=20`), so step 2's list part is done and New York's countdown runs. v2 (01:47, `enabled` false) had left the list at one Square: `enabled` switches only the countdown, never the list filter. **Built 2027-01-01, not deployed (owner: deploy from 2027-01-06, on their go):** `prices.json`, `gacha.json`, `news.json`, `popups.json` and `squares.json` are live at once; the publish check also compares linked documents, and a start no longer stops on a published version another document cannot load beside (AGENTS code map, `internal/opdata`). Until that build runs, do not publish `calendars.json`, `gathering.json` or `fishing.json`: production accepts one that breaks `exchange.json`, `rewards.json`, `atelier.json`, `butlers.json` or `fishboss.json`, and then does not start again. The same holds for a `prices.json` with much higher prices (`spin.json`) or without a clothing category. No schema, config or asset change; `cherry-deploy --rollback` alone works.
 
 **Closed by the owner. Do not bring these up; the facts are only for a player report or a question:**
 - **No Hearts for Diary profile pictures; Guestbook "Write Back" stays as-is** (owner, 2026-12-29; REFERENCE "Diary profile pictures", "Guestbook Write Back and Reply").
