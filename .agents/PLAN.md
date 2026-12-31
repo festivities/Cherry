@@ -2,22 +2,23 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-31 ~23:05 (Claude Code, main agent; `9409d82` live: countdown billboard fixed, Ride Point shop bubble removed, 2027 art)
+Last revision: 2027-01-01 ~01:10 (Claude Code, main agent; Tokyo, Taipei and Bangkok countdowns done, Square cap 60 measured)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
 When the user says they are **moving to another conversation whose agent has no context at all**, the outgoing agent MUST record it here as **HANDOFF INITIATED** with a self-sufficient state snapshot, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with any state corrections) once it has loaded context. Older INITIATED/ACCEPTED pairs move to HISTORY.md once accepted; find them with `grep -n "handoff pair" .agents/HISTORY.md` (newest last, one line per pair says what it was about).
 
-### Current state — 2026-12-31 ~23:05 host time (Claude Code, main agent; no handoff open)
+### Current state — 2027-01-01 ~01:10 host time (Claude Code, main agent; no handoff open)
 
 The last pair is in HISTORY: "handoff pair 2026-12-31 ~22:21 → ~22:23" (blank countdown billboard: cause, fix, two restarts).
 
 - **Production:** **`9409d82`** since 2026-12-31 22:40, restarted 22:43 (`squares.json`, below), schema v16, public sign-ups open. Never deploy, restart or touch the database without the owner's explicit go. The owner waived the CI wait for this session only.
-- **The billboard works on the owner's phone** (22:46). Tokyo's countdown went out in every LINE City room at 22:59:45 / 23:00:00 / 23:00:12, no errors.
-- **Still to watch:** Taipei 00:00, Bangkok 01:00, New York 13:00 on 2027-01-01: `grep "SQUARE countdown"` in the hour's log must show `begin`, `firework` and `end` per room; after New York the billboard goes to status 2 ("HAPPY NEW YEAR! 2027"). No restart within 5 minutes of a midnight.
+- **The billboard works on the owner's phone** (22:46). Tokyo, Taipei and Bangkok went out on time in every open LINE City room (`begin` 15 s before, `firework` on the hour, `end` 12 s after), no errors.
+- **Still to watch:** New York, 13:00 on 2027-01-01: `grep "SQUARE countdown"` in the hour's log must show `begin`, `firework` and `end` per room (`begin` is in the hour before); then the billboard goes to status 2 ("HAPPY NEW YEAR! 2027"). No restart within 5 minutes of a midnight.
 - **`squares.json` must stay unpublished until 2027-01-06:** v1 to v4 are stored; only v3 (draft) and v4 (retired) have the New Year map.
-- **Temporary settings of the owner:** `listed_squares` = LINE City only (empty it after 01:00 to show every Square, hot); 30 players per Square room since ~23:05 (40 before that, 20 normally).
-- **Load at 22:57:** 633 sessions, median 2 ms, slowest 5 % over 0.4 s, `%steal` 53 on average (UniHost's limit), idle 27 %.
+- **Temporary settings of the owner:** `listed_squares` = LINE City only (empty it to show every Square, hot); `square.room-cap` 60 (20 normally), rooms peaked at 57 to 60.
+- **Load at 01:00:** 710 sessions at 00:00, `%steal` 42 to 45 (UniHost's limit), idle 37 to 40 %, no 5xx or panics.
+- **Square cap 60, measured 23:30 to 01:04:** players who lost the connection and came back within 3 minutes were 3.6 per player-hour in rooms entered at 1 to 20 players, 3.5 at 21 to 40 and 3.6 at 41 to 60: no cost seen. All lost connections were 4.9, 5.5 and 6.2 per player-hour. 100 is untested with real phones; the owner wants to try it before the next New Year.
 - **Strawberry** (`85ae734`, not deployed) must read the event from the pole's NPC and draw on 122003358; the owner has the prompt.
 - **Rollback:** `cherry-deploy --rollback` returns to `0368413` (black billboard, Ride Point bubble, "2024"); nothing is lost.
 - **Repo:** 9 files under `internal/{admin,economy,lpn,store,thumbs}` show as modified (line endings only): stage named paths only.
