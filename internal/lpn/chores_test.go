@@ -124,7 +124,7 @@ func TestRoomChoreFlow(t *testing.T) {
 	if !slices.Equal(got, []command{{103, "CLEAN"}}) || syncs != 1 {
 		t.Fatalf("clean = %v, balance refreshes %d", got, syncs)
 	}
-	if _, p := commandOf(t, frames[0]); p["gem_reward"] != uint64(5000) || p["quest_total_count"] != uint64(2) || p["quest_count"] != uint64(1) {
+	if _, p := commandOf(t, frames[0]); p["gem_reward"] != uint64(250) || p["quest_total_count"] != uint64(2) || p["quest_count"] != uint64(1) {
 		t.Fatalf("command 103 = %v", p)
 	}
 	if got, _ := do(finishedEvent(9812, "RUTA0004S")); !slices.Equal(got, []command{{102, "CLEAN"}}) {
@@ -138,8 +138,8 @@ func TestRoomChoreFlow(t *testing.T) {
 			t.Fatalf("item %q = %v", item, got)
 		}
 	}
-	if got, _ := do(finishedEvent(9812, "RUCH0011X")); !slices.Equal(got, []command{{103, "SIT"}}) {
-		t.Fatalf("sit = %v", got)
+	if got, _ := do(finishedEvent(9812, "RUCH0011X")); !slices.Equal(got, []command{{103, "SIT"}}) || syncs != 2 {
+		t.Fatalf("sit = %v, balance refreshes %d", got, syncs)
 	}
 	// The next room: the craving is satisfied, cleaning reaches its goal.
 	if got, _ := do(enterEvent(9811)); !slices.Equal(got, shown[:2]) {
@@ -150,8 +150,8 @@ func TestRoomChoreFlow(t *testing.T) {
 	if !slices.Equal(got, []command{{103, "CLEAN"}, {109, "CLEAN"}}) || syncs != 0 {
 		t.Fatalf("goal = %v, extra balance refreshes %d", got, syncs)
 	}
-	if _, p := commandOf(t, frames[1]); p["gem_reward"] != uint64(5000) {
-		t.Fatalf("command 109 = %v", p)
+	if _, p := commandOf(t, frames[1]); p["gem_reward"] != uint64(250) {
+		t.Fatalf("command 109 = %v, want what this clean paid", p)
 	}
 	if got, _ := do(enterEvent(9812)); !slices.Equal(got, []command{{101, "WATER"}}) {
 		t.Fatalf("room after the goal = %v", got)
@@ -169,7 +169,7 @@ func TestRoomChoreOverTheGateway(t *testing.T) {
 	choreFile(t)
 	d := func(msgid uint16, body []byte) []byte { return tlupDFrame(heartTestSession, msgid, body) }
 	logs := gatewayLog(t, d(1, tlupClientEvent(9821, 1, enterEvent(9822))), d(1, tlupClientEvent(9821, 2, finishedEvent(9822, "RUPL0004M"))))
-	for _, want := range []string{"cherry: chores shown aid=9821 [CLEAN WATER SIT]\n", "cherry: chore done aid=9821 chore=WATER gems=5000 count=1/20 goal_gems=0\n"} {
+	for _, want := range []string{"cherry: chores shown aid=9821 [CLEAN WATER SIT]\n", "cherry: chore done aid=9821 chore=WATER gems=250 count=1/20 goal_gems=0\n"} {
 		if !strings.Contains(logs, want) {
 			t.Fatalf("log has no %q:\n%s", want, logs)
 		}

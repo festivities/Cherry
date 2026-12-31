@@ -135,11 +135,14 @@ func handleRoomEvent(conn *lockedConn, session [8]byte, aid uint64, ev tlupEvent
 	if err := send(tlupChoreDoneBody(name, r)); err != nil {
 		return err
 	}
-	if r.Gems > 0 && !slices.Contains(choreGemsDrawn, r.Gems) {
-		PushNotice(sid, fmt.Sprintf("+%s Gems", groupedNumber(r.Gems)))
-	}
-	if r.GoalGems > 0 {
-		return send(tlupChoreGoalBody(name, r.GoalGems)) // refreshes the balance itself
+	paid := r.Gems + r.GoalGems
+	switch {
+	case paid == 0:
+		return nil
+	case r.Complete:
+		return send(tlupChoreGoalBody(name, paid)) // names the Gems and refreshes the balance itself
+	case !slices.Contains(choreGemsDrawn, paid):
+		PushNotice(sid, fmt.Sprintf("+%s Gems", groupedNumber(paid)))
 	}
 	return syncMoney()
 }

@@ -1,28 +1,28 @@
 {
   "origin": "mixed",
-  "note": "Room chores in My Room, a friend's room included. ORIGINAL: the six chores and their icons (the client's CLEAN, WATER, EAT, SIT, LIE and WASH), which furniture each one uses (the client picks a random piece of the right kind), the quest texts (client strings 1041-1044), 20 times a day for clean and water (player wiki), and that a craving stays with the avatar from room to room until it is satisfied. CHERRY-MADE: every Gem amount and cravings.minutes. clean and water: gems for each one done, goal_gems once a day for the goal-th; after the goal no icon comes until the next game day (06:00 JST). cravings: the avatar wants one of kinds (a thought bubble over its head), gems when it is satisfied, and the next one comes at the first room entered minutes after that. Every room entered shows one piece to clean and one plant to water. The client draws the amount over the avatar only for 5, 10, 60, 110 and 300 Gems; for any other amount the player gets a banner with it.",
+  "note": "Room chores in My Room, a friend's room included. ORIGINAL: the six chores and their icons (the client's CLEAN, WATER, EAT, SIT, LIE and WASH), which furniture each one uses (the client picks a random piece of the right kind), the quest texts (client strings 1041-1044), 20 times a day for clean and water (player wiki), and that a craving stays with the avatar from room to room until it is satisfied. CHERRY-MADE: every Gem amount and cravings.per_day. clean and water: gems for each one done, goal_gems on top once a day for the goal-th (0 = nothing on top); after the goal no icon comes until the next game day (06:00 JST). The most a player gets a day from one of them is goal x gems + goal_gems (here 20 x 250 = 5,000, so 10,000 for both); the quest list shows that total. cravings: the avatar wants one of kinds (a thought bubble over its head), gems when it is satisfied, at most per_day a game day. Every room entered shows one piece to clean and one plant to water. The client draws the amount over the avatar only for 5, 10, 60, 110 and 300 Gems; for any other amount the player gets a banner with it.",
   "clean": {
     "enabled": true,
     "name": "Clean up messy rooms",
     "desc": "Scrub and sweep to keep the room squeaky clean! Visit any room and tap the broom to clean it up!",
     "icon": "cherry/quest/quest_symbol_01.png",
-    "gems": 5000,
+    "gems": 250,
     "goal": 20,
-    "goal_gems": 5000
+    "goal_gems": 0
   },
   "water": {
     "enabled": true,
     "name": "Water the thirsty plants",
     "desc": "Feed the thirsty plants! Visit any room and tap the water droplet above the plants to water them!",
     "icon": "cherry/quest/quest_symbol_06.png",
-    "gems": 5000,
+    "gems": 250,
     "goal": 20,
-    "goal_gems": 5000
+    "goal_gems": 0
   },
   "cravings": {
     "enabled": true,
     "kinds": ["EAT", "SIT", "LIE", "WASH"],
     "gems": 5000,
-    "minutes": 30
+    "per_day": 1
   }
 }

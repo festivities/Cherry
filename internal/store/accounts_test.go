@@ -51,7 +51,7 @@ func TestRestartRoundTrip(t *testing.T) {
 	acc, err := newAccountLocked("")
 	if err == nil {
 		acc.Aid, acc.Name = "9001", "restart"
-		acc.Chores = &Chores{Day: 20800, Done: map[string]int64{"CLEAN": 3}, Craving: "SIT", Next: 77}
+		acc.Chores = &Chores{Day: 20800, Done: map[string]int64{"CLEAN": 3}, Craving: "SIT"}
 		err = SaveLocked(nil, acc)
 	}
 	if err == nil {
@@ -89,7 +89,7 @@ func TestRestartRoundTrip(t *testing.T) {
 	if back == nil || back.Gems != 180 || back.Name != "restart" {
 		t.Fatalf("account after restart = %+v", back)
 	}
-	if c := back.Chores; c == nil || c.Day != 20800 || c.Done["CLEAN"] != 3 || c.Craving != "SIT" || c.Next != 77 {
+	if c := back.Chores; c == nil || c.Day != 20800 || c.Done["CLEAN"] != 3 || c.Craving != "SIT" {
 		t.Fatalf("room chores after restart = %+v", c)
 	}
 	if LatestAcc != back || NextAvatarID != 9005 {

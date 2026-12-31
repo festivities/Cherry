@@ -394,9 +394,8 @@ type BossDay struct {
 // the craving carries across days and rooms until it is satisfied.
 type Chores struct {
 	Day     int64            `json:"day"`
-	Done    map[string]int64 `json:"done,omitempty"`    // daily chore -> times done on Day
+	Done    map[string]int64 `json:"done,omitempty"`    // daily chore, or "CRAVING" -> times done on Day
 	Craving string           `json:"craving,omitempty"` // what the avatar wants now ("" = nothing)
-	Next    int64            `json:"next,omitempty"`    // unix seconds from which the next craving may come
 }
 
 // Hearts is one account's heart state (economy/hearts.go). Sent and From belong to game

@@ -29,6 +29,8 @@ const (
 	ChoreSit   = "SIT"
 	ChoreLie   = "LIE"
 	ChoreWash  = "WASH"
+
+	choreCraving = "CRAVING" // counts the satisfied cravings of the day in store.Chores.Done
 )
 
 // choreFurniture is the chore of each room item category, the client's table (GetQuestTypeViaItemCode 0x2219f54). It
@@ -45,9 +47,8 @@ const (
 )
 
 const (
-	maxChoreGems    = 1_000_000
-	maxChoreGoal    = 1000
-	maxChoreMinutes = 7 * 24 * 60
+	maxChoreGems = 1_000_000
+	maxChoreGoal = 1000 // cravings.per_day too
 )
 
 // Chores is data/chores.json.
@@ -58,7 +59,7 @@ type Chores struct {
 	Cravings Cravings   `json:"cravings"`
 }
 
-// DailyChore is cleaning or watering: Gems each time, and GoalGems once a day for the Goal-th.
+// DailyChore is cleaning or watering: Gems each time, and GoalGems on top once a day for the Goal-th.
 type DailyChore struct {
 	Enabled  bool   `json:"enabled"`
 	Name     string `json:"name"`
@@ -69,12 +70,12 @@ type DailyChore struct {
 	GoalGems int64  `json:"goal_gems"`
 }
 
-// Cravings are the avatar's own wishes: one of Kinds at a time, the next one Minutes after the last was satisfied.
+// Cravings are the avatar's own wishes: one of Kinds at a time, at most PerDay satisfied on a game day.
 type Cravings struct {
 	Enabled bool     `json:"enabled"`
 	Kinds   []string `json:"kinds"`
 	Gems    int64    `json:"gems"`
-	Minutes int64    `json:"minutes"`
+	PerDay  int64    `json:"per_day"`
 }
 
 // choresFile is hot: every reader takes it once per request.
@@ -107,8 +108,8 @@ func checkChores(c *Chores) error {
 	switch {
 	case cr.Gems < 0 || cr.Gems > maxChoreGems:
 		return fmt.Errorf("cravings.gems must be 0 to %d", maxChoreGems)
-	case cr.Minutes < 1 || cr.Minutes > maxChoreMinutes:
-		return fmt.Errorf("cravings.minutes must be 1 to %d", maxChoreMinutes)
+	case cr.PerDay < 1 || cr.PerDay > maxChoreGoal:
+		return fmt.Errorf("cravings.per_day must be 1 to %d", maxChoreGoal)
 	case cr.Enabled && len(cr.Kinds) == 0:
 		return errors.New("cravings.kinds must name at least one craving (or set enabled to false)")
 	}
@@ -119,6 +120,9 @@ func checkChores(c *Chores) error {
 	}
 	return nil
 }
+
+// dayGems is the most a player gets from d on one day.
+func (d *DailyChore) dayGems() int64 { return d.Gems*d.Goal + d.GoalGems }
 
 // daily returns the daily chore with that name, nil for a craving.
 func (c *Chores) daily(name string) *DailyChore {
@@ -156,7 +160,7 @@ func choreRecord(acc *store.Account, day int64) store.Chores {
 var choreRoll = rand.IntN
 
 // OfferChores lists the chores to show aid in the room it entered: each daily chore under its goal, and the craving the
-// avatar has. A craving that is due starts here and is saved, because it follows the avatar to the next rooms.
+// avatar has. While the day has a craving left, one starts here and is saved, because it follows the avatar to the next rooms.
 func OfferChores(aid string, now time.Time) []string {
 	c := ActiveChores()
 	store.AccountsMu.Lock()
@@ -172,13 +176,10 @@ func OfferChores(aid string, now time.Time) []string {
 			out = append(out, name)
 		}
 	}
-	if !c.Cravings.Enabled {
+	if !c.Cravings.Enabled || rec.Done[choreCraving] >= c.Cravings.PerDay {
 		return out
 	}
 	if !slices.Contains(c.Cravings.Kinds, rec.Craving) { // none, or one the operator took out
-		if now.Unix() < rec.Next {
-			return out
-		}
 		rec.Craving = c.Cravings.Kinds[choreRoll(len(c.Cravings.Kinds))]
 		prev := acc.Chores
 		acc.Chores = &rec
@@ -191,14 +192,15 @@ func OfferChores(aid string, now time.Time) []string {
 	return append(out, rec.Craving)
 }
 
-// ChoreReward is what one chore paid. Count of Goal is the day's progress (1 of 1 for a craving); GoalGems is more than 0
-// when this one reached the goal.
+// ChoreReward is what one chore paid: Gems, and GoalGems on top. Count of Goal is the day's progress (1 of 1 for a craving);
+// Complete marks the one that reached a daily chore's goal.
 type ChoreReward struct {
 	Gems, GoalGems, Count, Goal int64
+	Complete                    bool
 }
 
 // FinishChore pays aid for the chore name at now. ok is false, and nothing changes, for a chore that is switched off or has
-// reached its goal, a craving the avatar does not have, and a failed save.
+// reached its goal, a craving the avatar does not have or the day has no more of, and a failed save.
 func FinishChore(aid, name string, now time.Time) (r ChoreReward, ok bool) {
 	c := ActiveChores()
 	store.AccountsMu.Lock()
@@ -209,23 +211,24 @@ func FinishChore(aid, name string, now time.Time) (r ChoreReward, ok bool) {
 	}
 	day := AttendDayKey(now)
 	rec := choreRecord(acc, day)
+	if rec.Done == nil {
+		rec.Done = map[string]int64{}
+	}
 	if d := c.daily(name); d != nil {
 		if !d.Enabled || rec.Done[name] >= d.Goal {
 			return r, false
 		}
-		if rec.Done == nil {
-			rec.Done = map[string]int64{}
-		}
 		rec.Done[name]++
 		r = ChoreReward{Gems: d.Gems, Count: rec.Done[name], Goal: d.Goal}
 		if r.Count == d.Goal {
-			r.GoalGems = d.GoalGems
+			r.GoalGems, r.Complete = d.GoalGems, true
 		}
 	} else {
-		if !c.Cravings.Enabled || rec.Craving == "" || rec.Craving != name {
+		if !c.Cravings.Enabled || rec.Craving == "" || rec.Craving != name || rec.Done[choreCraving] >= c.Cravings.PerDay {
 			return r, false
 		}
-		rec.Craving, rec.Next = "", now.Add(time.Duration(c.Cravings.Minutes)*time.Minute).Unix()
+		rec.Craving = ""
+		rec.Done[choreCraving]++
 		r = ChoreReward{Gems: c.Cravings.Gems, Count: 1, Goal: 1}
 	}
 	prev := *acc
@@ -255,9 +258,9 @@ func FinishChore(aid, name string, now time.Time) (r ChoreReward, ok bool) {
 	return r, true
 }
 
-// ChoreProgress is how often aid did the daily chore name today and what the client's quest list shows beside it. on is
-// false while the chore is switched off.
-func ChoreProgress(aid, name string, now time.Time) (count, goal, goalGems int64, on bool) {
+// ChoreProgress is how often aid did the daily chore name today and what the client's quest list shows beside it: the goal and
+// the day's Gems. on is false while the chore is switched off.
+func ChoreProgress(aid, name string, now time.Time) (count, goal, dayGems int64, on bool) {
 	d := ActiveChores().daily(name)
 	if d == nil || !d.Enabled {
 		return 0, 0, 0, false
@@ -267,11 +270,11 @@ func ChoreProgress(aid, name string, now time.Time) (count, goal, goalGems int64
 	if acc := store.AccountByAidLocked(aid); acc != nil {
 		count = min(choreRecord(acc, AttendDayKey(now)).Done[name], d.Goal)
 	}
-	return count, d.Goal, d.GoalGems, true
+	return count, d.Goal, d.dayGems(), true
 }
 
 // ChoreRows are the daily chores as rows of the Garden quest list: in progress (1) or paid (2). They are never claimable:
-// FinishChore pays the goal at once.
+// FinishChore pays at once.
 func ChoreRows(aid string, now time.Time) []EpisodeRow {
 	var out []EpisodeRow
 	c := ActiveChores()
