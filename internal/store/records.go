@@ -38,10 +38,23 @@ func (m MailRow) Deltas() LedgerDeltas {
 	return LedgerDeltas{Gems: m.Amount}
 }
 
+// MailSenderAvatar is the live sender profile attached to a Postbox row (nil for system/staff mail with no sender
+// avatar). Client [S] (libgame.so arm64): sDataPostList::Post::ParserJSON (0x1c0d378) parses senderAvatar via
+// sDataAvatar::SetData (0x1c0a39c); NaPostBoxUpDownCell::InitUI (0x1a21d90) calls SetAvatarImage (0x19d450c) with
+// (profile, obsProfileImagePath, bg) and SetUserName (0x19d2e34) with name; CButtonHandler case 25 (0x1a1fd44) calls
+// NaShowProfilePopup(0, avatarId). Omitting bg avoids a 404 on /profilebg/N.jpg via DataLoaderNodeManager::AddCImageDataLoader
+// (0x1b85d7c), and omitting profile/obsProfileImagePath when Picture is "" returns early in SetPNGImageWithURL (0x1b816a4)
+// without touching GetLocalCachePath (leaving the default head texture).
+type MailSenderAvatar struct {
+	Aid     string
+	Name    string
+	Picture string // OBS head path "/lineplay/pr/<aid>_<ctime>", or "" when the sender has none
+}
+
 // PostRow is the native Post JSON; every string field is asString, ints asInt. fromBlocked: the receiver has blocked the
 // sender, so the client shows string 10226 instead of the message (NaPostBoxUpDownCell::SetItemText 0x1a20d74) and the
 // message is not sent; the stored row keeps it.
-func (m MailRow) PostRow(fromBlocked bool) map[string]any {
+func (m MailRow) PostRow(fromBlocked bool, sender *MailSenderAvatar) map[string]any {
 	postType, data, detail := "gem", strconv.FormatInt(m.Amount, 10), ""
 	switch m.Type {
 	case MailTypeCash:
@@ -55,6 +68,17 @@ func (m MailRow) PostRow(fromBlocked bool) map[string]any {
 	if fromBlocked {
 		content = ""
 	}
+	senderAvatar := map[string]any{"avatarId": "0", "name": m.Sender, "items": []any{}}
+	if sender != nil && sender.Aid != "" && sender.Aid != "0" {
+		senderAvatar["avatarId"] = sender.Aid
+		if sender.Name != "" {
+			senderAvatar["name"] = sender.Name
+		}
+		if sender.Picture != "" {
+			senderAvatar["profile"] = sender.Picture
+			senderAvatar["obsProfileImagePath"] = sender.Picture
+		}
+	}
 	return map[string]any{
 		"postSeq": strconv.FormatInt(m.Seq, 10), "postType": postType,
 		"productData": data, "productDataDetail": detail, "productImageUrl": "",
@@ -63,7 +87,7 @@ func (m MailRow) PostRow(fromBlocked bool) map[string]any {
 		"itemType": "", "itemGradeType": "", "dyeType": 0, "itemSpecialEffects": "",
 		"sent": strconv.FormatInt(m.Created, 10), "flagType": "", "recycleReward": 0,
 		"canReply":     false,
-		"senderAvatar": map[string]any{"avatarId": "0", "name": m.Sender, "items": []any{}},
+		"senderAvatar": senderAvatar,
 	}
 }
 

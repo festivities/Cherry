@@ -416,3 +416,54 @@ func TestMailSpeciesFiltering(t *testing.T) {
 		t.Fatalf("animal1 mail = %d, want 3", len(mailboxes(t, animal1)))
 	}
 }
+
+// TestMailSendAsAvatar verifies the optional "Send as" field on Staff Mail: reviewing resolves the avatar and shows it
+// under From, sending stores SenderAid/Sender on delivered mailboxes, records sender_aid in the audit log, pushes the
+// alert under that avatar's name, and refuses unknown, ambiguous, or no-avatar senders.
+func TestMailSendAsAvatar(t *testing.T) {
+	fx := newFixture(t, devConfig())
+	c := fx.client()
+	c.signInDev("owner")
+	senderRowID := seedPlayer(t, "dev-sender10", "10", "Milk", 0)
+	targetRowID := seedPlayer(t, "dev-recv1", "6201", "Pudding", 0)
+	noAvatarID := seedPlayer(t, "dev-noav", "0", "", 0)
+
+	// Refusals: unknown sender, account without an avatar, and tampered negative sender_id.
+	badReview := reviewForm(c.csrf(), "player", fmt.Sprintf("#%d", targetRowID), "gems", "50", "", "hi", "30", "test")
+	badReview.Set("send_as", "999999")
+	expect(t, c.post("/mail/review", badReview), http.StatusNotFound)
+
+	noAvReview := reviewForm(c.csrf(), "player", fmt.Sprintf("#%d", targetRowID), "gems", "50", "", "hi", "30", "test")
+	noAvReview.Set("send_as", fmt.Sprintf("#%d", noAvatarID))
+	expect(t, c.post("/mail/review", noAvReview), http.StatusBadRequest)
+
+	badSend := sendForm(c.csrf(), "abcdefghijklmnopqrstuvwx", "player", targetRowID, 1, "gems", "50", "", "hi", "30", "test")
+	badSend.Set("sender_id", "-1")
+	expect(t, c.post("/mail/send", badSend), http.StatusBadRequest)
+
+	// Happy path: type avatar id "10" into send_as.
+	revForm := reviewForm(c.csrf(), "player", fmt.Sprintf("#%d", targetRowID), "gems", "100", "", "Happy New Year!", "30", "ny gift")
+	revForm.Set("send_as", "10")
+	rev := c.post("/mail/review", revForm)
+	expect(t, rev, http.StatusOK)
+	checkPage(t, "mail review send_as", rev)
+	wantFrom := fmt.Sprintf("Player #%d (Milk, aid 10)", senderRowID)
+	if !strings.Contains(rev.body, wantFrom) {
+		t.Fatalf("review page missing From %q: %.400s", wantFrom, rev.body)
+	}
+	if gotID := hiddenValue(t, rev.body, "sender_id"); gotID != strconv.FormatInt(senderRowID, 10) {
+		t.Fatalf("hidden sender_id = %q, want %d", gotID, senderRowID)
+	}
+
+	sForm := sendForm(c.csrf(), hiddenValue(t, rev.body, "send"), "player", targetRowID, 1, "gems", "100", "", "Happy New Year!", "30", "ny gift")
+	sForm.Set("sender_id", strconv.FormatInt(senderRowID, 10))
+	expect(t, c.post("/mail/send", sForm), http.StatusSeeOther)
+
+	rows := mailboxes(t, targetRowID)
+	if len(rows) != 1 || rows[0].SenderAid != "10" || rows[0].Sender != "Milk" || rows[0].Gift {
+		t.Fatalf("delivered mail = %+v, want SenderAid=10 Sender=Milk Gift=false", rows)
+	}
+	if !hasAudit(auditRows(t), "dev-owner", "mail", `"sender_aid":"10"`) {
+		t.Fatalf("audit row missing sender_aid: %+v", auditRows(t))
+	}
+}

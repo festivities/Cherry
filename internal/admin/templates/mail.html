@@ -11,6 +11,9 @@
 <label><span class="label">Player (one player only)</span>
 <input type="text" name="player" value="{{.Mail.Form.Player}}" maxlength="200">
 <small class="help">#12 for the number on the player page, an avatar id, a Discord identity, or part of a name that matches exactly one player.</small></label>
+<label><span class="label">Send as (optional)</span>
+<input type="text" name="send_as" value="{{.Mail.Form.SendAs}}" maxlength="200">
+<small class="help">Leave empty to send as the default staff name. Or enter a player (#row id, avatar id such as 10, Discord identity, or unique name) to show their avatar picture, name and profile.</small></label>
 <label><span class="label">Attachment</span>
 <select name="kind">{{range .Mail.Kinds}}<option value="{{.Value}}"{{if eq .Value $.Mail.Form.Kind}} selected{{end}}>{{.Label}}</option>{{end}}</select>
 <small class="help">The postbox carries one attachment per mail. Materials, Smiles and Boss Coins cannot be mailed: the grant form gives them.</small></label>

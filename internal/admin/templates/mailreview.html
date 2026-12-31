@@ -1,6 +1,7 @@
 {{define "page"}}<h1>Review the mail</h1>
 <p class="flash warn" role="note">Nothing is sent yet. Check the recipients and the attachment. A sent mail cannot be recalled.</p>
 <dl class="facts card">
+<dt>From</dt><dd>{{.Mail.Sender}}</dd>
 <dt>To</dt><dd>{{.Mail.Target}}: <strong>{{.Mail.Recipients}}</strong> {{if eq .Mail.Recipients 1}}mailbox{{else}}mailboxes{{end}}</dd>
 <dt>Attachment</dt><dd>{{.Mail.Attachment}}</dd>
 <dt>Expires</dt><dd>after {{.Mail.Expires}} days</dd>
@@ -12,6 +13,7 @@
 <input type="hidden" name="send" value="{{.Mail.SendID}}">
 <input type="hidden" name="audience" value="{{.Mail.Form.Audience}}">
 <input type="hidden" name="player_id" value="{{.Mail.Form.PlayerID}}">
+<input type="hidden" name="sender_id" value="{{.Mail.Form.SenderID}}">
 <input type="hidden" name="expect" value="{{.Mail.Recipients}}">
 <input type="hidden" name="kind" value="{{.Mail.Form.Kind}}">
 <input type="hidden" name="amount" value="{{.Mail.Form.Amount}}">

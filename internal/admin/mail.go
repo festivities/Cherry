@@ -41,11 +41,11 @@ var mailKinds = []mailKind{
 	{mailKindItem, "One item (by code)"},
 }
 
-// mailForm is the compose form's values, as typed or as the review carried them. PlayerID is the player's row id once the review
-// has resolved the typed player.
+// mailForm is the compose form's values, as typed or as the review carried them. PlayerID and SenderID are the
+// resolved row ids once the review has checked the typed players.
 type mailForm struct {
-	Audience, Player, Kind, Amount, Item, Message, Days, Reason string
-	PlayerID                                                    int64
+	Audience, Player, SendAs, Kind, Amount, Item, Message, Days, Reason string
+	PlayerID, SenderID                                                  int64
 }
 
 // mailRow is one send of the sent mail list.
@@ -67,6 +67,7 @@ type mailPage struct {
 	Kinds      []mailKind
 	Review     bool
 	Recipients int
+	Sender     string // the review's sender in words: default staff sender or "Player #1 (Name, aid 10)"
 	Target     string // the review's recipients in words: "Player #12 (name)" or "Every account"
 	SendID     string
 	Attachment string // the review's attachment in words
@@ -82,7 +83,8 @@ func mailFormOf(r *http.Request) mailForm {
 	message := strings.ReplaceAll(r.PostFormValue("message"), "\r\n", "\n")
 	return mailForm{
 		Audience: r.PostFormValue("audience"), Player: strings.TrimSpace(r.PostFormValue("player")),
-		Kind: r.PostFormValue("kind"), Amount: r.PostFormValue("amount"), Item: strings.TrimSpace(r.PostFormValue("item")),
+		SendAs: strings.TrimSpace(r.PostFormValue("send_as")),
+		Kind:   r.PostFormValue("kind"), Amount: r.PostFormValue("amount"), Item: strings.TrimSpace(r.PostFormValue("item")),
 		Message: strings.TrimSpace(message), Days: r.PostFormValue("days"), Reason: r.PostFormValue("reason"),
 	}
 }
@@ -219,15 +221,30 @@ func (s *Server) handleMailReview(w http.ResponseWriter, r *http.Request, sess s
 		s.fail(w, http.StatusBadRequest, "The audience is one player or every account.")
 		return
 	}
+	var senderID int64
+	senderLabel := economy.MailSender()
+	if f.SendAs != "" {
+		if senderID, err = resolvePlayer(f.SendAs); err != nil {
+			s.storeError(w, err)
+			return
+		}
+		aid, name, err := economy.MailSenderAccount(senderID)
+		if err != nil {
+			s.storeError(w, err)
+			return
+		}
+		senderLabel = fmt.Sprintf("Player #%d (%s, aid %s)", senderID, name, aid)
+	}
 	n, err := economy.MailRecipients(player, order)
 	if err != nil {
 		s.storeError(w, err)
 		return
 	}
 	f.PlayerID = player
+	f.SenderID = senderID
 	v := s.base(r, sess, "Review mail")
 	v.Crumbs = []link{{Href: "/mail", Label: "Mail"}, {Label: "Review"}}
-	v.Mail = mailPage{Form: f, Owner: s.isOwner(sess), Review: true, Recipients: n,
+	v.Mail = mailPage{Form: f, Owner: s.isOwner(sess), Review: true, Recipients: n, Sender: senderLabel,
 		SendID: randomToken(16), Attachment: attachmentText(f.Kind, order.Amount, order.Item), Expires: economy.MailExpiry(order.Days)}
 	if player > 0 {
 		v.Mail.Target = fmt.Sprintf("Player #%d %s", player, playerName(player))
@@ -281,12 +298,21 @@ func (s *Server) handleMailSend(w http.ResponseWriter, r *http.Request, sess ses
 		s.fail(w, http.StatusBadRequest, "The audience is one player or every account.")
 		return
 	}
+	var senderID int64
+	if raw := strings.TrimSpace(r.PostFormValue("sender_id")); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id < 0 {
+			s.fail(w, http.StatusBadRequest, "The sender is not valid. Review the mail again.")
+			return
+		}
+		senderID = id
+	}
 	expect, err := strconv.Atoi(r.PostFormValue("expect"))
 	if err != nil {
 		s.fail(w, http.StatusBadRequest, "The recipient count is not valid. Review the mail again.")
 		return
 	}
-	_, sent, err := economy.SendStaffMail(economy.StaffMail{SendID: sendID, Player: player, Order: order, Expect: expect,
+	_, sent, err := economy.SendStaffMail(economy.StaffMail{SendID: sendID, Player: player, SenderPlayer: senderID, Order: order, Expect: expect,
 		Actor: sess.identity, Reason: f.Reason}, economy.NowFunc())
 	if err != nil {
 		s.storeError(w, err)

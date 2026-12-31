@@ -601,3 +601,113 @@ func hasRoomCode(acc *store.Account, code string) bool {
 	}
 	return false
 }
+
+// TestMailSenderAvatarProfile verifies Postbox senderAvatar wire fields against the client parser
+// (sDataPostList::Post::ParserJSON / NaPostBoxUpDownCell::SetAvatarImage): live avatarId, name,
+// profile + obsProfileImagePath when the sender has a picture, omitted when they do not (never
+// an empty picture path, never bg), fallback to avatarId "0" if deleted, and staff mail never
+// hidden by block lists (unlike player gifts).
+func TestMailSenderAvatarProfile(t *testing.T) {
+	phaseEClock(t, time.Date(2026, time.December, 31, 21, 0, 0, 0, jst))
+	testutil.UseDatabase(t)
+	now := NowFunc()
+	recv := &store.Account{
+		Aid: "8101", Name: "Receiver", Gender: "FEMALE", AccessToken: "rtok",
+		Blocked: []string{"10"},
+	}
+	owner := &store.Account{
+		Aid: "10", Name: "OwnerLive", Gender: "FEMALE", AccessToken: "otok",
+		ProfileImage: store.ProfileImage{Image: "/lineplay/pr/10_1760000001", Bg: "profilebg/12.jpg"},
+	}
+	noPic := &store.Account{
+		Aid: "11", Name: "NoPic", Gender: "MALE", AccessToken: "ntok",
+	}
+	testutil.InstallAccounts(t, map[string]*store.Account{"rtok": recv, "otok": owner, "ntok": noPic})
+
+	store.AccountsMu.Lock()
+	// 1. Staff mail sent as aid 10 (has picture; receiver blocked aid 10, but staff mail keeps its message).
+	addMailLocked(recv, store.MailRow{Type: store.MailTypeGems, Amount: 100, Message: "Happy New Year!", Sender: "OldName", SenderAid: "10"}, 30, now)
+	// 2. Staff mail sent as aid 11 (no profile picture: must omit profile/obsProfileImagePath).
+	addMailLocked(recv, store.MailRow{Type: store.MailTypeGems, Amount: 50, Message: "From NoPic", Sender: "NoPic", SenderAid: "11"}, 30, now)
+	// 3. Staff mail from a deleted sender (aid 99999): falls back to avatarId "0" and saved Sender name.
+	addMailLocked(recv, store.MailRow{Type: store.MailTypeGems, Amount: 25, Message: "From Ghost", Sender: "Ghost", SenderAid: "99999"}, 30, now)
+	// 4. Player gift from aid 10 (Gift: true; receiver blocked aid 10 -> fromBlocked: true, message hidden).
+	addMailLocked(recv, store.MailRow{Type: store.MailTypeGems, Amount: 10, Message: "secret gift", Sender: "OwnerLive", SenderAid: "10", Gift: true}, 30, now)
+	if err := store.SaveLocked(nil, recv); err != nil {
+		store.AccountsMu.Unlock()
+		t.Fatal(err)
+	}
+	store.AccountsMu.Unlock()
+
+	rec := phaseECall(t, http.MethodGet, "/v4/postbox/list", "", "rtok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("postbox/list = %d %s", rec.Code, rec.Body.String())
+	}
+	items := phaseEJSON(t, rec)["result"].(map[string]any)["items"].([]any)
+	if len(items) != 4 {
+		t.Fatalf("items = %d, want 4", len(items))
+	}
+	// Newest first: [0]=gift from 10, [1]=deleted 99999, [2]=aid 11 noPic, [3]=staff mail from 10.
+	giftRow := items[0].(map[string]any)
+	if giftRow["fromBlocked"] != true || giftRow["content"] != "" {
+		t.Fatalf("blocked gift row: fromBlocked=%v content=%q", giftRow["fromBlocked"], giftRow["content"])
+	}
+	giftSender := giftRow["senderAvatar"].(map[string]any)
+	if giftSender["avatarId"] != "10" || giftSender["name"] != "OwnerLive" ||
+		giftSender["profile"] != "/lineplay/pr/10_1760000001" || giftSender["obsProfileImagePath"] != "/lineplay/pr/10_1760000001" {
+		t.Fatalf("gift senderAvatar = %v", giftSender)
+	}
+	if _, hasBg := giftSender["bg"]; hasBg {
+		t.Fatalf("senderAvatar must omit bg (404 trap): %v", giftSender)
+	}
+
+	ghostSender := items[1].(map[string]any)["senderAvatar"].(map[string]any)
+	if ghostSender["avatarId"] != "0" || ghostSender["name"] != "Ghost" {
+		t.Fatalf("deleted sender fallback = %v", ghostSender)
+	}
+	if _, hasProf := ghostSender["profile"]; hasProf {
+		t.Fatalf("deleted sender must omit profile: %v", ghostSender)
+	}
+
+	noPicSender := items[2].(map[string]any)["senderAvatar"].(map[string]any)
+	if noPicSender["avatarId"] != "11" || noPicSender["name"] != "NoPic" {
+		t.Fatalf("noPic sender = %v", noPicSender)
+	}
+	if _, hasProf := noPicSender["profile"]; hasProf {
+		t.Fatalf("noPic sender must omit profile: %v", noPicSender)
+	}
+	if _, hasObs := noPicSender["obsProfileImagePath"]; hasObs {
+		t.Fatalf("noPic sender must omit obsProfileImagePath: %v", noPicSender)
+	}
+
+	staffRow := items[3].(map[string]any)
+	if staffRow["fromBlocked"] != false || staffRow["content"] != "Happy New Year!" {
+		t.Fatalf("staff mail as blocked avatar must stay unblocked: fromBlocked=%v content=%q", staffRow["fromBlocked"], staffRow["content"])
+	}
+	staffSender := staffRow["senderAvatar"].(map[string]any)
+	if staffSender["avatarId"] != "10" || staffSender["name"] != "OwnerLive" ||
+		staffSender["profile"] != "/lineplay/pr/10_1760000001" || staffSender["obsProfileImagePath"] != "/lineplay/pr/10_1760000001" {
+		t.Fatalf("staff senderAvatar = %v", staffSender)
+	}
+
+	// Loopback POST /admin/mail accepts optional senderAid and refuses unknown senderAid.
+	postAdmin := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/admin/mail", strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:5555"
+		w := httptest.NewRecorder()
+		handleAdminMail(w, req)
+		return w
+	}
+	if w := postAdmin(`{"aid":"8101","senderAid":"99999","type":"gems","amount":5,"message":"bad"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("unknown senderAid = %d, want 400", w.Code)
+	}
+	if w := postAdmin(`{"aid":"8101","senderAid":"10","type":"gems","amount":5,"message":"hi from 10"}`); w.Code != http.StatusOK {
+		t.Fatalf("valid senderAid = %d %s", w.Code, w.Body.String())
+	}
+	store.AccountsMu.Lock()
+	last := recv.Mail[len(recv.Mail)-1]
+	store.AccountsMu.Unlock()
+	if last.SenderAid != "10" || last.Sender != "OwnerLive" {
+		t.Fatalf("admin mail row = %+v, want senderAid 10 OwnerLive", last)
+	}
+}

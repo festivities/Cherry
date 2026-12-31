@@ -44,10 +44,11 @@ func validMailType(t string) bool {
 
 // mailPostJSON is the native Post row. An item row names the item (productData = code, title =
 // its display name, itemType ROOM/DRESS picks the receive message) and points its picture at the
-// item's dp.png on the host the client called. blocked is the receiver's current Blocked list: a gift from a sender
-// on it goes out as fromBlocked, without its message (staff mail has no SenderAid).
-func mailPostJSON(m store.MailRow, blocked []string, host string) map[string]any {
-	row := m.PostRow(m.SenderAid != "" && slices.Contains(blocked, m.SenderAid))
+// item's dp.png on the host the client called. blocked is the receiver's current Blocked list: a player
+// gift from a sender on it goes out as fromBlocked, without its message; staff mail (m.Gift == false)
+// always keeps its message even when sent as an avatar.
+func mailPostJSON(m store.MailRow, blocked []string, sender *store.MailSenderAvatar, host string) map[string]any {
+	row := m.PostRow(m.Gift && m.SenderAid != "" && slices.Contains(blocked, m.SenderAid), sender)
 	if m.Type != store.MailTypeItem {
 		return row
 	}
@@ -165,9 +166,22 @@ func handleMailList(w http.ResponseWriter, r *http.Request) {
 	acc := store.SessionAccountLocked(r)
 	var rows []store.MailRow
 	var blocked []string
+	var senders map[string]*store.MailSenderAvatar
 	if acc != nil {
 		rows = liveMail(acc, NowFunc())
 		blocked = slices.Clone(acc.Blocked) // read under the lock, used after it
+		for _, m := range rows {
+			if m.SenderAid == "" || senders[m.SenderAid] != nil {
+				continue
+			}
+			if sa := store.AccountByAidLocked(m.SenderAid); sa != nil && sa.Aid != "" && sa.Aid != "0" {
+				if senders == nil {
+					senders = make(map[string]*store.MailSenderAvatar)
+				}
+				img, _, _ := sa.ProfileImage.Fields()
+				senders[m.SenderAid] = &store.MailSenderAvatar{Aid: sa.Aid, Name: sa.Name, Picture: img}
+			}
+		}
 	}
 	store.AccountsMu.Unlock()
 	if acc == nil {
@@ -176,7 +190,7 @@ func handleMailList(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]map[string]any, 0, len(rows))
 	for i := len(rows) - 1; i >= 0; i-- { // newest first
-		items = append(items, mailPostJSON(rows[i], blocked, r.Host))
+		items = append(items, mailPostJSON(rows[i], blocked, senders[rows[i].SenderAid], r.Host))
 	}
 	httpx.WriteObj(w, map[string]any{"result": map[string]any{
 		"nextCursor": "0", "previousCursor": "0", "totalCount": strconv.Itoa(len(items)), "items": items,
@@ -308,6 +322,7 @@ func handleAdminMail(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Aid         string `json:"aid"`
+		SenderAid   string `json:"senderAid"`
 		Type        string `json:"type"`
 		Amount      int64  `json:"amount"`
 		Item        string `json:"item"`
@@ -325,6 +340,15 @@ func handleAdminMail(w http.ResponseWriter, r *http.Request) {
 	}
 	store.AccountsMu.Lock()
 	defer store.AccountsMu.Unlock()
+	senderAid, senderName := "", MailSender()
+	if req.SenderAid != "" {
+		sa := store.AccountByAidLocked(req.SenderAid)
+		if sa == nil || sa.Aid == "" || sa.Aid == "0" || sa.Name == "" {
+			httpx.WriteJSON(w, http.StatusBadRequest, `{"errorCode":"400","errorMessage":"cherry: unknown sender avatar"}`)
+			return
+		}
+		senderAid, senderName = sa.Aid, sa.Name
+	}
 	var targets []*store.Account
 	if req.Aid == "all" {
 		for _, a := range store.AllAccountsLocked() {
@@ -344,7 +368,7 @@ func handleAdminMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prevs := snapshotAccounts(targets)
-	sent := DeliverMailLocked(targets, order.row(), order.days(), NowFunc())
+	sent := DeliverMailLocked(targets, order.rowAs(senderAid, senderName), order.days(), NowFunc())
 	if sent == 0 {
 		httpx.WriteJSON(w, http.StatusBadRequest, `{"errorCode":"400","errorMessage":"cherry: mailbox full"}`)
 		return

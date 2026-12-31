@@ -67,9 +67,40 @@ func (o MailOrder) item() string {
 	return ""
 }
 
-// row is the mailbox row of o (addMailLocked gives it its sequence number, its times and its expiry).
-func (o MailOrder) row() store.MailRow {
-	return store.MailRow{Type: o.Type, Amount: o.amount(), Item: o.item(), Message: o.Message, Sender: MailSender()}
+// rowAs is the mailbox row of o sent as senderAid/senderName (empty senderAid uses MailSender()).
+func (o MailOrder) rowAs(senderAid, senderName string) store.MailRow {
+	if senderAid == "" {
+		senderName = MailSender()
+	}
+	return store.MailRow{
+		Type: o.Type, Amount: o.amount(), Item: o.item(), Message: o.Message,
+		Sender: senderName, SenderAid: senderAid,
+	}
+}
+
+// row is the mailbox row of o with the default staff sender.
+func (o MailOrder) row() store.MailRow { return o.rowAs("", "") }
+
+// mailSenderLocked resolves player (a row id, >0) as a "Send as" avatar. Caller holds store.AccountsMu.
+func mailSenderLocked(player int64) (aid, name string, err error) {
+	if player <= 0 {
+		return "", MailSender(), nil
+	}
+	acc := store.PlayerAccountLocked(player)
+	if acc == nil {
+		return "", "", store.ErrNoPlayer
+	}
+	if acc.Aid == "" || acc.Aid == "0" || acc.Name == "" {
+		return "", "", fmt.Errorf("%w: player #%d has no avatar to send as", store.ErrBadInput, player)
+	}
+	return acc.Aid, acc.Name, nil
+}
+
+// MailSenderAccount validates player (a row id) as a "Send as" avatar and returns its avatar id and name.
+func MailSenderAccount(player int64) (aid, name string, err error) {
+	store.AccountsMu.Lock()
+	defer store.AccountsMu.Unlock()
+	return mailSenderLocked(player)
 }
 
 // DeliverMailLocked appends row to the mailbox of each account in targets, expiring in days from now. A full mailbox gets nothing.
@@ -177,11 +208,13 @@ func MailRecipients(player int64, order MailOrder) (int, error) {
 	return len(targets), nil
 }
 
-// StaffMail is one staff send: its order, its target (the player's row id, or 0 for every account), the send id the form carried,
+// StaffMail is one staff send: its order, its target (the player's row id, or 0 for every account), optional
+// SenderPlayer (a row id to send as that player's avatar; 0 = default staff sender), the send id the form carried,
 // the reason and the actor, and Expect, the recipients the reviewer was shown.
 type StaffMail struct {
 	SendID        string
 	Player        int64
+	SenderPlayer  int64
 	Order         MailOrder
 	Expect        int
 	Actor, Reason string
@@ -204,6 +237,10 @@ func SendStaffMail(m StaffMail, now time.Time) (rec store.MailSend, sent bool, e
 	if kept, found, err := store.MailSendLocked(m.SendID); err != nil || found {
 		return kept, false, err
 	}
+	senderAid, senderName, err := mailSenderLocked(m.SenderPlayer)
+	if err != nil {
+		return store.MailSend{}, false, err
+	}
 	targets, err := mailTargetsLocked(m.Player, m.Order)
 	if err != nil {
 		return store.MailSend{}, false, err
@@ -217,7 +254,7 @@ func SendStaffMail(m StaffMail, now time.Time) (rec store.MailSend, sent bool, e
 			store.ErrBadInput, len(targets), m.Expect)
 	}
 	prevs := snapshotAccounts(targets)
-	sentTo := DeliverMailLocked(targets, m.Order.row(), m.Order.days(), now)
+	sentTo := DeliverMailLocked(targets, m.Order.rowAs(senderAid, senderName), m.Order.days(), now)
 	if sentTo == 0 {
 		return store.MailSend{}, false, fmt.Errorf("%w: every mailbox is full", store.ErrBadInput)
 	}
@@ -225,6 +262,7 @@ func SendStaffMail(m StaffMail, now time.Time) (rec store.MailSend, sent bool, e
 		SendID: m.SendID, Created: now.UTC().Format(time.RFC3339), Actor: m.Actor, Target: target,
 		Recipients: int64(sentTo), Skipped: int64(len(targets) - sentTo), Kind: m.Order.Type, Amount: m.Order.amount(),
 		Item: m.Order.item(), Message: m.Order.Message, ExpiresDays: int64(m.Order.days()), Reason: reason,
+		SenderAid: senderAid, SenderName: senderName,
 	}
 	if err := store.SaveMailSendLocked(rec, targets...); err != nil {
 		restoreAccounts(targets, prevs)
@@ -236,7 +274,7 @@ func SendStaffMail(m StaffMail, now time.Time) (rec store.MailSend, sent bool, e
 	}
 	go func() { // after the unlock; a mail to everyone writes to every player online
 		for _, aid := range aids {
-			store.PushNewsAlert(aid, store.NewsAlert{Type: "POSTBOX_RECEIVE", ActorName: MailSender()})
+			store.PushNewsAlert(aid, store.NewsAlert{Type: "POSTBOX_RECEIVE", Actor: senderAid, ActorName: senderName})
 		}
 	}()
 	return rec, true, nil

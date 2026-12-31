@@ -29,6 +29,9 @@ type MailSend struct {
 	Message     string
 	ExpiresDays int64
 	Reason      string
+	// SenderAid and SenderName are recorded in the audit detail when staff mail was sent as a player's avatar (no schema change).
+	SenderAid  string
+	SenderName string
 }
 
 // MailSendLocked returns the send kept under sendID, and whether there is one. Caller holds AccountsMu, so a check and the send
@@ -60,6 +63,10 @@ func SaveMailSendLocked(rec MailSend, accs ...*Account) error {
 	detail := map[string]any{
 		"send": rec.SendID, "recipients": rec.Recipients, "skipped": rec.Skipped, "kind": rec.Kind,
 		"amount": rec.Amount, "item": rec.Item, "expires_days": rec.ExpiresDays, "message_bytes": len(rec.Message), "reason": rec.Reason,
+	}
+	if rec.SenderAid != "" {
+		detail["sender_aid"] = rec.SenderAid
+		detail["sender_name"] = rec.SenderName
 	}
 	audit := staffAudit{rec.Actor, "mail", rec.Target, detail}
 	extra := func(tx *sql.Tx) error {
