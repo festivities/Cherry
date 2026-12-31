@@ -1,6 +1,7 @@
 package lpn
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,11 @@ import (
 	"cherry/internal/opdata"
 	"cherry/internal/testutil"
 )
+
+// Tests run off season whatever today is, so a LINE City joiner gets no countdown frames; the tests below set their own time.
+func init() {
+	countdownNow = func() time.Time { return time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC) }
+}
 
 func freezeCountdownNow(t *testing.T, initial time.Time) func(time.Time) {
 	t.Helper()
@@ -73,6 +79,36 @@ func decodeEventNotify(t *testing.T, body []byte) (eventType uint64, sound strin
 		t.Fatalf("malformed event notify: %x", body)
 	}
 	return eventType, sound
+}
+
+// expectCountdownResync reads the update that sets a running billboard timer: status 0, then 1 with the same time.
+func (c *sqClient) expectCountdownResync(now, target time.Time) {
+	c.t.Helper()
+	id, body := c.read()
+	if id != squareRcNotifyNpcUpdate {
+		c.t.Fatalf("resync msgid = %d, want %d", id, squareRcNotifyNpcUpdate)
+	}
+	if n := len(squareRepeated(c.t, body, 1)); n != 2 {
+		c.t.Fatalf("resync has %d NPCs, want 2", n)
+	}
+	for i := range 2 {
+		_, _, _, _, vals := decodeCountdownNpcValues(c.t, squareFirstInteriorNpc(c.t, body, i))
+		if want := []uint64{uint64(i), uint64(now.Unix()), 0, uint64(target.Unix())}; !slices.Equal(vals, want) {
+			c.t.Fatalf("resync NPC %d = %v, want %v", i, vals, want)
+		}
+	}
+}
+
+// expectEvent reads one begin (37) or end (38) event.
+func (c *sqClient) expectEvent(msgid uint16, event uint64) {
+	c.t.Helper()
+	id, body := c.read()
+	if id != msgid {
+		c.t.Fatalf("event msgid = %d, want %d", id, msgid)
+	}
+	if ev, snd := decodeEventNotify(c.t, body); ev != event || snd != "fx_happynewyear.ogg" {
+		c.t.Fatalf("event %d = (%d, %q), want (%d, fx_happynewyear.ogg)", msgid, ev, snd, event)
+	}
 }
 
 // TestCountdownValidation verifies data/countdown.json decodes cleanly and bad operator edits are refused.
@@ -223,14 +259,8 @@ func TestCountdownFullLifecycle(t *testing.T) {
 	for i, mid := range mids {
 		// Enter countdown window [mid - 15s, mid): BeginEvent(9, fx_happynewyear.ogg).
 		setNow(mid.Add(-15 * time.Second))
-		id, body = a.read()
-		if id != squareRcNotifyBeginEvent {
-			t.Fatalf("tz[%d] begin msgid = %d, want %d", i, id, squareRcNotifyBeginEvent)
-		}
-		ev, snd := decodeEventNotify(t, body)
-		if ev != squareEventCountDown || snd != "fx_happynewyear.ogg" {
-			t.Fatalf("tz[%d] begin = (%d, %q), want (9, fx_happynewyear.ogg)", i, ev, snd)
-		}
+		a.expectCountdownResync(mid.Add(-15*time.Second), target)
+		a.expectEvent(squareRcNotifyBeginEvent, squareEventCountDown)
 
 		// Late joiner during Tokyo countdown gets BeginEvent(9) right after relaystart (+ highfive).
 		var b *sqClient
@@ -245,22 +275,19 @@ func TestCountdownFullLifecycle(t *testing.T) {
 			if hid, _ := a.read(); hid != squareRcHighFiveTargetList {
 				t.Fatalf("highfive on a = %d, want %d", hid, squareRcHighFiveTargetList)
 			}
-			// Late joiner b receives BeginEvent(9) right after relaystart/highfive.
-			bid, bbody := b.read()
-			if bid != squareRcNotifyBeginEvent {
-				t.Fatalf("late countdown joiner msgid = %d, want %d", bid, squareRcNotifyBeginEvent)
-			}
-			if bev, bsnd := decodeEventNotify(t, bbody); bev != squareEventCountDown || bsnd != "fx_happynewyear.ogg" {
-				t.Fatalf("late countdown joiner = (%d, %q)", bev, bsnd)
-			}
+			// Late joiner b gets the time after its map load and BeginEvent(9) right after relaystart/highfive.
+			b.expectCountdownResync(mid.Add(-5*time.Second), target)
+			b.expectEvent(squareRcNotifyBeginEvent, squareEventCountDown)
 		}
 
-		// Enter fireworks window [mid, mid + 12s): no extra BeginEvent for existing players; late joiner during Taipei gets BeginEvent(4).
+		// Enter fireworks window [mid, mid + 12s): BeginEvent(4) for everyone; a late joiner during Taipei gets it too.
 		setNow(mid.Add(2 * time.Second))
+		a.expectEvent(squareRcNotifyBeginEvent, squareEventFireworkNewYear)
+		if b != nil {
+			b.expectEvent(squareRcNotifyBeginEvent, squareEventFireworkNewYear)
+		}
 		var c *sqClient
 		if i == 1 {
-			// Wait a tick so scheduler advances phase[1] -> fireworks before c joins.
-			time.Sleep(30 * time.Millisecond)
 			c = newSqClientIn(t, rooms, 3)
 			c.joinTheme(7103, squareCityThemeID)
 			if aid, _ := a.read(); aid != 2 {
@@ -269,31 +296,19 @@ func TestCountdownFullLifecycle(t *testing.T) {
 			if hid, _ := a.read(); hid != squareRcHighFiveTargetList {
 				t.Fatalf("highfive on a = %d, want %d", hid, squareRcHighFiveTargetList)
 			}
-			cid, cbody := c.read()
-			if cid != squareRcNotifyBeginEvent {
-				t.Fatalf("late firework joiner msgid = %d, want %d", cid, squareRcNotifyBeginEvent)
-			}
-			if cev, csnd := decodeEventNotify(t, cbody); cev != squareEventFireworkNewYear || csnd != "fx_happynewyear.ogg" {
-				t.Fatalf("late firework joiner = (%d, %q)", cev, csnd)
-			}
+			c.expectCountdownResync(mid.Add(2*time.Second), target)
+			c.expectEvent(squareRcNotifyBeginEvent, squareEventFireworkNewYear)
 		}
 
 		// Finish fireworks at mid + 12s: EndEvent(9) + EndEvent(4) broadcast to everyone in the room.
 		setNow(mid.Add(12 * time.Second))
-		expectEnd := func(cl *sqClient, who string) {
-			for _, wantEv := range []uint64{squareEventCountDown, squareEventFireworkNewYear} {
-				eid, ebody := cl.read()
-				if eid != squareRcNotifyEndEvent {
-					t.Fatalf("tz[%d] %s end msgid = %d, want %d", i, who, eid, squareRcNotifyEndEvent)
-				}
-				if ev, snd := decodeEventNotify(t, ebody); ev != wantEv || snd != "fx_happynewyear.ogg" {
-					t.Fatalf("tz[%d] %s end = (%d, %q), want (%d, fx_happynewyear.ogg)", i, who, ev, snd, wantEv)
-				}
-			}
+		expectEnd := func(cl *sqClient) {
+			cl.expectEvent(squareRcNotifyEndEvent, squareEventCountDown)
+			cl.expectEvent(squareRcNotifyEndEvent, squareEventFireworkNewYear)
 		}
-		expectEnd(a, "a")
+		expectEnd(a)
 		if b != nil {
-			expectEnd(b, "b")
+			expectEnd(b)
 			b.send(4, nil)
 			b.expect(4, pbVar(nil, 1, 0))
 			if did, _ := a.read(); did != 3 {
@@ -301,7 +316,7 @@ func TestCountdownFullLifecycle(t *testing.T) {
 			}
 		}
 		if c != nil {
-			expectEnd(c, "c")
+			expectEnd(c)
 			c.send(4, nil)
 			c.expect(4, pbVar(nil, 1, 0))
 			if did, _ := a.read(); did != 3 {
@@ -328,4 +343,38 @@ func TestCountdownFullLifecycle(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("countdown goroutine did not stop when room emptied")
 	}
+}
+
+// TestCountdownLayerNeverLocksAClient: the countdown layer locks the whole screen until the client's own timer reaches 0,
+// so a player who joins in the last seconds, or whose billboard runs to another target, gets no BeginEvent(9).
+func TestCountdownLayerNeverLocksAClient(t *testing.T) {
+	testutil.InstallAccounts(t, withLoginAccounts(nil, 7201, 7202))
+	fastCountdownTick(t)
+	target := time.Date(2027, time.January, 1, 5, 0, 0, 0, time.UTC)
+	tokyo := ActiveCountdown().TimezoneMidnights(target)[0]
+
+	// Joined 4 s before Tokyo's midnight: the time, no countdown layer, then the fireworks at 0.
+	setNow := freezeCountdownNow(t, tokyo.Add(-4*time.Second))
+	late := newSqClientIn(t, &squareRooms{}, 1)
+	late.joinTheme(7201, squareCityThemeID)
+	late.expectCountdownResync(tokyo.Add(-4*time.Second), target)
+	setNow(tokyo)
+	late.expectEvent(squareRcNotifyBeginEvent, squareEventFireworkNewYear)
+
+	// A target published while the player is in the room: that client's timer still runs to the old one.
+	setNow(tokyo.Add(-time.Hour))
+	old := newSqClientIn(t, &squareRooms{}, 2)
+	old.joinTheme(7202, squareCityThemeID)
+	old.expectCountdownResync(tokyo.Add(-time.Hour), target)
+	moved := target.Add(-time.Hour + 14*time.Second) // Tokyo's midnight comes in 14 s
+	raw := strings.Replace(string(data.CountdownJSON), `"override_target_utc": ""`, `"override_target_utc": "`+moved.Format(time.RFC3339)+`"`, 1)
+	if _, err := opdata.Swap("countdown.json", 1, []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(countdownFile.Reset)
+	if id, _ := old.read(); id != squareRcNotifyNpcUpdate {
+		t.Fatalf("changed target msgid = %d, want %d", id, squareRcNotifyNpcUpdate)
+	}
+	setNow(tokyo.Add(-time.Hour + 14*time.Second)) // the new target's fireworks
+	old.none()
 }

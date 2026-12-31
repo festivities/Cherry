@@ -23,8 +23,9 @@ import (
 //   - Billboard NPC: an _SQInteriorNpc in rc_room_enter_res.NpcList (and updated live by rc_notify_npc_update msgid 44,
 //     {1: repeated NPCEnum}) with TellusEventID (field 25) = 1 (QuestEvent_HappyNewYearCount) and 4 unpacked varint64
 //     TellusEventValue (field 26) entries: [status, currentTime, prevCount(0), targetTime].
-//     NpcIndex 0x3010005 hits default: in NaWorldInteriorManager::Create (0x18e4710) and UpdateInteriorNPCInfo (0x185ea48),
-//     which registers/updates the QuestEventHandler without spawning a duplicate map object in NaObjectInteriorManager.
+//     NpcIndex 0x3010005 hits default: in NaWorldInteriorManager::Create (0x18e4710), which spawns no map object and
+//     ends in AddQuestEventInterior; msgid 44 reaches the handler through NaWorldInteriorManager::MsgProc 12552 ->
+//     QuestEventInteriorMap::UpdateQuestEventInterior (0x2262f9c).
 //   - Status values (QuestEvent_HappyNewYearCount::Active 0x21ca930):
 //     0 = looping "3rd_anniversary/02_newyear_display_1" ("Get Ready! New Year's Countdown")
 //     1 = live 4-city ticking timers (UIResource/square_event_2016.plist)
@@ -33,6 +34,15 @@ import (
 //     [+9 Tokyo/Seoul, +8 Taipei/Beijing, +7 Bangkok, -5 New York].
 //     Each city computes remaining = (targetTime - currentTime) - elapsed - 3600*(tz + 5), so targetTime is New York
 //     midnight (Jan 1 00:00:00 EST = Jan 1 05:00:00 UTC). Hours are 2 digits (00..99).
+//   - elapsed is frame time summed by NaWorldTimerDisplay::update since the billboard was made, which is after the map
+//     load, from the currentTime of the enter before it; it also stands still while the app is in the background. So the
+//     timer runs late by the load, and the server's EndEvent would cut the show short or come before it. The clock is
+//     sent again after the relaystart (ReceiveMapLoadComplete 0x18ffe94 makes the NPCs, then sends it) and before every
+//     countdown (squareCountdownResync). targetTime is read only when the billboard is made: after a changed target a
+//     player must enter again.
+//   - NaCountDownLayer holds a full-screen touch lock (InitTouchLockButton 0x1df5a08) and only the client's own timer
+//     reaching 0 takes it away; EndEvent(9) does not. So BeginEvent(9) goes only to a client whose billboard timer runs
+//     to the same target (squarePlayer.billboard), and never in the last countdownMinLead.
 //   - Per-timezone celebration sequence (dispatch_tables.tsv: 37 rc_notify_begin_event, 38 rc_notify_end_event):
 //     1. At midnight - leadSec (default T-15s): broadcast BeginEvent(EventType=9 NaCountDownEvent, SoundName).
 //     Client creates NaCountDownLayer (looping firework_3rd_hny/07_count_bg_ef) and stores SoundName.
@@ -41,6 +51,8 @@ import (
 //     3. At T=0: NaWorldTimerDisplay::update fires 12314(0) -> NaCountDownLayer::PlayCountDown(0) (0x1ed687c) hides
 //     NaCountDownLayer and locally starts BeginEvent(EventType=4 NaHappyNewyearFireworkEvent, SoundName), which
 //     plays firework_3rd_hny/05_firework_2016 (7.80s) and OnPlaySquareSound(SoundName, 1) (8.19s, pauses BGM).
+//     The server sends BeginEvent(4) to everyone at T=0 too: a client that has the event ignores it
+//     (IsEnableWorldSquareEvent 0x18bf950), one that joined in the last seconds gets its fireworks.
 //     4. At midnight + fireworkSec (default T+12s): broadcast EndEvent(9, SoundName) + EndEvent(4, SoundName) so
 //     NaFireworkLayer::StopFireWorkAnimaion calls OnPlaySquareSound(SoundName, 0) and restores Square BGM
 //     (covering both players who started in countdown and late joiners who received BeginEvent(4) directly).
@@ -65,6 +77,10 @@ const (
 
 // countdownTZOffsets matches NaWorldTimerDisplay+304 ([+9 Tokyo, +8 Taipei, +7 Bangkok, -5 New York]).
 var countdownTZOffsets = [4]int{9, 8, 7, -5}
+
+// countdownMinLead is the least time left at which a client still gets the countdown layer: a slow first frame after the map
+// load may skip its last seconds, and then nothing would take the touch lock away.
+const countdownMinLead = 5 * time.Second
 
 // countdownTickEvery is how often a LINE City countdown room checks for phase/status edges. Tests shorten it.
 var (
@@ -205,14 +221,15 @@ func squareCountdownNpc(status uint64, currentTime, targetTime int64) []byte {
 	return npc
 }
 
-// squareCountdownNpcEntry wraps squareCountdownNpc in NPCEnumList{1: NPCEnum{2: npc}} for rc_room_enter_res.
-func squareCountdownNpcEntry(status uint64, currentTime, targetTime int64) []byte {
-	return pbLen(nil, 1, pbLen(nil, 2, squareCountdownNpc(status, currentTime, targetTime)))
-}
+// squareNpcEntry is one {1: NPCEnum{2: npc}}: an entry of rc_room_enter_res.NpcList and of rc_notify_npc_update (msgid 44).
+func squareNpcEntry(npc []byte) []byte { return pbLen(nil, 1, pbLen(nil, 2, npc)) }
 
-// squareNpcUpdateBody encodes SQUARE::rc_notify_npc_update (msgid 44): {1: repeated NPCEnum{2: npc}}.
-func squareNpcUpdateBody(npc []byte) []byte {
-	return pbLen(nil, 1, pbLen(nil, 2, npc))
+// squareCountdownResync is the rc_notify_npc_update that sets a running billboard timer to now. The client reads the clock
+// only when the status changes (QuestEvent_HappyNewYearCount::UpdateInfo 0x21c42e4; twice at most without a change), so
+// the update holds status 0 and then 1: both are applied in one pass, before the next frame.
+func squareCountdownResync(now time.Time, target int64) []byte {
+	return append(squareNpcEntry(squareCountdownNpc(squareCountdownStatusBefore, now.Unix(), target)),
+		squareNpcEntry(squareCountdownNpc(squareCountdownStatusActive, now.Unix(), target))...)
 }
 
 // squareEventNotifyBody encodes SQUARE::rc_notify_begin_event (37) and rc_notify_end_event (38):
@@ -248,10 +265,20 @@ func (r *squareRoom) stopCountdownLocked() {
 	}
 }
 
-// countdownRelayStarted starts the room's countdown scheduler (when on a countdown-capable LINE City map)
-// and catches up a late joiner who arrived after a timezone's BeginEvent was already broadcast.
+// npcList is squareRooms.npcList for this session's enter. It notes the target of the countdown billboard in the list.
+func (s *squareSession) npcList(sq Square, roomNo uint64, secret bool) []byte {
+	s.billboard = 0
+	if cfg := ActiveCountdown(); sq.Theme == squareCityThemeID && cfg.ActiveForMap(sq.Map) {
+		s.billboard = cfg.TargetTime(countdownNow()).Unix()
+	}
+	return s.rooms.npcList(sq, roomNo, secret)
+}
+
+// countdownRelayStarted starts the room's countdown scheduler (when on a countdown-capable LINE City map), sets the
+// player's billboard timer to the time after the map load and catches up a late joiner who arrived after a timezone's
+// BeginEvent was already broadcast.
 func (s *squareSession) countdownRelayStarted() {
-	if s.room == nil || s.player == nil || s.room.theme != squareCityThemeID {
+	if s.room == nil || s.player == nil || s.room.theme != squareCityThemeID || s.player.billboard == 0 {
 		return
 	}
 	cfg := ActiveCountdown()
@@ -264,18 +291,21 @@ func (s *squareSession) countdownRelayStarted() {
 	if sc == nil {
 		return
 	}
-	// Read the scheduler's published phase so a joiner right on the lead boundary never gets a double BeginEvent.
+	// The scheduler may send the same BeginEvent at the same moment; the client ignores the second one.
 	sc.mu.Lock()
-	phases := sc.phases
-	status := sc.status
+	phases, status, target := sc.phases, sc.status, sc.targetUnix
 	sc.mu.Unlock()
-	if status != squareCountdownStatusActive {
+	if status != squareCountdownStatusActive || s.player.billboard != target {
 		return
 	}
-	for _, ph := range phases {
+	s.player.send(s.logger, squareRcNotifyNpcUpdate, squareCountdownResync(now, target))
+	mids := cfg.TimezoneMidnights(time.Unix(target, 0))
+	for i, ph := range phases {
 		switch ph {
 		case countdownPhaseCountdown:
-			s.player.send(s.logger, squareRcNotifyBeginEvent, squareEventNotifyBody(squareEventCountDown, cfg.Sound))
+			if mids[i].Sub(now) >= countdownMinLead {
+				s.player.send(s.logger, squareRcNotifyBeginEvent, squareEventNotifyBody(squareEventCountDown, cfg.Sound))
+			}
 			return
 		case countdownPhaseFireworks:
 			s.player.send(s.logger, squareRcNotifyBeginEvent, squareEventNotifyBody(squareEventFireworkNewYear, cfg.Sound))
@@ -342,6 +372,7 @@ func (r *squareRoom) runCountdown(logger *log.Logger, sc *squareCountdown, mapSt
 			type broadcastFrame struct {
 				msgid uint16
 				body  []byte
+				all   bool // to the whole room, not only to the players whose timer runs to the current target
 			}
 			var sends []broadcastFrame
 
@@ -361,7 +392,7 @@ func (r *squareRoom) runCountdown(logger *log.Logger, sc *squareCountdown, mapSt
 					}
 				}
 				npc := squareCountdownNpc(status, now.Unix(), targetUnix)
-				sends = append(sends, broadcastFrame{squareRcNotifyNpcUpdate, squareNpcUpdateBody(npc)})
+				sends = append(sends, broadcastFrame{squareRcNotifyNpcUpdate, squareNpcEntry(npc), true})
 			} else {
 				mids := cfg.TimezoneMidnights(target)
 				for i, mid := range mids {
@@ -373,22 +404,24 @@ func (r *squareRoom) runCountdown(logger *log.Logger, sc *squareCountdown, mapSt
 					sc.phases[i] = next
 					switch next {
 					case countdownPhaseCountdown:
-						if status == squareCountdownStatusActive {
+						if status == squareCountdownStatusActive && mid.Sub(now) >= countdownMinLead {
 							logger.Printf("SQUARE countdown begin room=%d tz=%+d sound=%s", r.number, countdownTZOffsets[i], cfg.Sound)
-							sends = append(sends, broadcastFrame{squareRcNotifyBeginEvent, squareEventNotifyBody(squareEventCountDown, cfg.Sound)})
+							sends = append(sends,
+								broadcastFrame{squareRcNotifyNpcUpdate, squareCountdownResync(now, targetUnix), false},
+								broadcastFrame{squareRcNotifyBeginEvent, squareEventNotifyBody(squareEventCountDown, cfg.Sound), false},
+							)
 						}
 					case countdownPhaseFireworks:
-						// Clients already in countdown auto-start EventType 4 at T=0; push directly only on jump from idle.
-						if prev == countdownPhaseIdle && status == squareCountdownStatusActive {
+						if status == squareCountdownStatusActive {
 							logger.Printf("SQUARE countdown firework room=%d tz=%+d sound=%s", r.number, countdownTZOffsets[i], cfg.Sound)
-							sends = append(sends, broadcastFrame{squareRcNotifyBeginEvent, squareEventNotifyBody(squareEventFireworkNewYear, cfg.Sound)})
+							sends = append(sends, broadcastFrame{squareRcNotifyBeginEvent, squareEventNotifyBody(squareEventFireworkNewYear, cfg.Sound), false})
 						}
 					case countdownPhaseDone:
 						if prev == countdownPhaseCountdown || prev == countdownPhaseFireworks {
 							logger.Printf("SQUARE countdown end room=%d tz=%+d sound=%s", r.number, countdownTZOffsets[i], cfg.Sound)
 							sends = append(sends,
-								broadcastFrame{squareRcNotifyEndEvent, squareEventNotifyBody(squareEventCountDown, cfg.Sound)},
-								broadcastFrame{squareRcNotifyEndEvent, squareEventNotifyBody(squareEventFireworkNewYear, cfg.Sound)},
+								broadcastFrame{squareRcNotifyEndEvent, squareEventNotifyBody(squareEventCountDown, cfg.Sound), true},
+								broadcastFrame{squareRcNotifyEndEvent, squareEventNotifyBody(squareEventFireworkNewYear, cfg.Sound), true},
 							)
 						}
 					}
@@ -397,13 +430,17 @@ func (r *squareRoom) runCountdown(logger *log.Logger, sc *squareCountdown, mapSt
 					sc.status = status
 					logger.Printf("SQUARE countdown status room=%d status=%d target=%d", r.number, status, targetUnix)
 					npc := squareCountdownNpc(status, now.Unix(), targetUnix)
-					sends = append(sends, broadcastFrame{squareRcNotifyNpcUpdate, squareNpcUpdateBody(npc)})
+					sends = append(sends, broadcastFrame{squareRcNotifyNpcUpdate, squareNpcEntry(npc), true})
 				}
 			}
 			sc.mu.Unlock()
 
 			for _, f := range sends {
-				r.broadcast(logger, nil, f.msgid, f.body)
+				for _, p := range r.members(nil) {
+					if f.all || p.billboard == targetUnix {
+						p.send(logger, f.msgid, f.body)
+					}
+				}
 			}
 		}
 	}
