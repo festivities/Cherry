@@ -49,11 +49,14 @@ import (
 //	gift_shop          {best, premium, daily}: Gift Shop rows per tab (giftshop.go), each 0 to 500: the most-wished
 //	                   items (BEST tab), a daily pick of animated items (PREMIUM tab) and a daily pick of the rest,
 //	                   after the day's deals; absent = 20/40/120 (an older override file)
+//	exclude            optional list of sellable item codes hidden from all shops, daily deals, wishlists and buy
+//	                   endpoints (still priceable for recycle/inventory and grantable via staff mail or calendars)
 //	clothing_names     {letters: name}, room_names {category code: name}: the names Cherry shows
 //	face_tickets[]     {code, tickets, standard, price, name}: Face Shop ticket packs sold for Gems
 //	                   (price 0 to standard; standard at least 1)
 type Prices struct {
 	opdata.Provenance
+	Exclude         []string          `json:"exclude,omitempty"`
 	ClothingPrices  map[string]int64  `json:"clothing_prices"`
 	InteriorPrice   int64             `json:"interior_price"`
 	InteriorPrices  map[string]int64  `json:"interior_prices"`
@@ -70,6 +73,7 @@ type Prices struct {
 	ClothingNames   map[string]string `json:"clothing_names"`
 	RoomNames       map[string]string `json:"room_names"`
 	FaceTickets     []FaceTicket      `json:"face_tickets"`
+	excludeSet      map[string]bool
 }
 
 // FaceTicket is one Face Shop ticket pack, bought with Gems (the client never sends a price).
@@ -143,7 +147,26 @@ func checkPrices(p *Prices) error {
 		}
 		seen[t.Code] = true
 	}
+	p.excludeSet = make(map[string]bool, len(p.Exclude))
+	for _, code := range p.Exclude {
+		if _, ok := itemcode.ID(code); !ok {
+			return fmt.Errorf("exclude: %q is not a sellable item code", code)
+		}
+		if _, kind := classifyWith(p, code); kind == 0 {
+			return fmt.Errorf("exclude: %q is not a sellable item code", code)
+		}
+		p.excludeSet[code] = true
+	}
 	return nil
+}
+
+// shopExcluded reports whether code is in prices.json's exclude list (hidden from shops and daily deals).
+func shopExcluded(code string) bool {
+	p := ActivePrices()
+	if p.excludeSet != nil {
+		return p.excludeSet[code]
+	}
+	return slices.Contains(p.Exclude, code)
 }
 
 // checkCategoryMap checks a {letters: Gems} table: two capital letters per key, no negative price.
@@ -169,10 +192,13 @@ const (
 // classify returns the Gem base price and shop kind of a code (kind 0 = not sellable:
 // faces, which the Face Shop sells, and anything the server cannot classify).
 func classify(code string) (base int64, kind byte) {
+	return classifyWith(ActivePrices(), code)
+}
+
+func classifyWith(p *Prices, code string) (base int64, kind byte) {
 	if len(code) != 9 {
 		return 0, 0
 	}
-	p := ActivePrices()
 	switch code[:2] {
 	case "CU", "CA":
 		if v, ok := p.ClothingPrices[code[2:4]]; ok {
@@ -602,6 +628,9 @@ func handleShopList(kind byte) http.HandlerFunc {
 			// reachable by a link argument and lists everything. ponytail: the toys (UTOY) ride in the Dog tab.
 			owned, _, _ := requesterOwned(r)
 			for _, mp := range c.miniPetPairs() {
+				if shopExcluded(mp.pet.Code) || shopExcluded(mp.item.Code) {
+					continue
+				}
 				if cat == "UPETINT" || cat == "UDOGINT" && (mp.pet.Catg == "UDOG" || mp.pet.Catg == "UTOY") ||
 					cat == "UCATINT" && mp.pet.Catg == "UCAT" || cat == "URIDEINT" && mp.pet.Catg == "URIDE" {
 					rows = append(rows, miniPetRow(mp, owned[mp.item.Code], deals, now))

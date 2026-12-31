@@ -456,7 +456,7 @@ func miniPetBuy(w http.ResponseWriter, r *http.Request, raw []byte, req shopBuyR
 	cash := false
 	for i, it := range req.Items {
 		pet, ok := MiniPetOfItem(it.ItemCode)
-		if !ok || c.minipetItem(it.ItemCode) == nil {
+		if !ok || c.minipetItem(it.ItemCode) == nil || shopExcluded(pet) || shopExcluded(it.ItemCode) {
 			shopError(w, r, raw, errUnknown, "unknown item")
 			return
 		}

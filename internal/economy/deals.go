@@ -44,6 +44,9 @@ func drawDeals(now time.Time) dealSet {
 	for _, list := range [][]shopItem{c.fashion, c.interior} {
 		var cands []dealRanked
 		for _, it := range list {
+			if shopExcluded(it.Code) {
+				continue // excluded items never become deals
+			}
 			if limited, _, _ := limitedSale(it.Code, now); limited {
 				continue // limited items never become deals, whatever their window
 			}

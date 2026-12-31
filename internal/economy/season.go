@@ -357,8 +357,12 @@ func (s calSchedule) endIn(year int) time.Time {
 	return time.Date(year, time.Month(s.End/100), s.End%100+1, attendDayStartHour, 0, 0, 0, jst)
 }
 
-// onSale reports whether a catalog code is listed and buyable at now: limited items only inside their window.
+// onSale reports whether a catalog code is listed and buyable at now: prices.json's exclude list hides it
+// from all shops, and limited items are on sale only inside their window.
 func onSale(code string, now time.Time) bool {
+	if shopExcluded(code) {
+		return false
+	}
 	limited, open, _ := limitedSale(code, now)
 	return !limited || open
 }
