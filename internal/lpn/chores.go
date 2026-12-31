@@ -78,24 +78,12 @@ func tlupChoreDoneBody(name string, r economy.ChoreReward) []byte {
 	return pbLen(nil, 1, pbLen(nil, 1, command))
 }
 
-// tlupChoreGoalBody is command 109, the popup of a finished daily chore.
+// tlupChoreGoalBody is command 109, the popup of a finished daily chore. Never for a craving: the client has no such popup,
+// and opens one without the animation that closes it (type -1, NaQuestCompletePopupLayer::ShowEffectAnimation 0x2210098).
 func tlupChoreGoalBody(name string, gems int64) []byte {
 	command := pbLen(pbVar(nil, 2, tlupQuestCommandChoreGoal), 3, tlupParamStr("quest_name", name))
 	command = pbLen(command, 3, tlupParamInt("gem_reward", gems))
 	return pbLen(nil, 1, pbLen(nil, 1, command))
-}
-
-// choreGemsDrawn are the amounts the client has a picture of for the effect over the avatar (NaQuestManager's constructor
-// 0x2264fa8). For another amount it plays the effect without a number.
-var choreGemsDrawn = []int64{5, 10, 60, 110, 300}
-
-// groupedNumber is n with a comma between the thousands.
-func groupedNumber(n int64) string {
-	s := strconv.FormatInt(n, 10)
-	for i := len(s) - 3; i > 0; i -= 3 {
-		s = s[:i] + "," + s[i:]
-	}
-	return s
 }
 
 // handleRoomEvent answers one room event of aid on its TLUP session: an enter shows the room's chores, a finished chore is
@@ -136,15 +124,13 @@ func handleRoomEvent(conn *lockedConn, session [8]byte, aid uint64, ev tlupEvent
 		return err
 	}
 	paid := r.Gems + r.GoalGems
-	switch {
-	case paid == 0:
+	if paid == 0 {
 		return nil
-	case r.Complete:
-		return send(tlupChoreGoalBody(name, paid)) // names the Gems and refreshes the balance itself
-	case !slices.Contains(choreGemsDrawn, paid):
-		PushNotice(sid, fmt.Sprintf("+%s Gems", groupedNumber(paid)))
 	}
-	return syncMoney()
+	if r.Complete {
+		return send(tlupChoreGoalBody(name, paid)) // names the Gems and refreshes the balance itself
+	}
+	return syncMoney() // the Gem over the avatar is all the client shows for a single chore or a craving
 }
 
 // tlupQuestRow is one QuestInfo of the TLUP quest list: a quest with a goal, a day's count and the Gems of its end.

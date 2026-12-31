@@ -194,11 +194,3 @@ func TestRoomChoreOverTheGateway(t *testing.T) {
 		t.Fatal("a wrong session key was served")
 	}
 }
-
-func TestGroupedNumber(t *testing.T) {
-	for n, want := range map[int64]string{0: "0", 999: "999", 5000: "5,000", 1000000: "1,000,000"} {
-		if got := groupedNumber(n); got != want {
-			t.Errorf("groupedNumber(%d) = %q, want %q", n, got, want)
-		}
-	}
-}
