@@ -2,7 +2,7 @@
 
 Handoff, feature status and roadmap. Rules, lab facts and architecture: [AGENTS.md](AGENTS.md). Per-feature protocol reference and the client's limits: [REFERENCE.md](REFERENCE.md). Device testing notes: [TESTING.md](TESTING.md). Dated evidence and old snapshots: [HISTORY.md](HISTORY.md).
 
-Last revision: 2027-01-01 (Claude Code, main agent; `70d56d3` is live, the host's CPU limit causes freezes, handoff initiated)
+Last revision: 2027-01-02 (Claude Code, main agent; handoff accepted, 3,531 grey diary pictures repaired in the database, `70d56d3` still live)
 
 ## Handoff protocol (user instruction 2026-10-05)
 
@@ -59,7 +59,7 @@ When the user says they are **moving to another conversation whose agent has no 
 2. **Not device-tested, live:** changes from 2026-12-27..2026-12-30 (plus everything in `b92db51`).
 3. **Uploads failing:** check per-player picture storage quota (100 MiB; deleting to Recycle Bin frees nothing until permanently purged).
 4. **The host's CPU limit:** automatic fair-use cap; owner does not want to write to UniHost again for now.
-5. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/`, `backup-pre-froggie-20261227/` (140 MB, due ~2027-01-03), `backup-pre-e62a32a-20261208/` (3.2 GB), `backup-pre-68ef59c-20261229/` (5.2 GB).
+5. **Copies on the host to delete, ask the owner first:** `backup-pre-p2p6-20261206/`, `backup-pre-qbe1-20261206/`, `backup-pre-froggie-20261227/` (140 MB, due ~2027-01-03), `backup-pre-e62a32a-20261208/` (3.2 GB), `backup-pre-68ef59c-20261229/` (5.2 GB), `backup-pre-diaryfix-20270102-1833/` (5.8 GB; holds the undo of the link repair).
 6. **Dyeable garments the server does not know:** `dyeFlagged` (`internal/economy/dye.go`, fixed list of 52 from 2026-11-23).
 7. **Froggie leftovers:** 1,973 incomplete ids left out; unused banners.
 8. **Device check of 2026-12-06 features on AVD Raspberry** (ask first: signs in aid 10 and ends owner's iPhone session).
@@ -76,6 +76,13 @@ When the user says they are **moving to another conversation whose agent has no 
 - **Keep commit and push in separate calls.**
 - **Date-driven features** (`calendars.json`, `squares.json`, `countdown.json`) can switch without a deploy: compare start/end windows first when something changes on a date boundary.
 - **A question about the client:** copy the pristine `libgame.so.i64` to `lib\arm64-v8a\libgame-<job>.i64`, inspect via IDA, close, delete the copy.
+
+### HANDOFF ACCEPTED — 2027-01-02 ~18:40 host time (Claude Code, main agent; the owner asked for main-agent-only work)
+
+- **Grey pictures in the Diary and Today's Best (the owner and three player reports): fixed.** Not a regression of Cherry: Strawberry wrote the picture link with `oid` last, which the game app cannot read (REFERENCE "Photo contract", "The link's form"). Strawberry's fix `df1b041` is live since 2027-01-02 18:30:55 (its bridge also rewrites the old form). The owner did not want a change in Cherry and had the posts repaired by hand instead: 3,531 links, with Cherry stopped (18:33:24, listening 18:36:20). **No phone has confirmed it yet: ask the owner.**
+- **State:** still `70d56d3`, started 2027-01-02 18:34:22, NRestarts 0, 0 5xx/429/panics in the first minutes; published documents as in the block above, `squares.json` unpublished.
+- **CPU limit (item 0 of "To do"): still on.** `%steal` 32 on average and 39 to 49 in the evening of 2027-01-02, 37 hours after the last restart; `cherry.save_ns_max` was 5.6 s.
+- Not done in this session: items 1 to 3 of "To do".
 
 ## Status (revised 2026-12-27)
 
